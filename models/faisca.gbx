@@ -1,0 +1,103 @@
+// Faísca — criatura elétrica no estilo de monstrinho de bolso.
+//
+// Original: a linguagem visual do gênero é corpo em pera, orelha pontuda de
+// ponta escura, bochecha elétrica e cauda em raio. O personagem da Nintendo
+// tem dono; o vocabulário não.
+//
+// O corpo inteiro é UM campo: base, tronco, cabeça, orelhas, braços e pés
+// entram no mesmo volume e `blend` os cola. Esferas encostadas dariam costura
+// visível em cada junta, e num corpo liso de desenho a costura é o defeito que
+// mais salta.
+meta title "Faisca"
+meta note "criatura eletrica estilo monstrinho; corpo fundido por campo de distancia"
+meta note "original, inspirada no genero; nao e replica de personagem com dono"
+meta expect height 0.50 0.62
+
+palette amarelo  #F2C53D
+palette escuro   #332B22
+palette vermelho #E05A47
+palette marrom   #8A5A2B
+palette branco   #FFFFFF
+
+// `blend` em 0,045: segura a leitura de cabeça separada do tronco. Acima de
+// 0,06 a pera derrete numa bola só e o personagem perde o pescoço.
+field corpo res=0.006 blend=0.045
+  // pera: base larga, tronco, cabeça maior que o tronco (proporção chibi)
+  ellipsoid 0,0.115,0      0.105,0.085,0.095  color=amarelo
+  ellipsoid 0,0.210,0.005  0.100,0.085,0.090  color=amarelo
+  ellipsoid 0,0.305,0.005  0.118,0.098,0.105  color=amarelo
+
+  // orelha esquerda (+X é a esquerda de quem encara +Z), com a ponta escura
+  tapered  0.058,0.372,-0.012   0.132,0.516,-0.062   0.032 0.015  color=amarelo
+  tapered -0.058,0.372,-0.012  -0.132,0.516,-0.062   0.032 0.015  color=amarelo
+
+  // Bracinhos. Com blend 0,045 um braço curto some dentro do tronco: o campo
+  // funde antes de o braço virar silhueta. Ou se afasta, ou não existe.
+  tapered  0.082,0.218,0.015    0.150,0.140,0.052    0.032 0.025  color=amarelo
+  tapered -0.082,0.218,0.015   -0.150,0.140,0.052    0.032 0.025  color=amarelo
+
+  // pés: tornozelo que afina e um pé achatado e arredondado
+  tapered  0.055,0.084,0.000    0.066,0.032,0.016    0.044 0.036  color=amarelo
+  cube     0.066,0.019,0.050    0.042,0.019,0.062  round=0.015    color=amarelo
+  tapered -0.055,0.084,0.000   -0.066,0.032,0.016    0.044 0.036  color=amarelo
+  cube    -0.066,0.019,0.050    0.042,0.019,0.062  round=0.015    color=amarelo
+
+  // Cor por REGIÃO, não por primitiva. No campo a cor de um vértice vem da
+  // forma mais próxima, e perto da fusão a mais próxima alterna de uma célula
+  // para a outra: a ponta da orelha saiu listrada e o pé, borrado. A região é
+  // posição pura, então a borda é limpa e previsível.
+  paint escuro where sphere 0.129,0.508,-0.058 0.052 or sphere -0.129,0.508,-0.058 0.052
+  paint marrom where below y 0.044
+  smooth 62
+
+// Cauda em raio: degraus de caixa arredondada, fundidos com blend curto. Blend
+// alto aqui arredondaria a quina do raio, que é justamente a forma.
+field cauda res=0.005 blend=0.010
+  // O primeiro degrau nasce DENTRO do corpo, não encostado nele: encostado, a
+  // cauda lê como peça solta flutuando atrás, e foi exatamente o que aconteceu.
+  cube 0.022,0.132,-0.072   0.034,0.024,0.034 round=0.008  color=marrom
+  cube 0.062,0.178,-0.112   0.046,0.023,0.016 round=0.008  color=marrom
+  cube 0.090,0.244,-0.126   0.022,0.052,0.015 round=0.008  color=amarelo
+  cube 0.142,0.282,-0.136   0.058,0.024,0.015 round=0.008  color=amarelo
+  cube 0.172,0.350,-0.146   0.024,0.050,0.015 round=0.008  color=amarelo
+  cube 0.132,0.392,-0.154   0.056,0.024,0.015 round=0.008  color=amarelo
+  smooth 50
+
+part olho_L
+  sphere r=0.026 seg=22 rings=14 color=escuro
+  scale 1 1.12 0.80
+  move 0.052 0.325 0.088
+
+mirror olho_L as olho_R
+
+part brilho_L
+  sphere r=0.0095 seg=14 rings=10 color=branco
+  move 0.061 0.338 0.104
+
+mirror brilho_L as brilho_R
+
+// Bochecha elétrica: disco que atravessa a superfície, nunca encostado nela.
+// Encostado, o z-fighting aparece em movimento, e só em movimento.
+part bochecha_L
+  sphere r=0.029 seg=22 rings=12 color=vermelho
+  scale 1 1 0.34
+  move 0.074 0.284 0.077
+
+mirror bochecha_L as bochecha_R
+
+part nariz
+  sphere r=0.0085 seg=14 rings=10 color=escuro
+  scale 1.4 1 1
+  move 0 0.297 0.108
+
+// Boca aberta de desenho: larga e com altura. A primeira tentativa, achatada
+// em 0,55, lia como hífen — traço sem forma.
+part boca
+  sphere r=0.019 seg=20 rings=12 color=escuro
+  scale 1.7 0.85 0.30
+  move 0 0.262 0.101
+
+model standing
+model budget 26000
+lod 9000 3000 1000
+collision auto

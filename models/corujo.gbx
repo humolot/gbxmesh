@@ -1,0 +1,137 @@
+// Corujo — coruja feiticeira. Terceiro personagem, escolha minha: contrasta
+// com os outros dois de propósito. A Faísca é tudo redondo e fundido; o baú é
+// tudo quina viva. Este mistura: corpo macio de campo, chapéu de cone duro.
+//
+// O chapéu NÃO entra no campo do corpo. Fundido com blend, o cone viraria um
+// chifre derretido saindo da cabeça; separado, a aba tem quina e a copa tem
+// ponta, que é o que faz ler como chapéu.
+meta title "Corujo"
+meta note "coruja feiticeira: corpo por campo, chapeu de primitivas duras"
+meta expect height 0.60 0.76
+
+palette pena     #8C6B4F
+palette peito    #E6D2B0
+palette bico     #E8A33D
+palette escuro   #2A2320
+palette branco   #FDFDF8
+palette manto    #4B3B7A
+palette manto_c  #6E57A8
+palette dourado  #E8C14A
+
+field corpo res=0.006 blend=0.050
+  // Ovo: coruja é um ovo com cara. Sem cintura, sem pescoço.
+  ellipsoid 0,0.170,0      0.128,0.172,0.108  color=pena
+  ellipsoid 0,0.300,0.008  0.122,0.104,0.104  color=pena
+
+  // Tufos de orelha: o que diferencia coruja de bola com olhos.
+  tapered  0.078,0.362,-0.012   0.134,0.456,-0.052   0.032 0.009  color=pena
+  tapered -0.078,0.362,-0.012  -0.134,0.456,-0.052   0.032 0.009  color=pena
+
+  // Asas coladas ao corpo, só insinuadas
+  tapered  0.112,0.250,0.000    0.136,0.098,0.010    0.044 0.024  color=pena
+  tapered -0.112,0.250,0.000   -0.136,0.098,0.010    0.044 0.024  color=pena
+
+  // Pés de garra
+  tapered  0.052,0.040,0.010    0.058,0.014,0.030    0.028 0.020  color=bico
+  tapered -0.052,0.040,0.010   -0.058,0.014,0.030    0.028 0.020  color=bico
+  cube     0.058,0.012,0.052    0.030,0.011,0.040  round=0.008    color=bico
+  cube    -0.058,0.012,0.052    0.030,0.011,0.040  round=0.008    color=bico
+
+  // Cauda curta: as costas estavam lisas, um ovo marrom sem informação.
+  tapered 0,0.088,-0.090   0,0.046,-0.168   0.052 0.030  color=pena
+
+  // Peito claro e disco facial por REGIÃO, não por volume sobreposto: duas
+  // superfícies se interpenetrando dariam borda serrilhada e assimétrica.
+  paint peito where ellipsoid 0,0.185,0.075 0.085,0.130,0.090 and above z 0.010
+  paint peito where ellipsoid 0,0.300,0.080 0.092,0.080,0.070 and above z 0.040
+  smooth 60
+
+part olho_L
+  sphere r=0.049 seg=26 rings=16 color=branco
+  scale 1 1 0.60
+  move 0.050 0.310 0.068
+
+mirror olho_L as olho_R
+
+part iris_L
+  sphere r=0.028 seg=20 rings=12 color=dourado
+  scale 1 1 0.45
+  move 0.052 0.308 0.098
+
+mirror iris_L as iris_R
+
+part pupila_L
+  sphere r=0.013 seg=18 rings=12 color=escuro
+  scale 1 1 0.45
+  move 0.053 0.307 0.109
+
+mirror pupila_L as pupila_R
+
+part faisca_L
+  sphere r=0.0055 seg=12 rings=8 color=branco
+  move 0.062 0.319 0.116
+
+mirror faisca_L as faisca_R
+
+// Sobrancelha: a peça que dá expressão. Sem ela a coruja fica vazia.
+// Sobrancelha fina e encostada na cabeça. Grossa e destacada, lia como barra
+// preta flutuando — raiva, não expressão.
+part sobrancelha_L
+  cube w=0.054 h=0.010 d=0.026 color=escuro
+  rotate z -16
+  move 0.053 0.352 0.078
+
+mirror sobrancelha_L as sobrancelha_R
+
+part bico_p
+  cone r=0.038 h=0.090 seg=18 color=bico
+  rotate x 100
+  move 0 0.276 0.096
+
+// Chapéu: aba, copa cônica, faixa. Inclinado de propósito — chapéu reto lê
+// como funil.
+//
+// As três peças giram em torno do MESMO pivô, o alto da cabeça. Na primeira
+// versão cada uma girava no próprio centro e eu compensava a posição na mão:
+// a copa saía deslocada da aba e o chapéu parecia mal encaixado.
+part aba
+  cylinder r=0.152 h=0.018 seg=40 color=manto
+  scale 1 1 0.94
+  move 0 0.396 -0.004
+  rotate z -11 about 0,0.396,-0.004
+
+// Copa por `lathe`, não por `cone`.
+//
+// Um cone tem DOIS anéis de vértice: a base e a ponta. Com a base enterrada na
+// aba e a ponta sob a estrela, a iluminação por vértice não tem de onde
+// interpolar e o chapéu sai preto com a geometria perfeita. O `lathe` dá seis
+// anéis, e aí a luz tem onde variar.
+//
+// E o perfil ganha a curva de chapéu de bruxa, que o cone reto não tem.
+part copa
+  lathe 0.108,-0.1275 0.0905,-0.0585 0.0715,0.0105 0.0515,0.0665 0.0295,0.1035 0.0,0.1275 seg=36 color=manto
+  move 0 0.522 -0.004
+  rotate z -11 about 0,0.396,-0.004
+
+part faixa
+  cylinder r=0.112 h=0.036 seg=36 color=manto_c
+  move 0 0.420 -0.004
+  rotate z -11 about 0,0.396,-0.004
+
+part fivela
+  cube w=0.046 h=0.036 d=0.016 color=dourado
+  move 0 0.420 0.104
+  rotate z -11 about 0,0.396,-0.004
+
+// A estrela encosta na PONTA, não a engole. Engolida, o cone fica sem um só
+// vértice livre — base dentro da aba, ponta dentro da estrela — e saía preto.
+part estrela
+  icosphere r=0.024 sub=1 color=dourado
+  move 0 0.668 -0.004
+  rotate z -11 about 0,0.396,-0.004
+  flat
+
+model standing
+model budget 24000
+lod 8000 3000 1000
+collision auto

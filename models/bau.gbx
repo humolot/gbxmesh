@@ -1,0 +1,186 @@
+// Baú de tesouro, aberto. Peça de hard-surface: aqui a quina viva é a forma,
+// e `blend` alto seria o defeito — derreteria a madeira.
+//
+// A tampa gira em torno da DOBRADIÇA, não do próprio centro: `rotate x -62
+// about 0,0.34,-0.25`. Girar no centro afastaria a tampa do corpo e o baú
+// ficaria com a tampa pairando.
+meta title "Bau de Tesouro"
+meta note "hard-surface: caixa oca, tampa em meio-cilindro, ferragem curva"
+meta expect width 0.78 0.90
+// Profundidade do baú ABERTO, não do fechado: a tampa inclinada estende a
+// caixa envolvente para trás. Declarei 0,45–0,62 na primeira versão, do baú
+// fechado, e o contrato reprovou — que é para isso que ele serve. Para quem
+// posiciona o objeto num cenário, o número que importa é este.
+meta expect depth 0.70 0.80
+meta expect height 0.80 0.90
+
+palette madeira  #7A4A22
+palette veio     #5C3417
+palette ferro    #35353E
+palette ouro     #E8B339
+palette brilho   #F7DC7A
+
+// Corpo: caixa com cavidade aberta em cima. O `cut` é o que faz dela um baú e
+// não um bloco — com a tampa aberta, o dentro é metade do que se vê.
+field corpo res=0.0065
+  cube 0,0.170,0   0.400,0.170,0.250 round=0.012  color=madeira
+  cut cube 0,0.208,0  0.368,0.158,0.218
+  smooth 30
+
+// Tampa em meio-cilindro: cápsula ao longo de X, cortada reta nas pontas pelo
+// `isect` e cortada embaixo por `below_y`. Sólida de propósito — o lado de
+// baixo fica à vista com a tampa aberta, e tampa de madeira é maciça.
+field tampa res=0.0065
+  // A cápsula vai ALÉM do corte: a 0,400 o `isect` cairia exatamente onde a
+  // calota redonda começa, e corte tangente é o pior caso para o malhador —
+  // a primeira versão saiu com rachaduras finas na tampa.
+  capsule -0.470,0,0  0.470,0,0  0.252   color=madeira
+  isect cube 0,0,0  0.400,0.300,0.300
+  cut below_y 0
+  smooth 30
+  // A dobradiça fica ACIMA e ATRÁS do canto da caixa, não exatamente nele.
+  // No canto exato, a tampa varre a própria madeira pela parede de trás ao
+  // girar, as duas superfícies se cruzam, e o fundo do baú ficava pontilhado.
+  // Dobradiça de verdade também tem folga.
+  move 0 0.352 -0.012
+  rotate x -54 about 0,0.352,-0.264
+
+// Ferragem da tampa: um arco que acompanha a curva. Casca entre dois raios,
+// fatiada por um `isect` fino em X. Uma caixa reta não acompanharia a curva e
+// ficaria afundada no meio e solta nas pontas.
+field faixa_tampa res=0.0045
+  capsule -0.405,0,0  0.405,0,0  0.264  color=ferro
+  cut capsule -0.410,0,0  0.410,0,0  0.248
+  isect cube 0,0.130,0  0.028,0.280,0.280
+  // Termina 6 mm acima da base da tampa, não no MESMO plano. No mesmo plano,
+  // a face de baixo da faixa e a da tampa brigam pelo pixel, e aparece uma
+  // mancha pontilhada no fundo do baú — invisível em quase toda câmera, o que
+  // a torna pior.
+  cut below_y 0.006
+  smooth 30
+  // A dobradiça fica ACIMA e ATRÁS do canto da caixa, não exatamente nele.
+  // No canto exato, a tampa varre a própria madeira pela parede de trás ao
+  // girar, as duas superfícies se cruzam, e o fundo do baú ficava pontilhado.
+  // Dobradiça de verdade também tem folga.
+  move 0 0.352 -0.012
+  rotate x -54 about 0,0.352,-0.264
+
+// `copy` reusa O MESMO NÓ: o grafo deduplica e as três faixas avaliam uma vez.
+// E o deslocamento é em X, que é o eixo do cilindro — depois da rotação ainda
+// corre junto da curva.
+copy faixa_tampa as faixa_tampa_L
+  move 0.262 0 0
+
+copy faixa_tampa as faixa_tampa_R
+  move -0.262 0 0
+
+// Ferragem do corpo: a mesma ideia, mas o `cut` tira o que entraria na
+// cavidade. Sem ele a faixa apareceria como um friso atravessando o chão de
+// dentro do baú.
+field faixa_corpo res=0.005
+  cube 0,0.1725,0  0.028,0.1725,0.259 round=0.004  color=ferro
+  // O corte é MAIOR que a cavidade do corpo, não igual. Igual, as duas faces
+  // caem no mesmo plano e brigam pelo pixel: aparece uma mancha pontilhada no
+  // canto, e só em algumas câmeras.
+  cut cube 0,0.212,0  0.050,0.168,0.226
+  smooth 30
+
+copy faixa_corpo as faixa_corpo_L
+  move 0.262 0 0
+
+copy faixa_corpo as faixa_corpo_R
+  move -0.262 0 0
+
+// Cantoneiras
+part cantoneira_FL
+  cube w=0.072 h=0.072 d=0.072 color=ferro
+  move 0.368 0.036 0.218
+
+mirror cantoneira_FL as cantoneira_FR
+
+part cantoneira_TL
+  cube w=0.072 h=0.072 d=0.072 color=ferro
+  move 0.368 0.036 -0.218
+
+mirror cantoneira_TL as cantoneira_TR
+
+// Fechadura
+// A fechadura fica À FRENTE da faixa central, não atrás: na primeira versão a
+// faixa passava por cima dela e cortava a peça no meio.
+part fechadura
+  cube w=0.115 h=0.125 d=0.018 color=ouro
+  move 0 0.250 0.268
+
+part buraco
+  cylinder r=0.017 h=0.022 seg=18 color=veio
+  rotate x 90
+  move 0 0.262 0.276
+
+part lingueta
+  cube w=0.032 h=0.060 d=0.016 color=ouro
+  move 0 0.196 0.268
+
+// Tesouro. `flat` é o que faz a pilha ler como moeda: a icosfera lisa seria
+// uma bolha de ouro, e com as faces planas cada triângulo vira uma lasca que
+// pega a luz sozinha.
+// Facetas grandes de propósito: a icosfera lisa seria uma bolha de manteiga.
+// Cada face plana pega a luz sozinha e a pilha lê como moeda.
+part monte
+  icosphere r=0.200 sub=1 color=ouro
+  scale 1.72 0.78 1.02
+  move 0 0.250 -0.010
+  flat
+
+part monte_alto
+  icosphere r=0.120 sub=1 color=brilho
+  scale 1.30 0.90 1.00
+  move -0.070 0.330 0.020
+  flat
+
+part moeda_a
+  cylinder r=0.044 h=0.010 seg=20 color=brilho
+  rotate x 14
+  rotate z 10
+  move 0.165 0.400 0.075
+
+part moeda_b
+  cylinder r=0.040 h=0.010 seg=20 color=ouro
+  rotate z 24
+  move -0.205 0.374 -0.040
+
+part moeda_e
+  cylinder r=0.038 h=0.010 seg=20 color=brilho
+  rotate x 70
+  move 0.265 0.350 0.130
+
+part moeda_c
+  cylinder r=0.042 h=0.009 seg=20 color=brilho
+  rotate x 84
+  move 0.330 0.005 0.372
+
+part moeda_d
+  cylinder r=0.036 h=0.009 seg=20 color=ouro
+  rotate x 84
+  rotate y 30
+  move 0.452 0.005 0.300
+
+part gema
+  icosphere r=0.038 sub=1 color=#58C6E8
+  move 0.020 0.412 0.085
+  flat
+
+part gema_b
+  icosphere r=0.030 sub=1 color=#D6567E
+  move -0.150 0.392 0.090
+  flat
+
+model weld
+// Orçamento MEDIDO, não escolhido no olho. A 30.000 as paredes de 32 mm ficam
+// decimadas a ponto de a face de dentro atravessar a de fora, e a madeira sai
+// pontilhada de z-fighting. A 48.000 sai limpa.
+//
+// O desvio não denuncia isso: ele deu 0,4 mm, porque os vértices continuam
+// NO PLANO da parede. Desvio mede distância, não cruzamento.
+model budget 48000
+lod 10000 3500 1200
+collision auto

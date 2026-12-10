@@ -114,6 +114,12 @@ pub fn build(
             "after": b.triangles_after,
             "met": b.budget_met,
             "collapses": b.collapses,
+            "exempt": {
+                "parts": b.exempt_parts,
+                "triangles": b.exempt_triangles,
+                "rule": "parte com menos de 0,5% dos triângulos passa intacta: ela carrega \
+quase nada do custo, e cortá-la destruiria o detalhe sem economizar",
+            },
             "rejected": {
                 "link_condition": b.rejected_link,
                 "normal_flip": b.rejected_flip,
@@ -121,7 +127,7 @@ pub fn build(
             },
             "parts": b.parts.iter().map(|p| json!({
                 "name": p.name, "before": p.before, "budget": p.budget, "after": p.after,
-                "met": p.after <= p.budget,
+                "met": p.after <= p.budget, "exempt": p.exempt,
             })).collect::<Vec<_>>(),
         });
     }

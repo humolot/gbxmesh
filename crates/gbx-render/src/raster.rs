@@ -271,7 +271,11 @@ fn light_vertices(mesh: &Mesh, normals: &[V3], o: &RenderOptions, extent: f64) -
     let sun = o.sun.normalize_or_zero();
     // Deslocamento ao longo da normal para o raio não bater na própria face.
     let bias = extent * 1e-4;
-    let ao_radius = extent * 0.25;
+    // Alcance da oclusão: contato, não ambiente global. A 25% do tamanho do
+    // modelo toda junta vira um buraco preto — a aba de um chapéu escurecia o
+    // cone inteiro a 18 cm de distância. Oclusão de ambiente serve para marcar
+    // onde as peças SE TOCAM.
+    let ao_radius = extent * 0.10;
     let shadow_reach = extent * 3.0;
 
     let (openness, lit): (Vec<f64>, Vec<f64>) = (0..n)
@@ -308,7 +312,180 @@ fn light_vertices(mesh: &Mesh, normals: &[V3], o: &RenderOptions, extent: f64) -
             (open, lit)
         })
         .unzip();
+    let (openness, lit) = repair_buried(mesh, normals, &bvh, openness, lit, extent);
+    let lit = soften_shadow(mesh, lit, o.shadows);
     Lighting { openness, lit }
+}
+
+/// Espalha a sombra pelos vizinhos, uma penumbra estreita.
+///
+/// A sombra por vértice é binária: um raio, aceso ou apagado. Na borda da
+/// sombra isso alterna de um vértice para o seguinte, e o resultado não é uma
+/// linha — é PONTILHADO. No baú a sombra da tampa aberta caía sobre a borda
+/// interna do fundo e virava uma faixa de pontos.
+///
+/// Duas passadas de média sobre a vizinhança por aresta. Não é um truque para
+/// esconder: sol tem tamanho angular, e sombra de sol tem penumbra. O que era
+/// erro de amostragem vira uma borda macia, que é o que se vê no mundo.
+///
+/// O preço está declarado: sombra aqui não é dura, e detalhe de sombra menor
+/// que a distância entre vértices não existe.
+fn soften_shadow(mesh: &Mesh, mut lit: Vec<f64>, on: bool) -> Vec<f64> {
+    if !on || lit.is_empty() {
+        return lit;
+    }
+    let n = lit.len();
+    let idx = mesh.indices();
+    let mut neighbours: Vec<Vec<u32>> = vec![Vec::new(); n];
+    for f in idx.chunks_exact(3) {
+        for k in 0..3 {
+            let (a, b) = (f[k] as usize, f[(k + 1) % 3] as usize);
+            if a < n && b < n {
+                neighbours[a].push(b as u32);
+                neighbours[b].push(f[k]);
+            }
+        }
+    }
+    for _ in 0..2 {
+        let next: Vec<f64> = (0..n)
+            .map(|i| {
+                if neighbours[i].is_empty() {
+                    return lit[i];
+                }
+                let sum: f64 = neighbours[i].iter().map(|j| lit[*j as usize]).sum();
+                let mean = sum / neighbours[i].len() as f64;
+                lit[i] * 0.45 + mean * 0.55
+            })
+            .collect();
+        lit = next;
+    }
+    lit
+}
+
+/// Conserta a iluminação de vértices ENTERRADOS dentro de outra peça.
+///
+/// Oclusão por vértice é barata, e o preço é este: um vértice enterrado tem
+/// todo raio bloqueado, fica preto, e a cor escorre por interpolação pela face
+/// inteira. No Corujo o anel da base do cone do chapéu cai dentro da aba — e o
+/// chapéu inteiro saiu PRETO, com a geometria perfeita.
+///
+/// Enterrado não é o mesmo que no fundo de uma fenda: a fenda se vê, e tem de
+/// continuar escura. A diferença é geométrica, não de grau, e o teste é de
+/// paridade — num conjunto de volumes fechados, dentro dá contagem ímpar.
+///
+/// O conserto é herdar dos vizinhos visíveis. Um vértice que ninguém enxerga
+/// não tem valor próprio de luz a defender.
+fn repair_buried(
+    mesh: &Mesh,
+    normals: &[V3],
+    bvh: &Bvh,
+    mut openness: Vec<f64>,
+    mut lit: Vec<f64>,
+    extent: f64,
+) -> (Vec<f64>, Vec<f64>) {
+    let n = mesh.vertex_count();
+    // Quem está muito fechado é candidato; a paridade decide. O corte foi em
+    // "abertura exatamente zero" na primeira versão, e era apertado demais:
+    // um vértice enterrado com UM raio escapando de 24 ficava de fora e seguia
+    // preto. A paridade custa três raios, então pode olhar mais gente.
+    const SUSPECT: f64 = 0.5;
+    let suspects: Vec<usize> = (0..n).filter(|i| openness[*i] < SUSPECT).collect();
+    if suspects.is_empty() {
+        return (openness, lit);
+    }
+    let reach = extent * 4.0;
+    let buried_list: Vec<usize> = suspects
+        .into_par_iter()
+        .filter(|i| {
+            // Afasta para FORA da própria superfície, não para dentro. A
+            // pergunta é "este ponto está dentro de OUTRA peça", e paridade
+            // conta volumes aninhados: empurrado para dentro do próprio cone,
+            // o ponto fica dentro de dois volumes, dá par, e o teste responde
+            // "fora" — foi exatamente o erro da primeira versão.
+            let p = mesh.vertex(*i) + normals[*i] * (extent * 1e-4);
+            bvh.inside(p, reach)
+        })
+        .collect();
+    if buried_list.is_empty() {
+        return (openness, lit);
+    }
+    let mut buried = vec![false; n];
+    for i in &buried_list {
+        buried[*i] = true;
+    }
+
+    // Vizinhança por aresta, direto dos índices.
+    let idx = mesh.indices();
+    let mut neighbours: Vec<Vec<u32>> = vec![Vec::new(); n];
+    for f in idx.chunks_exact(3) {
+        for k in 0..3 {
+            let (a, b) = (f[k] as usize, f[(k + 1) % 3]);
+            neighbours[a].push(b);
+            neighbours[b as usize].push(f[k]);
+        }
+    }
+
+    // Duas passadas: a primeira alcança quem toca a superfície visível, a
+    // segunda alcança quem está uma aresta mais fundo.
+    for _ in 0..2 {
+        let mut next_open = openness.clone();
+        let mut next_lit = lit.clone();
+        for i in &buried_list {
+            let mut sum = (0.0, 0.0, 0usize);
+            for j in &neighbours[*i] {
+                let j = *j as usize;
+                if !buried[j] {
+                    sum.0 += openness[j];
+                    sum.1 += lit[j];
+                    sum.2 += 1;
+                }
+            }
+            if sum.2 > 0 {
+                next_open[*i] = sum.0 / sum.2 as f64;
+                next_lit[*i] = sum.1 / sum.2 as f64;
+            }
+        }
+        openness = next_open;
+        lit = next_lit;
+        // Quem já herdou deixa de ser fonte de escuro para o passo seguinte.
+        for i in &buried_list {
+            if openness[*i] > 1e-9 {
+                buried[*i] = false;
+            }
+        }
+    }
+
+    // Rede de segurança: uma peça cujos vértices estão TODOS enterrados não tem
+    // de quem herdar.
+    //
+    // Acontece de verdade, e o Corujo mostrou como: a estrela do chapéu engolia
+    // a ponta do cone, e um cone só tem dois anéis de vértice — base dentro da
+    // aba, ponta dentro da estrela. Nenhum vértice livre, e o chapéu inteiro
+    // saiu preto com a geometria perfeita.
+    //
+    // Sem informação, o neutro é "aberto", não "fechado". Errar para aberto
+    // deixa a peça um pouco chapada; errar para fechado pinta de preto uma
+    // peça que se vê inteira. O primeiro é um defeito de grau, o segundo
+    // destrói o asset.
+    for part in mesh.parts_or_whole() {
+        let mut verts: Vec<usize> = Vec::new();
+        let mut all_buried = true;
+        for t in part.tris.start..part.tris.end {
+            for v in idx[t * 3..t * 3 + 3].iter().map(|k| *k as usize) {
+                verts.push(v);
+                if !buried[v] {
+                    all_buried = false;
+                }
+            }
+        }
+        if all_buried && !verts.is_empty() {
+            for v in verts {
+                openness[v] = 1.0;
+                lit[v] = 1.0;
+            }
+        }
+    }
+    (openness, lit)
 }
 
 /// Converte sRGB em linear, mistura, e volta. Em `f64` para não bandear.
@@ -440,7 +617,12 @@ pub fn render(mesh: &Mesh, o: &RenderOptions) -> Image {
                     }
                 };
                 depth[slot] = z;
-                nbuf[slot] = normal;
+                // Normal em espaço de CÂMERA. O produto interno entre normais
+                // não muda com rotação, então a quina viva é achada igual; o
+                // que se ganha é o `z`, que diz o quanto a superfície está
+                // rasante — e disso depende quanto degrau de profundidade por
+                // pixel é legítimo.
+                nbuf[slot] = r.dir(normal);
                 covered[slot] = true;
                 let base = Rgba8([col[0] as u8, col[1] as u8, col[2] as u8, 255]);
                 img.set(x, y, shade(base, light, o.style));
@@ -449,13 +631,17 @@ pub fn render(mesh: &Mesh, o: &RenderOptions) -> Image {
     }
 
     if o.outline && o.style != Style::Mask {
-        ink(&mut img, &depth, &nbuf, &covered, w, h, extent);
+        ink(&mut img, &depth, &nbuf, &covered, w, h, extent, 1.0 / scale);
     }
     // Onde a base do modelo caiu na tela: é daí que a régua tem de partir.
     let base_y = h as f64 * 0.5 - (frame.min.y - center.y) * scale;
     finish(img, ss, o, Some((frame, scale, base_y)), extent)
 }
 
+// Oito argumentos porque o contorno precisa dos dois buffers, da cobertura, do
+// tamanho, da extensão do modelo e da escala do pixel. Agrupar num struct só
+// para contar menos esconderia de onde cada número vem.
+#[allow(clippy::too_many_arguments)]
 /// Contorno de tinta por quebra de profundidade ou de normal.
 ///
 /// Duas causas, e as duas importam: a quebra de profundidade acha a silhueta
@@ -469,8 +655,22 @@ fn ink(
     w: usize,
     h: usize,
     extent: f64,
+    world_per_pixel: f64,
 ) {
-    let z_limit = extent * 0.01;
+    // Limiar de profundidade proporcional à INCLINAÇÃO, não absoluto.
+    //
+    // Um limiar fixo marca superfície rasante como silhueta: numa tampa
+    // cilíndrica vista de lado, dois pixels vizinhos ficam a centímetros um do
+    // outro em profundidade sem que haja quebra nenhuma. A primeira versão
+    // riscava a tampa do baú inteira com traços finos, e a malha estava
+    // estanque — zero aresta aberta. Não era rachadura: era a tinta.
+    //
+    // O degrau esperado num plano é `pixel * tan(ângulo com a câmera)`, que sai
+    // direto da normal em espaço de câmera. Marca-se só o que passa disso com
+    // folga. O teto existe porque no limite rasante o esperado vai ao infinito,
+    // e aí nenhuma silhueta seria achada.
+    let ceiling = extent * 0.05;
+    let floor = world_per_pixel * 2.0;
     let mut marks = Vec::new();
     for y in 0..h {
         for x in 0..w {
@@ -490,6 +690,9 @@ fn ink(
                     edge = true;
                     break;
                 }
+                let facing = normals[i].z.abs().max(1e-3);
+                let slope = (1.0 - facing * facing).max(0.0).sqrt() / facing;
+                let z_limit = (floor + world_per_pixel * slope * 3.0).min(ceiling);
                 if (depth[i] - depth[j]).abs() > z_limit
                     || normals[i].dot(normals[j]) < 0.55
                 {
@@ -838,5 +1041,81 @@ mod tests {
         o.supersample = 99;
         let img = render(&m, &o);
         assert_eq!((img.width(), img.height()), (32, 32));
+    }
+}
+
+#[cfg(test)]
+mod buried_vertices {
+    use super::*;
+    use gbx_core::Srgb;
+    use gbx_mesh::prims;
+
+    /// Um cone com a base enterrada num disco largo saía PRETO inteiro, com a
+    /// geometria perfeita: os vértices da base tinham todo raio bloqueado e a
+    /// cor escorria por interpolação até a ponta.
+    ///
+    /// Mede o mecanismo, não o pixel. A primeira versão deste teste olhava a
+    /// parte ALTA do cone, que é clara de qualquer jeito — passava verde com o
+    /// defeito intacto.
+    #[test]
+    fn a_cone_buried_in_a_brim_is_not_painted_black() {
+        let c = Srgb::rgb(0.30, 0.23, 0.48);
+        let aba = prims::cylinder(0.152, 0.018, 40, c)
+            .translated(0.0, 0.396, 0.0)
+            .named("aba");
+        let copa = prims::cone(0.108, 0.255, 36, c)
+            .translated(0.0, 0.522, 0.0)
+            .named("copa");
+        let mesh = Mesh::join([&aba, &copa]);
+        let normals = vertex_normals(&mesh);
+        let extent = mesh.bounds().unwrap().size().max_element();
+        let o = RenderOptions::default();
+
+        let l = light_vertices(&mesh, &normals, &o, extent);
+        // O anel da base do cone: tudo que está na altura da aba e a menos de
+        // 0,11 do eixo.
+        //
+        // Só a LATERAL do cone: a tampa de baixo também fica enterrada, e
+        // continuar preta é o certo para ela — ninguém a vê. O defeito era a
+        // lateral, que se vê inteira.
+        let ring: Vec<f64> = (0..mesh.vertex_count())
+            .filter(|i| {
+                let p = mesh.vertex(*i);
+                let r = (p.x * p.x + p.z * p.z).sqrt();
+                let radial = (normals[*i].x * p.x + normals[*i].z * p.z) / r.max(1e-9);
+                (0.385..0.406).contains(&p.y) && r > 0.10 && r < 0.112 && radial > 0.5
+            })
+            .map(|i| l.openness[i])
+            .collect();
+        assert!(!ring.is_empty(), "o anel da base tinha de existir");
+        let worst = ring.iter().cloned().fold(f64::INFINITY, f64::min);
+        assert!(
+            worst > 0.15,
+            "o anel enterrado continuou preto: pior abertura {worst:.3} em {} vértices",
+            ring.len()
+        );
+    }
+
+    /// Mas a fenda tem de continuar escura. Dentro de uma peça não se vê;
+    /// dentro de uma fenda, sim — e a diferença é geométrica, não de grau.
+    #[test]
+    fn a_crevice_is_still_dark() {
+        let c = Srgb::WHITE;
+        let a = prims::cube(0.4, 0.4, 0.4, c).translated(-0.205, 0.2, 0.0);
+        let b = prims::cube(0.4, 0.4, 0.4, c).translated(0.205, 0.2, 0.0);
+        let mesh = Mesh::join([&a.named("a"), &b.named("b")]);
+        let o = RenderOptions {
+            size: (200, 200),
+            camera: Camera::TOP,
+            ..Default::default()
+        };
+        let img = render(&mesh, &o);
+        let (w, h) = (img.width(), img.height());
+        let gap = img.get(w / 2, h / 2);
+        let face = img.get(w / 2 - w / 5, h / 2);
+        assert!(
+            (gap[0] as i32) < face[0] as i32 - 15,
+            "a fenda {gap:?} tinha de ser mais escura que a face {face:?}"
+        );
     }
 }

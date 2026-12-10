@@ -197,6 +197,10 @@ pub struct DecimateReport {
     pub rejected_boundary: usize,
     /// Verdadeiro quando o orçamento foi atingido.
     pub budget_met: bool,
+    /// Partes deixadas intactas por carregarem menos de 0,5% dos triângulos.
+    pub exempt_parts: usize,
+    /// Triângulos nessas partes.
+    pub exempt_triangles: usize,
     /// Orçamento e resultado por parte.
     pub parts: Vec<PartBudget>,
 }
@@ -207,6 +211,15 @@ pub struct PartBudget {
     pub before: usize,
     pub budget: usize,
     pub after: usize,
+    /// A parte foi deixada intacta por ser barata demais para valer o corte.
+    pub exempt: bool,
+}
+
+/// Por que um colapso foi recusado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reject {
+    None,
+    Flip,
 }
 
 /// Estado de trabalho de uma malha de parte única.
@@ -366,12 +379,25 @@ impl Work {
         let mid = (pa + pb) * 0.5;
         // Se o sistema é malcondicionado, escolhe entre as três opções óbvias:
         // é o que evita o vértice voando para longe numa superfície plana.
-        let target = match q.optimal() {
-            Some(v) => v,
-            None => [pa, pb, mid]
+        //
+        // "Malcondicionado" não é binário. Numa parede plana a matriz é QUASE
+        // singular: a inversa existe, devolve um ponto a meio metro dali, e o
+        // resíduo quadrático é quase zero — porque o ponto continua no plano.
+        // Geometricamente o erro é nulo e topologicamente é um desastre: o
+        // triângulo resultante atravessa a caixa inteira, as duas faces da
+        // parede se cruzam, e a madeira fica pontilhada de z-fighting.
+        //
+        // Então o ótimo só vale perto da aresta que ele substitui.
+        let reach = (pa - pb).length() * 1.5 + f64::EPSILON;
+        let fallback = || {
+            [pa, pb, mid]
                 .into_iter()
                 .min_by(|x, y| q.eval(*x).total_cmp(&q.eval(*y)))
-                .unwrap_or(mid),
+                .unwrap_or(mid)
+        };
+        let target = match q.optimal() {
+            Some(v) if (v - mid).length() <= reach => v,
+            _ => fallback(),
         };
         Candidate {
             cost: q.eval(target),
@@ -397,7 +423,7 @@ impl Work {
     }
 
     /// Verdadeiro se nenhuma face vizinha vira do avesso com o ponto novo.
-    fn no_flip(&self, a: u32, b: u32, target: V3, limit: f64) -> bool {
+    fn collapse_check(&self, a: u32, b: u32, target: V3, limit: f64) -> Reject {
         for &fi in &self.vfaces[a as usize] {
             if !self.alive[fi as usize] {
                 continue;
@@ -411,13 +437,13 @@ impl Work {
             let n_old = (old[1] - old[0]).cross(old[2] - old[0]);
             let n_new = (new[1] - new[0]).cross(new[2] - new[0]);
             if n_new.length_squared() <= 0.0 {
-                return false; // face degenerada
+                return Reject::Flip; // face degenerada
             }
             if n_old.normalize_or_zero().dot(n_new.normalize_or_zero()) <= limit {
-                return false;
+                return Reject::Flip;
             }
         }
-        true
+        Reject::None
     }
 
     /// Executa o colapso `a → b`.
@@ -553,9 +579,12 @@ pub fn decimate(mesh: &Mesh, budget: usize, o: &DecimateOptions) -> (Mesh, Decim
             report.rejected_link += 1;
             continue;
         }
-        if !w.no_flip(dead, keep, c.target, o.max_flip_cos) {
-            report.rejected_flip += 1;
-            continue;
+        match w.collapse_check(dead, keep, c.target, o.max_flip_cos) {
+            Reject::Flip => {
+                report.rejected_flip += 1;
+                continue;
+            }
+            Reject::None => {}
         }
         w.collapse(dead, keep, c.target);
         report.collapses += 1;
@@ -597,6 +626,7 @@ pub fn decimate_parts(mesh: &Mesh, budget: usize, o: &DecimateOptions) -> (Mesh,
                 before: p.triangle_count(),
                 budget: p.triangle_count(),
                 after: p.triangle_count(),
+                exempt: false,
             })
             .collect();
         return (mesh.clone(), report);
@@ -607,10 +637,51 @@ pub fn decimate_parts(mesh: &Mesh, budget: usize, o: &DecimateOptions) -> (Mesh,
     // pequena num asset grande cai nesse buraco por aritmética, não por
     // decisão. O relatório mostra o piso aplicado em `budget`.
     const FLOOR: usize = 12;
+
+    // Isenção por custo. Divisão estritamente proporcional pune a peça que já
+    // está na densidade certa: num baú de 280 mil triângulos, um monte de ouro
+    // de 320 recebe 34 e uma moeda de 40 recebe 12 — deixa de ser cilindro.
+    // E o corte não economizou nada: ela carregava 0,1% do custo.
+    //
+    // Então uma parte abaixo de `MIN_SHARE` do total passa intacta, e o que ela
+    // ocupa sai do orçamento antes de dividir o resto entre as caras. O
+    // relatório marca cada isenta, porque reduzir em silêncio é o que esta
+    // regra existe para evitar.
+    const MIN_SHARE: f64 = 0.005;
+    let cheap_cut = (total as f64 * MIN_SHARE).ceil() as usize;
+    let exempt_total: usize = parts
+        .iter()
+        .map(|p| p.triangle_count())
+        .filter(|c| *c <= cheap_cut)
+        .sum();
+    // Se as isentas sozinhas já estouram o orçamento, a isenção não cabe:
+    // nesse caso todas entram na divisão, e dizer isso é melhor que fingir.
+    let exempt_fits = exempt_total * 2 <= budget;
+    let payable_total = if exempt_fits {
+        total.saturating_sub(exempt_total)
+    } else {
+        total
+    };
+    let payable_budget = if exempt_fits {
+        budget.saturating_sub(exempt_total)
+    } else {
+        budget
+    };
+    report.exempt_parts = 0;
+    report.exempt_triangles = 0;
+
     let mut pieces = Vec::with_capacity(parts.len());
     for p in &parts {
-        let share = p.triangle_count() as f64 / total as f64;
-        let part_budget = ((budget as f64 * share).round() as usize).max(FLOOR);
+        let count = p.triangle_count();
+        let exempt = exempt_fits && count <= cheap_cut;
+        let part_budget = if exempt {
+            report.exempt_parts += 1;
+            report.exempt_triangles += count;
+            count
+        } else {
+            let share = count as f64 / payable_total.max(1) as f64;
+            ((payable_budget as f64 * share).round() as usize).max(FLOOR)
+        };
         let tris: Vec<usize> = (p.tris.start..p.tris.end).collect();
         let sub = mesh.subset_tris(&tris).named(&p.name);
         let (out, sub_report) = decimate(&sub, part_budget, o);
@@ -620,9 +691,10 @@ pub fn decimate_parts(mesh: &Mesh, budget: usize, o: &DecimateOptions) -> (Mesh,
         report.rejected_boundary += sub_report.rejected_boundary;
         report.parts.push(PartBudget {
             name: p.name.clone(),
-            before: p.triangle_count(),
+            before: count,
             budget: part_budget,
             after: out.triangle_count(),
+            exempt,
         });
         let out = match &p.material {
             Some(slot) => out.with_material(slot),
@@ -847,5 +919,60 @@ mod tests {
         assert!(v.length() < 1e-9, "{v:?}");
         // Um plano só é singular: o mínimo é um plano inteiro, não um ponto.
         assert!(Quadric::plane(V3::Y, 0.0, 1.0).optimal().is_none());
+    }
+}
+
+#[cfg(test)]
+mod budget_exemption {
+    use super::*;
+    use gbx_core::Srgb;
+    use gbx_mesh::prims;
+
+    /// Um asset real tem peças caras e peças baratas. A divisão proporcional
+    /// pura mandava as baratas para o piso de doze, destruindo detalhe para
+    /// economizar nada.
+    #[test]
+    fn a_cheap_part_is_not_crushed_to_pay_for_an_expensive_one() {
+        let c = Srgb::WHITE;
+        let caro = prims::sphere(0.5, 128, 64, c).named("caro");
+        let moeda = prims::cylinder(0.04, 0.01, 20, c).named("moeda");
+        let gema = prims::icosphere(0.03, 1, c).named("gema");
+        let mesh = Mesh::join([&caro, &moeda, &gema]);
+
+        let before_moeda = moeda.triangle_count();
+        let before_gema = gema.triangle_count();
+        assert!(mesh.triangle_count() > before_moeda * 100);
+
+        let (out, r) = decimate_parts(&mesh, 2000, &DecimateOptions::default());
+        assert!(r.budget_met, "{:?}", r.triangles_after);
+
+        let by = |n: &str| r.parts.iter().find(|p| p.name == n).unwrap().clone();
+        let m = by("moeda");
+        let g = by("gema");
+        assert!(m.exempt && g.exempt, "moeda {m:?} gema {g:?}");
+        assert_eq!(m.after, before_moeda, "a moeda tinha de passar intacta");
+        assert_eq!(m.after, m.before);
+        assert_eq!(g.after, before_gema);
+        assert_eq!(r.exempt_parts, 2);
+
+        // E a cara pagou a conta inteira.
+        let big = by("caro");
+        assert!(!big.exempt);
+        assert!(big.after < big.before / 5, "{big:?}");
+        assert_eq!(out.triangle_count(), r.triangles_after);
+    }
+
+    /// Mas isenção que estoura o orçamento não é isenção: se as baratas
+    /// sozinhas já ocupam metade do que foi pedido, todas entram na divisão.
+    #[test]
+    fn the_exemption_steps_aside_when_the_cheap_parts_fill_the_budget() {
+        let c = Srgb::WHITE;
+        let parts: Vec<_> = (0..40)
+            .map(|i| prims::icosphere(0.02, 2, c).named(&format!("p{i}")))
+            .collect();
+        let mesh = Mesh::join(parts.iter());
+        let (_, r) = decimate_parts(&mesh, 600, &DecimateOptions::default());
+        assert_eq!(r.exempt_parts, 0, "nenhuma pode ser isenta aqui");
+        assert!(r.triangles_after <= 600 + 40 * 12, "{:?}", r.triangles_after);
     }
 }

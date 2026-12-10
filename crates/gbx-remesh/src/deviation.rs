@@ -155,6 +155,64 @@ impl Bvh {
         false
     }
 
+    /// Quantas faces o raio atravessa. Serve para o teste de paridade: num
+    /// conjunto de volumes fechados, um ponto DENTRO de algum deles tem
+    /// contagem ímpar em qualquer direção.
+    ///
+    /// Diferente de `occluded`, que para na primeira face — aqui a contagem é
+    /// a resposta, então o raio vai até o fim.
+    pub fn crossings(&self, origin: V3, dir: V3, max_distance: f64) -> usize {
+        if self.nodes.is_empty() {
+            return 0;
+        }
+        let d = dir.normalize_or_zero();
+        if d == V3::ZERO {
+            return 0;
+        }
+        let inv = V3::new(1.0 / d.x, 1.0 / d.y, 1.0 / d.z);
+        let mut hits = 0usize;
+        let mut stack = vec![0u32];
+        while let Some(n) = stack.pop() {
+            let node = &self.nodes[n as usize];
+            if !ray_hits_box(&node.bounds, origin, inv, max_distance) {
+                continue;
+            }
+            if node.start != usize::MAX {
+                for t in &self.tris[node.start..node.start + node.count] {
+                    if let Some(hit) = ray_triangle(t, origin, d) {
+                        if hit > 0.0 && hit < max_distance {
+                            hits += 1;
+                        }
+                    }
+                }
+            } else {
+                stack.push(node.children[0]);
+                stack.push(node.children[1]);
+            }
+        }
+        hits
+    }
+
+    /// O ponto está dentro de algum volume fechado da malha?
+    ///
+    /// Paridade em três direções, por maioria. Uma direção só erra quando o
+    /// raio passa exatamente por uma aresta; três com voto de maioria não.
+    pub fn inside(&self, p: V3, reach: f64) -> bool {
+        // Três direções irracionais entre si: nenhuma é paralela a um eixo nem
+        // a uma diagonal, que é onde um raio encontra aresta de malha em grade
+        // e a contagem fica ambígua.
+        let dirs = [
+            V3::new(1.0, 2.0, 3.0),
+            V3::new(-5.0, 2.0, 4.0),
+            V3::new(2.0, -7.0, 3.0),
+        ];
+        let odd = dirs
+            .iter()
+            .filter(|d| self.crossings(p, d.normalize(), reach) % 2 == 1)
+            .count();
+        odd >= 2
+    }
+
     /// Distância do ponto à superfície mais próxima.
     pub fn distance(&self, p: V3) -> f64 {
         if self.nodes.is_empty() {

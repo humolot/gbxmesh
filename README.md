@@ -196,6 +196,27 @@ restrições, e o motor mede isso em vez de deixar supor.
 | `gbx-voxel` | Grade de voxels, malhagem de fronteira, greedy meshing, conversão de campo para voxel |
 | `gbx-remesh` | Decimação QEM com orçamento por parte, desvio de superfície por BVH, cadeia de LOD, casco convexo e caixas de colisão |
 | `gbx-render` | Renderizador CPU determinístico: z-buffer, oclusão de ambiente e sombra por traçado de raio, contorno de tinta, régua e cotas desenhadas, folha de contato, turntable, diff e sobreposição |
+### Galeria
+
+Três assets feitos com o motor, em `models/`, cada um exercitando um caminho
+diferente — e cada um descobriu um defeito de verdade, listado em `AGENTS.md`.
+
+| Modelo | O que exercita | Triângulos | glTF |
+| --- | --- | --- | --- |
+| `faisca.gbx` — criatura elétrica | corpo fundido por campo, cauda em degraus, cor por região | 26.000 | 0,61 MB |
+| `bau.gbx` — baú de tesouro aberto | hard-surface, caixa oca, tampa em meio-cilindro, ferragem curva por casca | 48.000 | 1,37 MB |
+| `corujo.gbx` — coruja feiticeira | campo macio com chapéu de primitivas duras, perfil por `lathe` | 24.000 | 0,59 MB |
+
+```sh
+gbxmesh build models/bau.gbx --out out/galeria --formats glb,obj
+gbxmesh sheet models/corujo.gbx -o out/corujo.png --size 520
+gbxmesh render models/faisca.gbx -o out/zoom.png --view 28,-12 --zoom 2.6
+```
+
+A Faísca é **original**, inspirada no gênero de monstrinho de bolso: corpo em
+pera, orelha de ponta escura, bochecha elétrica, cauda em raio. O personagem da
+Nintendo tem dono; o vocabulário visual, não.
+
 | `gbx-uv` | Desdobramento: segmentação em charts, parametrização conforme por mínimos quadrados esparsos, empacotamento, distorção, sobreposição e densidade de texel |
 | `gbx-bake` | Baking no atlas: albedo, oclusão de ambiente por raio, curvatura, mapa de normal e projeção de referência, com alargamento de borda |
 | `gbx-ref` | Entrada por imagem: máscara com confiança reportada, registro por altura declarada, paleta, casco visual e crítica por IoU, com SHA-256 de procedência |

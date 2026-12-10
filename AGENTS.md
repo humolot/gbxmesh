@@ -137,6 +137,44 @@ cargo run --release -p gbxmesh-cli -- graph models/robot.gbx
   de densidade entre charts é consequência da normalização e tem de ser pequena;
   a dispersão dentro de um chart é inerente ao mapa conforme. Reportar as duas
   somadas esconde qual é qual.
+- **Cache por conteúdo tem de versionar o ALGORITMO, não só o pedido.** A chave
+  descreve o que foi pedido; trocar o malhador muda o que o motor entrega sem
+  mudar a chave. Numa caça a defeito, três experimentos seguidos deram imagens
+  idênticas ao byte porque o disco respondia antes do código novo rodar, e a
+  conclusão de cada um estava errada. `ALGO_VERSION` entra no caminho do blob;
+  suba em toda mudança que altere geometria. **Ao investigar, limpe o cache
+  primeiro** — o do modelo E o da pasta de rascunho.
+- **Iluminação por vértice precisa de vértice onde a luz muda.** Um cone tem
+  dois anéis: base e ponta. Com a base enterrada na aba do chapéu e a ponta sob
+  a estrela, nenhum vértice fica livre e a peça sai PRETA com a geometria
+  perfeita. `lathe` com seis anéis resolve. Nenhuma heurística substitui ter
+  amostra onde a resposta varia.
+- **Oclusão de ambiente é contato, não ambiente global.** Alcance a 25% do
+  modelo faz toda junta virar buraco preto. 10% marca onde as peças se tocam.
+- **Limiar de profundidade do contorno tem de ser proporcional à inclinação.**
+  Fixo, ele marca superfície rasante como silhueta e risca de traços finos uma
+  tampa cilíndrica — com a malha estanque e zero aresta aberta.
+- **Orçamento proporcional pune a peça que já está na densidade certa.** Uma
+  moeda de 40 triângulos num asset de 280 mil recebia 12 e deixava de ser
+  cilindro, economizando 0,01% do custo. Parte abaixo de 0,5% do total passa
+  intacta, e o relatório marca quais.
+- **Decimação é local: ela NÃO evita auto-interseção.** Em parede fina
+  decimada demais, a face de dentro atravessa a de fora e a superfície fica
+  pontilhada de z-fighting. **O desvio não denuncia isso** — ele deu 0,4 mm,
+  porque os vértices continuam no plano da parede. Desvio mede distância, não
+  cruzamento. Meça o orçamento olhando a imagem, não só o número.
+- **Hipótese errada custa caro: meça antes de consertar.** Supus que o defeito
+  era triângulo-lasca e implementei a recusa de colapso por qualidade de forma.
+  Piorou muito, e foi revertida. O que achou a causa foi bissecção — tirar uma
+  peça por vez, com o cache limpo a cada passo.
+- **Duas peças nunca são cortadas no mesmo plano.** Faces exatamente coplanares
+  brigam pelo pixel e aparece mancha pontilhada, em algumas câmeras só. Dê 6 mm
+  de diferença e o problema não existe.
+- **Dobradiça fica acima e atrás do canto, não no canto.** No canto exato a
+  tampa varre a própria madeira pela parede ao girar.
+- **Cor de campo vem da primitiva mais próxima, e perto da fusão ela alterna.**
+  Ponta de orelha sai listrada, pé sai borrado. `paint ... where <região>` é
+  posição pura: borda limpa e previsível.
 - **Ordem de iteração de `HashMap` não pode vazar para a geometria.** Ordene
   listas de adjacência antes de usá-las: sem isso os charts mudam entre
   execuções, mesma malha, atlas diferente.

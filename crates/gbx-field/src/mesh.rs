@@ -251,10 +251,19 @@ fn solve_qef(points: &[V3], normals: &[V3], cell_min: V3, res: f64) -> V3 {
     if !x.is_finite() {
         return centroid;
     }
-    // Trava na célula com meia célula de folga: um vértice fora disso cria
-    // triângulo cruzado com o vizinho, que lê como ruído na malha.
-    let lo = cell_min - V3::splat(res * 0.5);
-    let hi = cell_min + V3::splat(res * 1.5);
+    // Trava DENTRO da célula, sem folga.
+    //
+    // A primeira versão dava meia célula de folga para cada lado, e numa
+    // superfície plana duas células vizinhas escorregavam em sentidos opostos:
+    // o quadrilátero entre elas saía torto, a normal saía errada, e aparecia um
+    // traço escuro na madeira lisa. Com `--fast` o traço continuava lá, então
+    // não era o renderizador — era a malha.
+    //
+    // A folga existia para a quina viva chegar mais perto do canto verdadeiro.
+    // O preço de tirá-la é a quina ficar no máximo meia célula mais redonda; o
+    // preço de mantê-la era risco visível em toda superfície plana.
+    let lo = cell_min;
+    let hi = cell_min + V3::splat(res);
     x.max(lo).min(hi)
 }
 

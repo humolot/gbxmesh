@@ -37,12 +37,39 @@ use gbx_mesh::{Mesh, Part};
 
 const MAGIC: &[u8; 4] = b"GBXM";
 const VERSION: u16 = 1;
+
+/// Versão dos ALGORITMOS que produzem geometria.
+///
+/// A chave do cache é o conteúdo do grafo: fonte, parâmetros, dependências.
+/// Isso descreve o que foi PEDIDO, não o que o motor faz com o pedido. Trocar o
+/// malhador, a decimação ou o cálculo de normal muda o resultado sem mudar a
+/// chave — e o cache continua servindo a malha velha, em silêncio, inclusive
+/// depois de atualizar o programa.
+///
+/// Custou caro descobrir: durante a caça a um defeito de decimação, três
+/// experimentos seguidos deram imagens IDÊNTICAS ao byte porque o disco
+/// respondia antes do código novo rodar. A conclusão que tirei de cada um
+/// estava errada.
+///
+/// **Suba este número em toda mudança que altere a geometria produzida.** Ele
+/// entra no caminho do blob, então versões diferentes nunca se misturam e o
+/// cache velho fica inerte em vez de errado.
+pub const ALGO_VERSION: u32 = 4;
 const F_NORMAL: u16 = 1 << 0;
 const F_UV: u16 = 1 << 1;
 const F_COLOR: u16 = 1 << 2;
 
 /// Abaixo deste tamanho em bytes, escrever no disco não se paga.
 const MIN_DISK_BYTES: usize = 8 * 1024;
+
+/// Caminho do blob dentro da pasta de cache, com a versão do algoritmo à
+/// frente: dois motores diferentes nunca leem o blob um do outro.
+pub fn blob_subpath(h: &ContentHash) -> PathBuf {
+    let hex = h.hex();
+    PathBuf::from(format!("a{ALGO_VERSION}"))
+        .join(&hex[..2])
+        .join(format!("{}.gbxm", &hex[2..]))
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum CacheError {
@@ -331,8 +358,7 @@ impl Cache {
     /// milhares de arquivos, que é lenta em qualquer sistema de arquivos.
     fn path_of(&self, h: &ContentHash) -> Option<PathBuf> {
         let root = self.root.as_ref()?;
-        let hex = h.hex();
-        Some(root.join(&hex[..2]).join(format!("{}.gbxm", &hex[2..])))
+        Some(root.join(blob_subpath(h)))
     }
 
     /// Busca em memória e, se não achar, no disco.
@@ -608,5 +634,27 @@ mod tests {
         assert_eq!(c.stats().disk_rejects, 1);
         assert!(!path.exists(), "o blob suspeito é removido");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod algo_version {
+    use super::*;
+
+    /// O cache é indexado pelo que foi PEDIDO. Trocar o malhador muda o que o
+    /// motor ENTREGA sem mudar o pedido, e sem a versão no caminho o disco
+    /// responderia com a malha velha depois de qualquer atualização.
+    #[test]
+    fn the_blob_path_carries_the_algorithm_version() {
+        let h = ContentHash::from_bytes([7u8; 32]);
+        let p = blob_subpath(&h);
+        let head = p.iter().next().unwrap().to_string_lossy().to_string();
+        assert_eq!(head, format!("a{ALGO_VERSION}"));
+        // E o resto segue sendo o prefixo de dois dígitos, para a pasta não
+        // acumular centenas de milhares de arquivos num nível só.
+        let parts: Vec<String> = p.iter().map(|s| s.to_string_lossy().into()).collect();
+        assert_eq!(parts.len(), 3, "{parts:?}");
+        assert_eq!(parts[1].len(), 2, "{parts:?}");
+        assert!(parts[2].ends_with(".gbxm"));
     }
 }

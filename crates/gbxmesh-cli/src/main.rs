@@ -88,6 +88,11 @@ enum Command {
         /// Desliga sombra, oclusão e contorno.
         #[arg(long)]
         fast: bool,
+        /// Aproxima a câmera. 1 enquadra o modelo inteiro, 4 mostra um quarto
+        /// dele. Serve para olhar um defeito de perto sem gerar uma imagem
+        /// enorme e jogar fora quase toda ela.
+        #[arg(long, default_value_t = 1.0)]
+        zoom: f64,
     },
 
     /// Folha de contato: várias vistas numa tira, na mesma escala.
@@ -659,10 +664,12 @@ fn main() -> Result<()> {
             ruler,
             dimensions,
             fast,
+            zoom,
         } => {
             let cache = cache_for(model, false, None);
             let (_, ev, _) = evaluate(model, &cache)?;
             let mut o = gbx_render::RenderOptions::default().size(*size, *size);
+            o.zoom = zoom.clamp(0.1, 10.0);
             o.camera = gbx_render::Camera::parse(view)
                 .with_context(|| format!("vista desconhecida: {view}"))?;
             o.style = gbx_render::Style::parse(style)
