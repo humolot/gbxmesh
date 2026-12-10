@@ -16,6 +16,7 @@
 //! malha. O preço é não haver caverna nem balanço — um terreno assim é uma
 //! função de (x,z), e dizer isso é melhor que descobrir depois.
 
+pub mod erode;
 pub mod mask;
 
 use gbx_core::noise::Fbm;
@@ -24,6 +25,7 @@ use gbx_mesh::{Builder, Mesh};
 use rayon::prelude::*;
 use serde_json::{json, Value};
 
+pub use erode::{ErodeOptions, ErodeReport};
 pub use mask::Mask;
 
 /// Como o ruído entra na altura.
@@ -66,6 +68,13 @@ pub enum Layer {
     Flatten { height: Option<f64>, mask: Mask },
     /// Corta a altura em degraus de `step`.
     Terrace { step: f64 },
+    /// Erosão hidráulica por gotícula.
+    ///
+    /// **Esta camada muda o regime.** Todo o resto é função pura de (x,z);
+    /// erosão move material, e o resultado num ponto depende do caminho que a
+    /// água fez. Quando ela aparece, o terreno inteiro passa a ser calculado
+    /// sobre uma GRADE, e a normal sai da grade em vez da derivada analítica.
+    Erode(Box<ErodeOptions>),
 }
 
 /// Uma regra de cor. As regras valem em ordem; a última que casa vence.
@@ -135,6 +144,7 @@ pub struct TerrainReport {
     pub min_height: f64,
     pub max_height: f64,
     pub max_slope: f64,
+    pub erosion: Option<ErodeReport>,
 }
 
 impl TerrainReport {
@@ -148,6 +158,7 @@ impl TerrainReport {
             "clipped_cells": self.clipped_cells,
             "height_m": [r(self.min_height), r(self.max_height)],
             "max_slope_deg": r(self.max_slope),
+            "erosion": self.erosion.as_ref().map(|e| e.to_json()),
             "note": "campo de altura: uma função de (x,z), portanto sem caverna nem balanço",
         })
     }
@@ -200,6 +211,10 @@ impl Terrain {
                 }
                 Layer::Terrace { step } => {
                     h.str("terrace").f64(*step);
+                }
+                Layer::Erode(o) => {
+                    h.str("erode");
+                    o.hash_into(h);
                 }
             }
         }
@@ -281,6 +296,10 @@ impl Terrain {
                         h = (h / step).floor() * step;
                     }
                 }
+                // A erosão não é função de (x,z) e não tem resposta aqui.
+                // `height_at` devolve a altura ANTES dela; `build` é quem sabe
+                // o resultado, porque é quem tem a grade.
+                Layer::Erode(_) => {}
             }
         }
         h
@@ -341,6 +360,80 @@ impl Terrain {
     }
 
     /// Constrói a malha.
+    /// Há erosão na pilha?
+    pub fn erodes(&self) -> bool {
+        self.layers.iter().any(|l| matches!(l, Layer::Erode(_)))
+    }
+
+    /// Calcula o campo de altura sobre a grade, camada a camada.
+    ///
+    /// Caminho usado quando há erosão. Cada camada é aplicada à grade inteira
+    /// antes da seguinte — é o que permite a erosão ler o relevo pronto e o
+    /// `flatten auto` depois dela medir a cota que a água deixou.
+    fn bake(&self, nx: usize, nz: usize) -> (Vec<f64>, Option<ErodeReport>) {
+        let (w, d) = (self.width, self.depth);
+        let ponto = |i: usize, j: usize| {
+            V2::new(
+                i as f64 / nx as f64 * w - w * 0.5,
+                j as f64 / nz as f64 * d - d * 0.5,
+            )
+        };
+        let (px, pz) = (nx + 1, nz + 1);
+        let mut h = vec![0.0f64; px * pz];
+        let mut relatorio = None;
+        // Amostragem bilinear da grade, para o `flatten auto` pós-erosão.
+        let amostra = |h: &[f64], p: V2| -> f64 {
+            let fx = ((p.x + w * 0.5) / w * nx as f64).clamp(0.0, nx as f64 - 1e-9);
+            let fz = ((p.y + d * 0.5) / d * nz as f64).clamp(0.0, nz as f64 - 1e-9);
+            let (i, j) = (fx.floor() as usize, fz.floor() as usize);
+            let (tx, tz) = (fx - i as f64, fz - j as f64);
+            let k = j * px + i;
+            h[k] * (1.0 - tx) * (1.0 - tz)
+                + h[k + 1] * tx * (1.0 - tz)
+                + h[k + px] * (1.0 - tx) * tz
+                + h[k + px + 1] * tx * tz
+        };
+
+        for layer in &self.layers {
+            match layer {
+                Layer::Erode(o) => {
+                    relatorio = Some(erode::erode(&mut h, px, pz, self.res.max(1e-3), o));
+                }
+                Layer::Terrace { step } => {
+                    if *step > 1e-9 {
+                        for v in h.iter_mut() {
+                            *v = (*v / step).floor() * step;
+                        }
+                    }
+                }
+                Layer::Flatten { height, mask } => {
+                    let alvo = match height {
+                        Some(v) => *v,
+                        None => amostra(&h, mask.center().unwrap_or(V2::ZERO)),
+                    };
+                    for j in 0..pz {
+                        for i in 0..px {
+                            let p = ponto(i, j);
+                            let wt = mask.weight(p);
+                            let k = j * px + i;
+                            h[k] = h[k] * (1.0 - wt) + alvo * wt;
+                        }
+                    }
+                }
+                outra => {
+                    for j in 0..pz {
+                        for i in 0..px {
+                            let p = ponto(i, j);
+                            let k = j * px + i;
+                            h[k] = apply_point(outra, p, h[k], self.seed);
+                        }
+                    }
+                }
+            }
+        }
+        (h, relatorio)
+    }
+
     pub fn build(&self) -> (Mesh, TerrainReport) {
         let me = self.resolve();
         let this = &me;
@@ -357,14 +450,36 @@ impl Terrain {
 
         // Linha por linha em paralelo: o campo de altura é puro, então não há
         // o que sincronizar.
+        let (grade, erode_report) = if this.erodes() {
+            let (g, r) = this.bake(nx, nz);
+            (Some(g), r)
+        } else {
+            (None, None)
+        };
+        let px = nx + 1;
         let rows: Vec<Vec<(V3, V3, Rgba8)>> = (0..=nz)
             .into_par_iter()
             .map(|j| {
                 (0..=nx)
                     .map(|i| {
                         let p = at(i, j);
-                        let h = this.height_at(p);
-                        let n = this.normal_at(p);
+                        let (h, n) = match &grade {
+                            None => (this.height_at(p), this.normal_at(p)),
+                            Some(g) => {
+                                // Normal por diferença central NA GRADE. Com
+                                // erosão não existe derivada analítica: o
+                                // campo deixou de ser função e virou dado.
+                                let hh = g[j * px + i];
+                                let dx = g[j * px + (i + 1).min(nx)] - g[j * px + i.saturating_sub(1)];
+                                let dz = g[(j + 1).min(nz) * px + i] - g[j.saturating_sub(1) * px + i];
+                                let ex = res * if i == 0 || i == nx { 1.0 } else { 2.0 };
+                                let ez = res * if j == 0 || j == nz { 1.0 } else { 2.0 };
+                                (
+                                    hh,
+                                    V3::new(-dx / ex, 1.0, -dz / ez).normalize_or_zero(),
+                                )
+                            }
+                        };
                         let slope = n.y.clamp(-1.0, 1.0).acos().to_degrees();
                         let c = this.color_at(p, h, slope);
                         (V3::new(p.x, h, p.y), n, Rgba8::from(c))
@@ -509,6 +624,7 @@ impl Terrain {
         let mesh = b.build();
         report.vertices = mesh.vertex_count();
         report.triangles = mesh.triangle_count();
+        report.erosion = erode_report;
         if !report.min_height.is_finite() {
             report.min_height = 0.0;
             report.max_height = 0.0;
@@ -849,5 +965,34 @@ mod skirt_tests {
         let bb = b.bounds().unwrap();
         assert!(ba.min.y > -0.5, "sem saia o fundo é o próprio chão: {ba:?}");
         assert!((bb.min.y - -3.0).abs() < 1e-9, "com saia desce ao fundo: {bb:?}");
+    }
+}
+
+/// Aplica uma camada a um ponto, dada a altura acumulada.
+///
+/// Só as camadas que SÃO função de (ponto, altura). `Flatten`, `Terrace` e
+/// `Erode` têm tratamento próprio em `bake` porque dependem da grade inteira.
+fn apply_point(layer: &Layer, p: V2, h: f64, seed: i64) -> f64 {
+    match layer {
+        Layer::Add { height, mask } => h + height * mask.weight(p),
+        Layer::Noise {
+            amp,
+            fbm,
+            kind,
+            mask,
+        } => {
+            let w = mask.weight(p);
+            if w <= 0.0 {
+                return h;
+            }
+            let n = match kind {
+                NoiseKind::Hills => fbm.warped2(p.x, p.y, seed),
+                NoiseKind::Ridged => fbm.warped_ridged2(p.x, p.y, seed),
+                NoiseKind::Eroded => fbm.warped_eroded2(p.x, p.y, seed),
+            };
+            h + amp * (n * 2.0 - 1.0) * w
+        }
+        Layer::Scale { factor, mask } => h * (1.0 + (factor - 1.0) * mask.weight(p)),
+        Layer::Flatten { .. } | Layer::Terrace { .. } | Layer::Erode(_) => h,
     }
 }

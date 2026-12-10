@@ -67,6 +67,13 @@ Toda primitiva nasce **centrada na origem**. Apoiar é a operação `ground`.
 | `torus` | `major=0.5 minor=0.15 seg=32 sides=12` |
 | `lathe raio,altura ...` | `seg=32 cap=true` — perfil revolvido em Y, dois pontos no mínimo |
 | `tube x,y,z ...` | `r=0.05 sides=12` — dois pontos no mínimo |
+| `roof` | `w=1 d=1 h=0.6 curve=2 lift=0.12 flare=0.1 tip=4 along=6 rings=5` — telhado de quatro águas com **beiral virado** |
+
+O `lathe` de quatro lados dá a pirâmide de perfil côncavo, mas superfície de
+revolução tem o mesmo perfil em toda volta — e o beiral virado é exatamente a
+diferença entre a quina e o meio do lado. `lift` levanta a quina, `flare` a
+avança para fora, e `tip` diz o quanto isso fica concentrado na ponta: a dois o
+lado inteiro sobe e o telhado lê como pano caído.
 
 Todas aceitam `color=`. **Parâmetro desconhecido é erro**, não aviso: um `segs=`
 escrito em vez de `seg=` e ignorado em silêncio deixaria o modelo diferente do
@@ -217,13 +224,57 @@ terrain ilha w=92 d=92 res=0.62 seed=7 color=grama
 | Camada | Efeito |
 | --- | --- |
 | `add <h> <máscara>` | Soma altura. Com disco de borda macia, **o peso é o perfil do morro** |
-| `noise amp= freq= oct= gain= lac= [ridged] <máscara>` | Soma ruído fractal, centrado em zero |
+| `noise amp= freq= oct= gain= lac= damp= ridge= warp= warpfreq= [ridged\|eroded] <máscara>` | Soma ruído fractal, centrado em zero |
 | `scale <f> <máscara>` | Multiplica o acumulado. Com fator 0 é a queda que leva a borda ao mar |
 | `flatten <h>\|auto <máscara>` | Platô. `auto` mede a cota que já existe no centro |
 | `terrace <degrau>` | Corta a altura em patamares |
+| `erode droplets= seed= steps= radius= rate= deposit= maxcut= ...` | **Erosão hidráulica.** Daqui para baixo o terreno é uma grade |
 | `clip <máscara>` | Célula com peso abaixo de meio é descartada |
 | `skirt <h>` | Parede vertical da borda recortada até essa altura |
 | `tint <cor> [below h] [above h] [slope a b] [where <máscara>]` | Regra de cor; valem em ordem, a última que casa vence |
+
+### As três formas de ruído
+
+| Palavra | O que dá |
+| --- | --- |
+| (nenhuma) | fBm comum: colina redonda e isótropa |
+| `ridged` | Cristas, com o detalhe concentrado nelas (`ridge=` controla quanto) |
+| `eroded` | fBm amortecido pela própria inclinação: crista limpa, encosta lisa |
+
+`warp=` distorce o ponto de amostragem com outro ruído. Colina de fBm puro não
+tem direção e lê como cobertor amassado; distorcida, a crista torce.
+
+**`eroded` não é erosão.** É uma função de (x,z) que imita o resultado visual.
+Não move material, não cava vale com fundo e não tem rio. A faixa de saída dele
+é mais estreita que a do fBm comum, então `amp` precisa ser maior.
+
+### `erode`: a camada que muda o regime
+
+Tudo o mais é função pura de (x,z) — pode-se perguntar a altura de qualquer
+ponto a qualquer hora. Erosão não: ela **move material**, e onde ele para
+depende do caminho que a água fez. Quando ela entra, o terreno passa a ser
+calculado sobre uma grade, e a normal sai da grade em vez da derivada.
+
+```gbx
+  erode droplets=34000 seed=3 steps=38 radius=3 rate=0.11 deposit=0.25 maxcut=0.10
+```
+
+As gotículas correm **em sequência**, uma lendo o que a anterior escreveu. Em
+paralelo o resultado dependeria da ordem de chegada, e um terreno que muda a
+cada execução não serve ao cache por conteúdo.
+
+A altura é **normalizada para [0,1] antes de erodir**. Os parâmetros clássicos
+pressupõem isso; em metros, com célula de meio metro, o declive por célula fica
+cem vezes maior que o previsto, a capacidade explode e a erosão cava
+estalactites.
+
+`maxcut` trava o quanto um ponto pode baixar, como fração do relevo. O
+relatório traz `clamped_fraction`: se passar de poucos por cento, a trava
+deixou de ser rede de segurança e virou a forma do terreno.
+
+**Erosão precisa de relevo para trabalhar.** Numa ilha de seis metros ela
+basicamente achata; o que ela dá — canal de drenagem, divisor, sedimento no pé
+da encosta — só aparece onde há montanha. Veja `models/montanha.gbx`.
 
 **`flatten auto` existe porque altura absoluta não funciona.** Quem põe um
 templo num morro não sabe de cabeça a cota do morro — ela sai do ruído e muda

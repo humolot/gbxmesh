@@ -137,6 +137,26 @@ cargo run --release -p gbxmesh-cli -- graph models/robot.gbx
   de densidade entre charts é consequência da normalização e tem de ser pequena;
   a dispersão dentro de um chart é inerente ao mapa conforme. Reportar as duas
   somadas esconde qual é qual.
+- **Parâmetro clássico vem com escala embutida.** O algoritmo de erosão por
+  gotícula pressupõe mapa de altura em [0,1] com célula unitária. Em metros,
+  com célula de 42 cm e morro de 16 m, o declive por célula passa de 2 — cem
+  vezes o previsto. A capacidade explodiu, a erosão se realimentou, e o terreno
+  saiu com ESTALACTITES de centenas de metros. Normalize antes, desfaça depois.
+- **Contabilidade de massa tem de fechar.** A gotícula que seca ainda
+  carregando sedimento o DEPOSITA; ele não evapora com a água. Sem isso o
+  terreno perdia massa em silêncio e só a soma denunciava.
+- **Contador sem denominador não informa.** "A trava mordeu 331 mil vezes"
+  assusta até sair o "de 16,7 milhões de retiradas" — 2%, que é rede de
+  segurança funcionando. Publique a fração.
+- **Trava contra realimentação precisa ser reportada.** Se ela morde muito, ela
+  virou a forma do terreno em vez de proteger contra o caso raro, e o número
+  tem de deixar isso visível.
+- **Normalizar por um divisor que varia com a posição cria o artefato que você
+  queria remover.** Amortecer oitava de ruído e depois dividir pela amplitude
+  amortecida devolve a oitava para cima — a aspereza SUBIU. Normalize pela
+  amplitude crua e aceite a faixa mais estreita.
+- **Erosão precisa de relevo.** Em seis metros ela só achata. O que ela dá —
+  canal, divisor, sedimento no pé — pede montanha.
 - **Raio que desce em cima da linha da grade escapa entre os dois triângulos.**
   As coordenadas baricêntricas são adimensionais, mas saem de diferenças entre
   coordenadas de dezenas de metros, e o cancelamento come os últimos dígitos.

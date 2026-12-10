@@ -242,7 +242,7 @@ struct TerrainBlock {
 /// modificador de malha, e dois significados para a mesma palavra dentro e
 /// fora do bloco seria armadilha.
 const TERRAIN_VERBS: &[&str] = &[
-    "add", "noise", "scale", "flatten", "terrace", "clip", "skirt", "tint",
+    "add", "noise", "scale", "flatten", "terrace", "clip", "skirt", "tint", "erode",
 ];
 
 /// Bloco `scatter`: acumula os parâmetros do espalhamento.
@@ -1559,6 +1559,34 @@ lac, damp, ridge, warp, warpfreq",
             }
             tb.spec.layers.push(Layer::Terrace { step });
         }
+        "erode" => {
+            let desconhecidos = line.unknown_pairs(&[
+                "droplets", "seed", "steps", "radius", "inertia", "capacity", "slope",
+                "deposit", "rate", "gravity", "evaporate", "maxcut",
+            ]);
+            if !desconhecidos.is_empty() {
+                return Err(line
+                    .error(format!(
+                        "parâmetro desconhecido em `erode`: {}",
+                        desconhecidos.join(", ")
+                    ))
+                    .into());
+            }
+            tb.spec.layers.push(Layer::Erode(Box::new(gbx_terrain::ErodeOptions {
+                droplets: line.num_or("droplets", 60000.0)?.clamp(0.0, 5e6) as usize,
+                seed: line.num_or("seed", 1.0)?.max(0.0) as u64,
+                steps: line.num_or("steps", 44.0)?.clamp(1.0, 500.0) as usize,
+                radius: line.num_or("radius", 3.0)?.clamp(1.0, 16.0) as usize,
+                inertia: line.num_or("inertia", 0.05)?.clamp(0.0, 0.99),
+                capacity: line.num_or("capacity", 4.0)?.max(0.0),
+                min_slope: line.num_or("slope", 0.01)?.max(0.0),
+                deposit: line.num_or("deposit", 0.3)?.clamp(0.0, 1.0),
+                erode: line.num_or("rate", 0.3)?.clamp(0.0, 1.0),
+                gravity: line.num_or("gravity", 4.0)?.max(0.0),
+                evaporate: line.num_or("evaporate", 0.02)?.clamp(0.0, 1.0),
+                max_cut_fraction: line.num_or("maxcut", 0.25)?.clamp(0.0, 10.0),
+            })));
+        }
         "clip" => tb.spec.clip = Some(mask_from(0)?),
         "skirt" => tb.spec.skirt = Some(n(0)?),
         "tint" => {
@@ -1608,7 +1636,7 @@ lac, damp, ridge, warp, warpfreq",
             return Err(line
                 .error(format!(
                     "`{other}` não é camada de `terrain`; use add, noise, scale, flatten, \
-terrace, clip, skirt ou tint"
+terrace, erode, clip, skirt ou tint"
                 ))
                 .into())
         }

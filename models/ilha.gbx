@@ -18,7 +18,7 @@ meta note "mundo: terreno por camadas, vegetacao e construcoes pousadas por raio
 // Contrato MEDIDO, não chutado: a largura é a do mar e a altura vai do fundo
 // da saia ao topo do pagode.
 meta expect width 100 108
-meta expect height 24 30
+meta expect height 26 36
 
 palette grama    #7FB63F
 palette grama_e  #6AA033
@@ -40,10 +40,17 @@ terrain ilha w=92 d=92 res=0.62 seed=7 color=grama
   // zero no raio 33, deixava nove metros de chão quase no nível do mar — e a
   // regra de areia pintava o terço externo inteiro. Um patamar largo segura o
   // terreno acima da linha da praia, e o domo é o morro em cima dele.
-  add 1.4 disc 0,0 40.5 4
-  add 4.0 disc 0,0 32 25
-  noise amp=1.25 freq=0.030 oct=4
-  noise amp=0.48 freq=0.092 oct=3 ridged
+  add 2.0 disc 0,0 40.8 3.5
+  add 7.0 disc 0,0 32 24
+  noise amp=2.10 freq=0.030 oct=4 warp=9
+  noise amp=0.75 freq=0.092 oct=3 ridged
+
+  // EROSÃO. Daqui para baixo o terreno deixa de ser função de (x,z) e passa a
+  // ser uma grade: a água moveu material, e onde ela deixou depende do caminho
+  // que fez. Dose leve — a ilha tem seis metros de relevo, e `maxcut` limita a
+  // escavação a 12% disso.
+  erode droplets=34000 seed=3 steps=38 radius=3 rate=0.11 deposit=0.25 maxcut=0.10
+
   scale 0 not disc 0,0 41.5 3.2
 
   // Platôs: um por sítio construído, e dois para os lagos. `auto` mede a cota

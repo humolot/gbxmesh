@@ -206,7 +206,8 @@ diferente — e cada um descobriu um defeito de verdade, listado em `AGENTS.md`.
 | `faisca.gbx` — criatura elétrica | corpo fundido por campo, cauda em degraus, cor por região | 26.000 | 0,61 MB |
 | `bau.gbx` — baú de tesouro aberto | hard-surface, caixa oca, tampa em meio-cilindro, ferragem curva por casca | 48.000 | 1,37 MB |
 | `corujo.gbx` — coruja feiticeira | campo macio com chapéu de primitivas duras, perfil por `lathe` | 24.000 | 0,59 MB |
-| `ilha.gbx` — ilha do templo | **mundo**: terreno com relevo por camadas, 308 peças de vegetação espalhadas, construções pousadas por raio | 70.000 | 2,19 MB |
+| `ilha.gbx` — ilha do templo | **mundo**: terreno com relevo e erosão, 300 peças de vegetação espalhadas, construções pousadas por raio | 70.000 | 2,29 MB |
+| `montanha.gbx` — serra erodida | erosão hidráulica por gotícula: canal de drenagem, divisor e sedimento no pé | 68.000 | — |
 
 ```sh
 gbxmesh build models/bau.gbx --out out/galeria --formats glb,obj
@@ -229,7 +230,7 @@ A Faísca é **original**, inspirada no gênero de monstrinho de bolso: corpo em
 pera, orelha de ponta escura, bochecha elétrica, cauda em raio. O personagem da
 Nintendo tem dono; o vocabulário visual, não.
 
-| `gbx-terrain` | Campo de altura por camadas: ruído, domo, queda, platô, degrau; máscaras com borda macia; cor por altura e por inclinação |
+| `gbx-terrain` | Campo de altura por camadas: ruído, domo, queda, platô, degrau e **erosão hidráulica**; máscaras com borda macia; cor por altura e por inclinação |
 | `gbx-uv` | Desdobramento: segmentação em charts, parametrização conforme por mínimos quadrados esparsos, empacotamento, distorção, sobreposição e densidade de texel |
 | `gbx-bake` | Baking no atlas: albedo, oclusão de ambiente por raio, curvatura, mapa de normal e projeção de referência, com alargamento de borda |
 | `gbx-ref` | Entrada por imagem: máscara com confiança reportada, registro por altura declarada, paleta, casco visual e crítica por IoU, com SHA-256 de procedência |
@@ -241,7 +242,7 @@ Nintendo tem dono; o vocabulário visual, não.
 ## Verificação
 
 ```sh
-cargo test --workspace     # 376 testes
+cargo test --workspace     # 387 testes
 cargo clippy --workspace --all-targets
 ```
 

@@ -1,0 +1,20 @@
+// Montanha: o modelo que existe para mostrar o que a EROSÃO faz e o ruído
+// não. Compare comentando a linha `erode`: sem ela a serra é uma massa
+// enrugada; com ela aparecem canais de drenagem, divisores entre eles e
+// sedimento acumulado no pé.
+meta title "Montanha"
+meta note "erosao hidraulica por goticula; compare comentando a linha erode"
+palette grama #7FB63F
+palette rocha #9C9689
+palette areia #EADFB4
+
+terrain serra w=80 d=80 res=0.42 seed=11 color=grama
+  add 16.0 disc 0,0 34 28
+  noise amp=5.5 freq=0.028 oct=5 warp=7
+  noise amp=2.2 freq=0.075 oct=4 ridged
+  erode droplets=140000 seed=3 steps=52 radius=3
+  scale 0 not disc 0,0 36 4
+  clip disc 0,0 37 0
+  skirt -3
+  tint areia below 0.8
+  tint rocha slope 36 90
