@@ -43,6 +43,12 @@ impl ContentHash {
     pub fn of(data: &[u8]) -> ContentHash {
         ContentHash(*blake3::hash(data).as_bytes())
     }
+
+    /// Reconstrói a partir dos 32 bytes. Para ler um hash que foi gravado —
+    /// não calcula nada, apenas embrulha.
+    pub fn from_bytes(bytes: [u8; 32]) -> ContentHash {
+        ContentHash(bytes)
+    }
 }
 
 /// Mostra a forma curta: é a que aparece em log e em relatório.

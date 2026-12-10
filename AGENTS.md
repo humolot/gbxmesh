@@ -5,18 +5,22 @@ e os portões por fase; leia este arquivo antes de escrever código.
 
 ## Estado real
 
-Fase 0 de 10: `gbx-core`, `gbx-mesh`, `gbx-io` e `gbxmesh-cli`. **Não existe
-ainda**: linguagem de modelo (`.gbx`/`.gbxs`/`.gbxg`), grafo com cache, campo de
-distância, renderizador, MCP, UV, rig, entrada por imagem. Não escreva código
-como se existissem, e não documente capacidade que o checkout não tem.
+Fases 0 e 1 de 10: `gbx-core`, `gbx-mesh`, `gbx-graph`, `gbx-lang`, `gbx-io` e
+`gbxmesh-cli`. Existe a linguagem declarativa `.gbx`, o grafo de operações com
+cache endereçado por conteúdo e o dump `.gbxg` (de mão única: nada lê `.gbxg` de
+volta ainda).
+
+**Não existe ainda**: `.gbxs` (script com fórmula, laço e importação), campo de
+distância, voxel, renderizador, MCP, UV, rig, entrada por imagem. Não escreva
+código como se existissem, e não documente capacidade que o checkout não tem.
 
 ## Primeiros comandos
 
 ```sh
 cargo test --workspace
 cargo clippy --workspace --all-targets
-cargo run --release -p gbxmesh-cli -- list
-cargo run --release -p gbxmesh-cli -- build mascote --out out --formats glb
+cargo run --release -p gbxmesh-cli -- build models/mascote.gbx --out out
+cargo run --release -p gbxmesh-cli -- graph models/robot.gbx
 ```
 
 ## Regras de código
@@ -44,6 +48,22 @@ cargo run --release -p gbxmesh-cli -- build mascote --out out --formats glb
   mensagem que diz o que foi violado.
 - **Malha vazia é entrada válida** em toda função pública. Sem pânico, sem caixa
   envolvente inventada na origem: `Option`.
+- **Toda `Op` nova** precisa de quatro coisas, e esquecer qualquer uma produz bug
+  silencioso: aridade em `arity()`, nome em `kind()`, campos em `hash_into()` e
+  avaliação em `eval()`. O nome da variante entra no hash **primeiro e sempre**,
+  senão duas operações diferentes com os mesmos números colidem e o cache serve
+  a malha errada.
+- **Nada de closure em `Op` nem em `Region`.** Máscara e predicado são dado: é
+  isso que permite hash, cache, serialização e relatório. Precisa de um teste que
+  as formas não cobrem? Acrescente uma variante de `Region`.
+- **A chave de um nó não é o hash da malha.** O nó é identificado pela operação
+  com as entradas; duas operações diferentes podem dar a mesma malha. Confundir
+  as duas já causou um bug de cache que não dava sintoma nenhum além de lentidão.
+- **Parâmetro desconhecido na linguagem é erro**, nunca aviso nem padrão
+  silencioso. Um `segs=` em vez de `seg=` aceito em silêncio deixa o modelo
+  diferente do que o autor leu, e nada aponta para a causa.
+- **Mensagem de erro de sintaxe carrega o número da linha** e diz o que é aceito,
+  não só o que está errado.
 
 ## Procedência
 

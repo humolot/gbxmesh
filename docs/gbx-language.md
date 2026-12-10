@@ -1,0 +1,140 @@
+# A linguagem `.gbx`
+
+Formato declarativo, orientado a linha, para montagem estática. Cada linha é uma
+instrução completa: um erro aponta para uma linha, e editar uma linha não pode
+quebrar outra. Comentário é `//`. O recuo é estético e não muda significado.
+
+Não há fórmula, laço nem importação — isso é trabalho do `.gbxs`, na fase
+seguinte. O que `.gbx` não expressa fica honestamente de fora: o modelo
+`terreno` segue em Rust (`gbxmesh demo terreno`) porque precisa de ruído por
+vértice.
+
+## Estrutura
+
+```gbx
+meta title "Mascote"
+meta note "blockout: cápsula e esferas"
+meta expect height 0.70 0.80
+
+palette pelo    #7D5A3C
+palette barriga #F4EDC4
+
+part tronco
+  capsule r=0.16 h=0.14 seg=32 rings=10 color=pelo
+  scale 1 1 0.85
+  move 0 0.30 0
+  paint barriga where ellipsoid 0,0.30,0.05 0.125,0.145,0.15 and above z 0.01
+
+part orelha_L
+  sphere r=0.052 seg=18 rings=10 color=pelo
+  move 0.085 0.690 -0.01
+
+mirror orelha_L as orelha_R
+
+model standing
+```
+
+Uma `part` começa por **uma** primitiva e segue com modificadores. As partes
+entram no modelo na ordem em que aparecem.
+
+## Cabeçalho
+
+| Instrução | Efeito |
+| --- | --- |
+| `meta title "texto"` | Título do modelo |
+| `meta note "texto"` | Nota; pode repetir |
+| `meta expect <dim> <min> <max>` | Contrato numérico em metros. `dim` é `width`, `height` ou `depth` (ou `x`, `y`, `z`). O relatório compara com o medido e o processo sai com código 1 se falhar |
+| `palette <nome> #RRGGBB` | Nomeia uma cor. Qualquer `color=` aceita o nome ou o hexadecimal direto |
+
+## Primitivas
+
+Toda primitiva nasce **centrada na origem**. Apoiar é a operação `ground`.
+
+| Instrução | Parâmetros (padrão) |
+| --- | --- |
+| `cube` | `w=1 h=1 d=1` |
+| `plane` | `w=1 d=1` |
+| `grid` | `w=1 d=1 nx=8 nz=8` |
+| `sphere` | `r=0.5 seg=32 rings=16` |
+| `icosphere` | `r=0.5 sub=2` |
+| `cylinder` | `r=0.5 h=1 seg=32` |
+| `cone` | `r=0.5 h=1 seg=32` |
+| `frustum` | `r0=0.5 r1=0.3 h=1 seg=32` |
+| `capsule` | `r=0.2 h=0.5 seg=24 rings=8` — altura total é `h + 2r` |
+| `torus` | `major=0.5 minor=0.15 seg=32 sides=12` |
+| `lathe raio,altura ...` | `seg=32 cap=true` — perfil revolvido em Y, dois pontos no mínimo |
+| `tube x,y,z ...` | `r=0.05 sides=12` — dois pontos no mínimo |
+
+Todas aceitam `color=`. **Parâmetro desconhecido é erro**, não aviso: um `segs=`
+escrito em vez de `seg=` e ignorado em silêncio deixaria o modelo diferente do
+que o autor leu.
+
+## Modificadores
+
+| Instrução | Efeito |
+| --- | --- |
+| `move x y z` | Translada |
+| `scale s` ou `scale x y z` | Escala; normais usam a inversa transposta |
+| `rotate <eixo> <graus>` | Rotação; `about x,y,z` gira em torno de um ponto |
+| `mirror <eixo>` | Reflete (inverte o sentido das faces automaticamente) |
+| `material <slot>` | Slot de material; partes com o mesmo slot compartilham o material no glTF |
+| `paint <cor>` | Pinta todos os vértices |
+| `paint <cor> where <região>` | Pinta só os vértices na região |
+| `drop where <região>` | Remove os triângulos cujo centróide cai na região |
+| `ground` / `center` / `standing` | Apoia em y=0 / centra na origem / centra em X,Z e apoia |
+| `flip` / `outward` | Inverte o sentido / orienta para fora |
+| `weld [tol]` | Solda vértices coincidentes |
+| `flat` / `smooth [graus]` | Normais planas / suaves com limite de quina (45 por padrão) |
+| `pivot x,y,z [parent <nome>]` | Ponto de articulação e pai, para hierarquia rígida |
+
+## Regiões
+
+Máscara de posição, usada por `paint ... where` e `drop where`. É **dado**, não
+closure: por isso entra no hash, vai para o cache, aparece no `.gbxg` e pode ser
+descrita no relatório.
+
+| Forma | Escrita |
+| --- | --- |
+| tudo | `all` |
+| esfera | `sphere x,y,z raio` |
+| elipsoide | `ellipsoid x,y,z rx,ry,rz` |
+| caixa | `box x,y,z x,y,z` |
+| fatia | `slab <eixo> min max` |
+| semiespaço | `above <eixo> valor` / `below <eixo> valor` |
+| cilindro infinito | `cylinder <eixo> x,y,z raio` |
+
+Combinadores: `and`, `or`, `not` e parênteses. `or` liga mais fraco que `and`,
+então `a and b or c` é `(a and b) or c`. Cantos trocados em `box` e `slab` são
+normalizados, porque uma caixa vazia não pinta nada e não avisa.
+
+## Reaproveitamento
+
+| Instrução | Efeito |
+| --- | --- |
+| `copy <parte> as <nova>` | Reusa **o mesmo nó** da parte original; o grafo deduplica, então cem cópias avaliam uma vez |
+| `mirror <parte> as <nova> [eixo]` | Espelha a parte (padrão `x`) |
+
+As duas abrem um bloco: as linhas seguintes modificam a nova parte.
+
+## Operações finais
+
+`model <modificador>` aplica ao conjunto já montado, não a uma parte:
+
+```gbx
+model standing
+model weld
+```
+
+## Comandos
+
+```sh
+gbxmesh build models/mascote.gbx --out out --formats glb,obj
+gbxmesh inspect models/mascote.gbx
+gbxmesh graph models/mascote.gbx -o out/mascote.gbxg
+gbxmesh cache stats --dir models/.gbxcache
+gbxmesh cache clear --dir models/.gbxcache
+```
+
+`build` e `inspect` imprimem um relatório JSON com medidas, topologia, contrato
+`expect`, custo do grafo e bytes por triângulo de cada artefato. O cache fica em
+`.gbxcache` ao lado do modelo; `--no-cache` desliga o de disco.

@@ -1,28 +1,33 @@
 //! `gbxmesh`: a linha de comando.
 //!
-//! Fase 0 do projeto: construir, medir e exportar. Render, linguagem de modelo,
-//! grafo com cache e MCP entram nas fases seguintes; o que existe aqui já é o
-//! caminho definitivo de malha e de arquivo.
+//! Fases 0 e 1 do projeto: construir a partir de um arquivo `.gbx`, medir,
+//! exportar, e reaproveitar trabalho entre builds pelo cache de nó. Render,
+//! campo de distância, MCP, UV e rig entram nas fases seguintes.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use gbx_core::Srgb;
+use gbx_graph::{Cache, Evaluated};
 use gbx_io::Format;
 use gbx_mesh::{prims, Mesh};
 
 mod demos;
 mod report;
 
+/// Nome da pasta de cache, por convenção ao lado do modelo.
+const CACHE_DIR: &str = ".gbxcache";
+
 #[derive(Parser)]
 #[command(
     name = "gbxmesh",
     version,
     about = "gbxmesh — motor de geometria como código",
-    long_about = "gbxmesh constrói modelos 3D a partir de código, mede o que construiu e \
-exporta em formato indexado.\n\nConvenções: metro, Y para cima, frente em +Z. \
-Toda primitiva nasce centrada na origem; use o modelo pronto ou `--ground` para apoiar."
+    long_about = "gbxmesh constrói modelos 3D a partir de arquivos .gbx, mede o que construiu \
+e exporta em formato indexado.\n\nConvenções: metro, Y para cima, frente em +Z. Toda primitiva \
+nasce centrada na origem; apoiar é a operação `ground`."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -31,25 +36,55 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Lista os modelos embutidos.
-    List,
-
-    /// Constrói um modelo embutido e escreve os artefatos.
+    /// Constrói um arquivo .gbx e escreve os artefatos.
     Build {
-        /// Nome do modelo (veja `gbxmesh list`).
-        model: String,
+        /// Arquivo .gbx.
+        model: PathBuf,
         /// Pasta de saída.
         #[arg(short, long, default_value = "out")]
         out: PathBuf,
         /// Formatos, separados por vírgula: glb, obj, stl, ply.
         #[arg(short, long, default_value = "glb")]
         formats: String,
+        /// Não usa o cache de disco (o de memória continua, dentro do build).
+        #[arg(long)]
+        no_cache: bool,
+        /// Pasta do cache. O padrão é `.gbxcache` ao lado do modelo.
+        #[arg(long)]
+        cache_dir: Option<PathBuf>,
     },
 
-    /// Mede um modelo embutido sem escrever arquivo.
+    /// Mede um arquivo .gbx sem escrever artefato.
     Inspect {
-        /// Nome do modelo.
-        model: String,
+        model: PathBuf,
+        #[arg(long)]
+        no_cache: bool,
+        #[arg(long)]
+        cache_dir: Option<PathBuf>,
+    },
+
+    /// Mostra o grafo de operações do modelo (formato .gbxg).
+    Graph {
+        model: PathBuf,
+        /// Grava num arquivo em vez de imprimir.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+
+    /// Inspeciona ou limpa o cache de disco.
+    Cache {
+        #[command(subcommand)]
+        action: CacheAction,
+    },
+
+    /// Modelos embutidos em Rust (o que a linguagem ainda não expressa).
+    Demo {
+        /// Nome do modelo, ou `list`.
+        name: String,
+        #[arg(short, long, default_value = "out")]
+        out: PathBuf,
+        #[arg(short, long, default_value = "glb")]
+        formats: String,
     },
 
     /// Gera uma primitiva isolada.
@@ -59,33 +94,42 @@ enum Command {
         /// Arquivo de saída; a extensão escolhe o formato.
         #[arg(short, long)]
         out: PathBuf,
-        /// Largura, ou raio maior onde não houver largura.
         #[arg(long, default_value_t = 1.0)]
         width: f64,
-        /// Altura.
         #[arg(long, default_value_t = 1.0)]
         height: f64,
-        /// Profundidade.
         #[arg(long, default_value_t = 1.0)]
         depth: f64,
-        /// Raio.
         #[arg(long, default_value_t = 0.5)]
         radius: f64,
         /// Raio secundário (toro, tronco de cone).
         #[arg(long, default_value_t = 0.15)]
         radius2: f64,
-        /// Segmentos ao redor.
         #[arg(long, default_value_t = 32)]
         segments: usize,
         /// Anéis ou subdivisões.
         #[arg(long, default_value_t = 16)]
         rings: usize,
-        /// Cor em hexadecimal sRGB.
         #[arg(long, default_value = "#9AA0A6")]
         color: String,
         /// Apoia a malha em y = 0.
         #[arg(long)]
         ground: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum CacheAction {
+    /// Quantos blobs e quantos bytes há no cache.
+    Stats {
+        /// Pasta do cache.
+        #[arg(long, default_value = CACHE_DIR)]
+        dir: PathBuf,
+    },
+    /// Apaga o cache de disco.
+    Clear {
+        #[arg(long, default_value = CACHE_DIR)]
+        dir: PathBuf,
     },
 }
 
@@ -108,8 +152,34 @@ fn parse_formats(s: &str) -> Result<Vec<Format>> {
     Ok(out)
 }
 
-fn color_of(s: &str) -> Result<Srgb> {
-    Srgb::parse(s).with_context(|| format!("cor inválida: {s} (use #RRGGBB)"))
+/// Monta o cache: pasta explícita, ou `.gbxcache` ao lado do modelo.
+fn cache_for(model: &Path, no_cache: bool, dir: Option<&Path>) -> Cache {
+    if no_cache {
+        return Cache::memory_only();
+    }
+    match dir {
+        Some(d) => Cache::with_dir(d),
+        None => Cache::with_dir(
+            model
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."))
+                .join(CACHE_DIR),
+        ),
+    }
+}
+
+/// Lê e avalia um `.gbx`, devolvendo o modelo, o resultado e o tempo de leitura.
+fn evaluate(model: &Path, cache: &Cache) -> Result<(gbx_lang::Model, Evaluated, f64)> {
+    let t0 = Instant::now();
+    let parsed = gbx_lang::load(model)
+        .with_context(|| format!("falhou lendo {}", model.display()))?;
+    let parse_millis = t0.elapsed().as_secs_f64() * 1000.0;
+    let ev = parsed
+        .graph
+        .eval_main(cache)
+        .with_context(|| format!("falhou avaliando {}", model.display()))?;
+    Ok((parsed, ev, parse_millis))
 }
 
 fn primitive(c: &Command) -> Result<Mesh> {
@@ -129,7 +199,7 @@ fn primitive(c: &Command) -> Result<Mesh> {
     else {
         unreachable!("primitive só é chamada para Prim")
     };
-    let col = color_of(color)?;
+    let col = Srgb::parse(color).with_context(|| format!("cor inválida: {color} (use #RRGGBB)"))?;
     let m = match kind.as_str() {
         "cube" => prims::cube(*width, *height, *depth, col),
         "plane" => prims::plane(*width, *depth, col),
@@ -141,7 +211,7 @@ fn primitive(c: &Command) -> Result<Mesh> {
         "frustum" => prims::frustum(*radius, *radius2, *height, *segments, col),
         "capsule" => prims::capsule(*radius, *height, *segments, *rings, col),
         "torus" => prims::torus(*radius, *radius2, *segments, *rings, col),
-        "vase" => gbx_mesh::prims::lathe(&demos::vase_profile(), *segments, col, true).named("vase"),
+        "vase" => prims::lathe(&demos::vase_profile(), *segments, col, true).named("vase"),
         other => bail!(
             "primitiva desconhecida: {other}\ndisponíveis: cube, plane, grid, sphere, icosphere, \
 cylinder, cone, frustum, capsule, torus, vase"
@@ -150,49 +220,129 @@ cylinder, cone, frustum, capsule, torus, vase"
     Ok(if *ground { m.on_ground() } else { m })
 }
 
-fn model_or_bail(name: &str) -> Result<Mesh> {
-    demos::build(name).with_context(|| {
-        let names: Vec<&str> = demos::CATALOG.iter().map(|(n, _)| *n).collect();
-        format!("modelo desconhecido: {name}\ndisponíveis: {}", names.join(", "))
-    })
+fn write_all(mesh: &Mesh, out: &Path, stem: &str, formats: &[Format]) -> Result<Vec<(String, usize)>> {
+    std::fs::create_dir_all(out).with_context(|| format!("não consegui criar {}", out.display()))?;
+    let mut artifacts = Vec::new();
+    for f in formats {
+        let path = out.join(format!("{stem}.{}", f.extension()));
+        gbx_io::write(mesh, &path)
+            .with_context(|| format!("falhou escrevendo {}", path.display()))?;
+        let bytes = std::fs::metadata(&path)?.len() as usize;
+        artifacts.push((path.display().to_string(), bytes));
+    }
+    Ok(artifacts)
+}
+
+fn stem_of(path: &Path) -> String {
+    path.file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("model")
+        .to_string()
 }
 
 fn print_json(v: &serde_json::Value) {
     println!("{}", serde_json::to_string_pretty(v).unwrap_or_default());
 }
 
+/// Código de saída 1 quando um contrato `expect` falhou: um script de CI precisa
+/// disso para reprovar sem interpretar JSON.
+fn exit_code(report: &serde_json::Value) -> i32 {
+    i32::from(report["expect_ok"] == serde_json::json!(false))
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    let mut failed = false;
+
     match &cli.command {
-        Command::List => {
-            let width = demos::CATALOG.iter().map(|(n, _)| n.len()).max().unwrap_or(8);
-            for (name, about) in demos::CATALOG {
-                println!("{name:<width$}  {about}");
-            }
-        }
-
-        Command::Inspect { model } => {
-            print_json(&report::of(&model_or_bail(model)?));
-        }
-
         Command::Build {
             model,
             out,
             formats,
+            no_cache,
+            cache_dir,
         } => {
             let formats = parse_formats(formats)?;
-            let mesh = model_or_bail(model)?;
-            std::fs::create_dir_all(out)
-                .with_context(|| format!("não consegui criar {}", out.display()))?;
-            let mut artifacts = Vec::new();
-            for f in formats {
-                let path = out.join(format!("{model}.{}", f.extension()));
-                gbx_io::write(&mesh, &path)
-                    .with_context(|| format!("falhou escrevendo {}", path.display()))?;
-                let bytes = std::fs::metadata(&path)?.len() as usize;
-                artifacts.push((path.display().to_string(), bytes));
+            let cache = cache_for(model, *no_cache, cache_dir.as_deref());
+            let (parsed, ev, parse_millis) = evaluate(model, &cache)?;
+            let artifacts = write_all(&ev.mesh, out, &stem_of(model), &formats)?;
+            let r = report::with_model(
+                report::with_artifacts(report::of(&ev.mesh), &artifacts),
+                &parsed,
+                &ev,
+                parse_millis,
+            );
+            failed = exit_code(&r) != 0;
+            print_json(&r);
+        }
+
+        Command::Inspect {
+            model,
+            no_cache,
+            cache_dir,
+        } => {
+            let cache = cache_for(model, *no_cache, cache_dir.as_deref());
+            let (parsed, ev, parse_millis) = evaluate(model, &cache)?;
+            let r = report::with_model(report::of(&ev.mesh), &parsed, &ev, parse_millis);
+            failed = exit_code(&r) != 0;
+            print_json(&r);
+        }
+
+        Command::Graph { model, out } => {
+            let parsed = gbx_lang::load(model)
+                .with_context(|| format!("falhou lendo {}", model.display()))?;
+            let text = serde_json::to_string_pretty(&parsed.graph.to_json())? + "\n";
+            match out {
+                Some(path) => {
+                    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+                        std::fs::create_dir_all(dir)?;
+                    }
+                    std::fs::write(path, &text)
+                        .with_context(|| format!("falhou escrevendo {}", path.display()))?;
+                    println!("{}", path.display());
+                }
+                None => print!("{text}"),
             }
-            print_json(&report::with_artifacts(report::of(&mesh), &artifacts));
+        }
+
+        Command::Cache { action } => match action {
+            CacheAction::Stats { dir } => {
+                let c = Cache::with_dir(dir);
+                let (files, bytes) = c.disk_usage();
+                print_json(&serde_json::json!({
+                    "dir": dir.display().to_string(),
+                    "exists": dir.exists(),
+                    "blobs": files,
+                    "bytes": bytes,
+                    "mb": report::round(bytes as f64 / 1_048_576.0, 3),
+                }));
+            }
+            CacheAction::Clear { dir } => {
+                let removed = Cache::with_dir(dir)
+                    .clear_disk()
+                    .with_context(|| format!("falhou limpando {}", dir.display()))?;
+                print_json(&serde_json::json!({
+                    "dir": dir.display().to_string(),
+                    "removed_blobs": removed,
+                }));
+            }
+        },
+
+        Command::Demo { name, out, formats } => {
+            if name == "list" {
+                let width = demos::CATALOG.iter().map(|(n, _)| n.len()).max().unwrap_or(8);
+                for (n, about) in demos::CATALOG {
+                    println!("{n:<width$}  {about}");
+                }
+            } else {
+                let formats = parse_formats(formats)?;
+                let mesh = demos::build(name).with_context(|| {
+                    let names: Vec<&str> = demos::CATALOG.iter().map(|(n, _)| *n).collect();
+                    format!("modelo desconhecido: {name}\ndisponíveis: {}", names.join(", "))
+                })?;
+                let artifacts = write_all(&mesh, out, name, &formats)?;
+                print_json(&report::with_artifacts(report::of(&mesh), &artifacts));
+            }
         }
 
         Command::Prim { out, .. } => {
@@ -205,6 +355,11 @@ fn main() -> Result<()> {
                 &[(out.display().to_string(), bytes)],
             ));
         }
+    }
+
+    if failed {
+        // `expect` reprovado não é erro de execução: o relatório já saiu inteiro.
+        std::process::exit(1);
     }
     Ok(())
 }

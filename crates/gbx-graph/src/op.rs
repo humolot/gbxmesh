@@ -1,0 +1,382 @@
+//! As operações do grafo.
+//!
+//! Cada variante é um nó: parâmetros por valor, entradas por aresta. Toda
+//! variante precisa saber três coisas sobre si — quantas entradas aceita, como
+//! entra no hash e como se avalia. Nada de estado escondido, nada de closure:
+//! é isso que permite endereçar o resultado por conteúdo.
+
+use gbx_core::{Axis, Hasher, Srgb, Xform, V2, V3};
+use gbx_mesh::{prims, Mesh};
+use serde_json::{json, Value};
+
+use crate::region::Region;
+
+/// Quantas entradas um nó aceita.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arity {
+    /// Fonte: nenhuma entrada.
+    Source,
+    /// Modificador: exatamente uma entrada.
+    Unary,
+    /// Combinador: qualquer número de entradas.
+    Variadic,
+}
+
+/// Uma operação de geometria.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Op {
+    // ------------------------------------------------------------- fontes
+    Cube { w: f64, h: f64, d: f64, color: Srgb },
+    Plane { w: f64, d: f64, color: Srgb },
+    Grid { w: f64, d: f64, nx: usize, nz: usize, color: Srgb },
+    Sphere { r: f64, segments: usize, rings: usize, color: Srgb },
+    Icosphere { r: f64, subdivisions: usize, color: Srgb },
+    Cylinder { r: f64, h: f64, segments: usize, color: Srgb },
+    Cone { r: f64, h: f64, segments: usize, color: Srgb },
+    Frustum { r0: f64, r1: f64, h: f64, segments: usize, color: Srgb },
+    Capsule { r: f64, h: f64, segments: usize, rings: usize, color: Srgb },
+    Torus { major: f64, minor: f64, segments: usize, sides: usize, color: Srgb },
+    Lathe { profile: Vec<V2>, segments: usize, color: Srgb, cap: bool },
+    Tube { path: Vec<V3>, radius: Vec<f64>, sides: usize, color: Srgb },
+
+    // -------------------------------------------------------- modificadores
+    /// Transformação afim completa. Mover, escalar e girar colapsam aqui, então
+    /// uma cadeia de três vira **um** nó e um cache só.
+    Transform(Xform),
+    Name(String),
+    Material(String),
+    Paint(Srgb),
+    PaintRegion { region: Region, color: Srgb },
+    DropRegion { region: Region },
+    OnGround,
+    Centered,
+    Standing,
+    Flip,
+    Outward,
+    Weld { tolerance: f64 },
+    FlatNormals,
+    SmoothNormals { crease_degrees: f64 },
+    Pivot { pivot: V3, parent: Option<String> },
+
+    // ---------------------------------------------------------- combinador
+    Join,
+}
+
+impl Op {
+    pub fn arity(&self) -> Arity {
+        use Op::*;
+        match self {
+            Cube { .. } | Plane { .. } | Grid { .. } | Sphere { .. } | Icosphere { .. }
+            | Cylinder { .. } | Cone { .. } | Frustum { .. } | Capsule { .. } | Torus { .. }
+            | Lathe { .. } | Tube { .. } => Arity::Source,
+            Join => Arity::Variadic,
+            _ => Arity::Unary,
+        }
+    }
+
+    /// Nome curto da operação, para log, dump e mensagem de erro.
+    pub fn kind(&self) -> &'static str {
+        use Op::*;
+        match self {
+            Cube { .. } => "cube",
+            Plane { .. } => "plane",
+            Grid { .. } => "grid",
+            Sphere { .. } => "sphere",
+            Icosphere { .. } => "icosphere",
+            Cylinder { .. } => "cylinder",
+            Cone { .. } => "cone",
+            Frustum { .. } => "frustum",
+            Capsule { .. } => "capsule",
+            Torus { .. } => "torus",
+            Lathe { .. } => "lathe",
+            Tube { .. } => "tube",
+            Transform(_) => "transform",
+            Name(_) => "name",
+            Material(_) => "material",
+            Paint(_) => "paint",
+            PaintRegion { .. } => "paint_region",
+            DropRegion { .. } => "drop_region",
+            OnGround => "on_ground",
+            Centered => "centered",
+            Standing => "standing",
+            Flip => "flip",
+            Outward => "outward",
+            Weld { .. } => "weld",
+            FlatNormals => "flat_normals",
+            SmoothNormals { .. } => "smooth_normals",
+            Pivot { .. } => "pivot",
+            Join => "join",
+        }
+    }
+
+    /// Alimenta o hash com a identidade desta operação.
+    ///
+    /// O nome da variante entra primeiro e sempre: sem ele, `Cube{1,2,3}` e
+    /// `Plane{..}` com os mesmos números poderiam colidir, e um endereço de
+    /// cache errado devolve a malha de outra operação.
+    pub fn hash_into(&self, h: &mut Hasher) {
+        use Op::*;
+        h.str(self.kind());
+        let col = |h: &mut Hasher, c: &Srgb| {
+            h.f64(c.r).f64(c.g).f64(c.b).f64(c.a);
+        };
+        let v3 = |h: &mut Hasher, v: &V3| {
+            h.f64(v.x).f64(v.y).f64(v.z);
+        };
+        match self {
+            Cube { w, h: hh, d, color } => {
+                h.f64(*w).f64(*hh).f64(*d);
+                col(h, color);
+            }
+            Plane { w, d, color } => {
+                h.f64(*w).f64(*d);
+                col(h, color);
+            }
+            Grid { w, d, nx, nz, color } => {
+                h.f64(*w).f64(*d).usize(*nx).usize(*nz);
+                col(h, color);
+            }
+            Sphere { r, segments, rings, color } => {
+                h.f64(*r).usize(*segments).usize(*rings);
+                col(h, color);
+            }
+            Icosphere { r, subdivisions, color } => {
+                h.f64(*r).usize(*subdivisions);
+                col(h, color);
+            }
+            Cylinder { r, h: hh, segments, color } | Cone { r, h: hh, segments, color } => {
+                h.f64(*r).f64(*hh).usize(*segments);
+                col(h, color);
+            }
+            Frustum { r0, r1, h: hh, segments, color } => {
+                h.f64(*r0).f64(*r1).f64(*hh).usize(*segments);
+                col(h, color);
+            }
+            Capsule { r, h: hh, segments, rings, color } => {
+                h.f64(*r).f64(*hh).usize(*segments).usize(*rings);
+                col(h, color);
+            }
+            Torus { major, minor, segments, sides, color } => {
+                h.f64(*major).f64(*minor).usize(*segments).usize(*sides);
+                col(h, color);
+            }
+            Lathe { profile, segments, color, cap } => {
+                h.usize(profile.len());
+                for p in profile {
+                    h.f64(p.x).f64(p.y);
+                }
+                h.usize(*segments).bool(*cap);
+                col(h, color);
+            }
+            Tube { path, radius, sides, color } => {
+                h.usize(path.len());
+                for p in path {
+                    v3(h, p);
+                }
+                h.f64s(radius);
+                h.usize(*sides);
+                col(h, color);
+            }
+            Transform(x) => {
+                let m = x.0.matrix3;
+                for c in [m.x_axis, m.y_axis, m.z_axis] {
+                    v3(h, &c);
+                }
+                v3(h, &x.0.translation);
+            }
+            Name(s) | Material(s) => {
+                h.str(s);
+            }
+            Paint(c) => col(h, c),
+            PaintRegion { region, color } => {
+                region.hash_into(h);
+                col(h, color);
+            }
+            DropRegion { region } => region.hash_into(h),
+            Weld { tolerance } => {
+                h.f64(*tolerance);
+            }
+            SmoothNormals { crease_degrees } => {
+                h.f64(*crease_degrees);
+            }
+            Pivot { pivot, parent } => {
+                v3(h, pivot);
+                h.str(parent.as_deref().unwrap_or(""));
+            }
+            OnGround | Centered | Standing | Flip | Outward | FlatNormals | Join => {}
+        }
+    }
+
+    /// Avalia a operação sobre as entradas já avaliadas.
+    ///
+    /// O grafo garante a aridade antes de chamar, então aqui uma entrada que
+    /// falta é um erro de programação do grafo, não do usuário.
+    pub fn eval(&self, inputs: &[Mesh]) -> Mesh {
+        use Op::*;
+        let one = || -> Mesh {
+            inputs
+                .first()
+                .cloned()
+                .expect("o grafo valida a aridade antes de avaliar")
+        };
+        match self {
+            Cube { w, h, d, color } => prims::cube(*w, *h, *d, *color),
+            Plane { w, d, color } => prims::plane(*w, *d, *color),
+            Grid { w, d, nx, nz, color } => prims::grid(*w, *d, *nx, *nz, *color),
+            Sphere { r, segments, rings, color } => prims::sphere(*r, *segments, *rings, *color),
+            Icosphere { r, subdivisions, color } => prims::icosphere(*r, *subdivisions, *color),
+            Cylinder { r, h, segments, color } => prims::cylinder(*r, *h, *segments, *color),
+            Cone { r, h, segments, color } => prims::cone(*r, *h, *segments, *color),
+            Frustum { r0, r1, h, segments, color } => prims::frustum(*r0, *r1, *h, *segments, *color),
+            Capsule { r, h, segments, rings, color } => {
+                prims::capsule(*r, *h, *segments, *rings, *color)
+            }
+            Torus { major, minor, segments, sides, color } => {
+                prims::torus(*major, *minor, *segments, *sides, *color)
+            }
+            Lathe { profile, segments, color, cap } => {
+                prims::lathe(profile, *segments, *color, *cap)
+            }
+            Tube { path, radius, sides, color } => prims::tube(path, radius, *sides, *color),
+
+            Transform(x) => one().transformed(x),
+            Name(s) => one().named(s),
+            Material(s) => one().with_material(s),
+            Paint(c) => one().painted(*c),
+            PaintRegion { region, color } => {
+                let r = region.clone();
+                one().painted_where(move |p| r.contains(p), *color)
+            }
+            DropRegion { region } => {
+                let r = region.clone();
+                one().dropped_where(move |p| r.contains(p))
+            }
+            OnGround => one().on_ground(),
+            Centered => one().centered(),
+            Standing => one().standing(),
+            Flip => one().flipped(),
+            Outward => one().outward(),
+            Weld { tolerance } => one().welded(*tolerance),
+            FlatNormals => one().with_flat_normals(),
+            SmoothNormals { crease_degrees } => one().with_smooth_normals(*crease_degrees),
+            Pivot { pivot, parent } => set_pivot(&one(), *pivot, parent.as_deref()),
+            Join => Mesh::join(inputs.iter()),
+        }
+    }
+
+    /// Dump legível dos parâmetros, sem as entradas.
+    pub fn to_json(&self) -> Value {
+        use Op::*;
+        let col = |c: &Srgb| json!(format!(
+            "#{:02X}{:02X}{:02X}",
+            c.to_rgba8().0[0],
+            c.to_rgba8().0[1],
+            c.to_rgba8().0[2]
+        ));
+        let v3 = |v: &V3| json!([v.x, v.y, v.z]);
+        let params = match self {
+            Cube { w, h, d, color } => json!({"w": w, "h": h, "d": d, "color": col(color)}),
+            Plane { w, d, color } => json!({"w": w, "d": d, "color": col(color)}),
+            Grid { w, d, nx, nz, color } => {
+                json!({"w": w, "d": d, "nx": nx, "nz": nz, "color": col(color)})
+            }
+            Sphere { r, segments, rings, color } => {
+                json!({"r": r, "segments": segments, "rings": rings, "color": col(color)})
+            }
+            Icosphere { r, subdivisions, color } => {
+                json!({"r": r, "subdivisions": subdivisions, "color": col(color)})
+            }
+            Cylinder { r, h, segments, color } | Cone { r, h, segments, color } => {
+                json!({"r": r, "h": h, "segments": segments, "color": col(color)})
+            }
+            Frustum { r0, r1, h, segments, color } => {
+                json!({"r0": r0, "r1": r1, "h": h, "segments": segments, "color": col(color)})
+            }
+            Capsule { r, h, segments, rings, color } => {
+                json!({"r": r, "h": h, "segments": segments, "rings": rings, "color": col(color)})
+            }
+            Torus { major, minor, segments, sides, color } => {
+                json!({"major": major, "minor": minor, "segments": segments, "sides": sides, "color": col(color)})
+            }
+            Lathe { profile, segments, color, cap } => json!({
+                "points": profile.len(), "segments": segments, "cap": cap, "color": col(color)
+            }),
+            Tube { path, radius, sides, color } => json!({
+                "points": path.len(), "radii": radius.len(), "sides": sides, "color": col(color)
+            }),
+            Transform(x) => {
+                let m = x.0.matrix3;
+                json!({
+                    "translation": v3(&x.0.translation),
+                    "linear": [v3(&m.x_axis), v3(&m.y_axis), v3(&m.z_axis)],
+                    "flips_winding": x.flips_winding(),
+                })
+            }
+            Name(s) => json!({"name": s}),
+            Material(s) => json!({"slot": s}),
+            Paint(c) => json!({"color": col(c)}),
+            PaintRegion { region, color } => json!({"color": col(color), "where": region.to_json()}),
+            DropRegion { region } => json!({"where": region.to_json()}),
+            Weld { tolerance } => json!({"tolerance": tolerance}),
+            SmoothNormals { crease_degrees } => json!({"crease_degrees": crease_degrees}),
+            Pivot { pivot, parent } => json!({"pivot": v3(pivot), "parent": parent}),
+            OnGround | Centered | Standing | Flip | Outward | FlatNormals | Join => json!({}),
+        };
+        json!({"op": self.kind(), "params": params})
+    }
+
+    /// Verdadeiro para operações cujo custo cresce com a malha de entrada.
+    ///
+    /// O cache em disco só vale a pena para estas: guardar o resultado de um
+    /// `name` custa mais que recalculá-lo.
+    pub fn is_expensive(&self) -> bool {
+        use Op::*;
+        matches!(
+            self,
+            Grid { .. }
+                | Sphere { .. }
+                | Icosphere { .. }
+                | Lathe { .. }
+                | Tube { .. }
+                | Capsule { .. }
+                | Torus { .. }
+                | Weld { .. }
+                | FlatNormals
+                | SmoothNormals { .. }
+                | DropRegion { .. }
+                | PaintRegion { .. }
+                | Join
+        )
+    }
+}
+
+/// Define pivô e pai em todas as partes da malha.
+fn set_pivot(m: &Mesh, pivot: V3, parent: Option<&str>) -> Mesh {
+    let mut parts = m.parts_or_whole();
+    for p in parts.iter_mut() {
+        p.pivot = Some(pivot);
+        p.parent = parent.map(|s| s.to_string());
+    }
+    Mesh::new(
+        m.positions().to_vec(),
+        m.indices().to_vec(),
+        m.normals().map(|v| v.to_vec()),
+        m.uvs().map(|v| v.to_vec()),
+        m.colors().map(|v| v.to_vec()),
+        parts,
+    )
+}
+
+/// Atalhos de transformação, para quem monta o grafo na mão.
+pub fn translate(x: f64, y: f64, z: f64) -> Op {
+    Op::Transform(Xform::translate(V3::new(x, y, z)))
+}
+pub fn scale(x: f64, y: f64, z: f64) -> Op {
+    Op::Transform(Xform::scale(V3::new(x, y, z)))
+}
+pub fn rotate(axis: Axis, degrees: f64) -> Op {
+    Op::Transform(Xform::rotate(axis, degrees))
+}
+pub fn mirror(axis: Axis) -> Op {
+    Op::Transform(Xform::mirror(axis))
+}

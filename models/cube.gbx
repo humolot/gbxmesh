@@ -1,0 +1,8 @@
+// O menor modelo possível: serve de caso-base para o cache e o exportador.
+meta title "Cubo"
+meta expect height 1.0 1.0
+
+part cube
+  cube w=1 h=1 d=1 color=#9AA0A6
+
+model ground

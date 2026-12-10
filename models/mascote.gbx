@@ -1,0 +1,64 @@
+// Mascote. A barriga clara é COR sobre a malha pronta, não um volume separado:
+// duas superfícies se interpenetrando dariam borda serrilhada e assimétrica.
+meta title "Mascote"
+meta note "blockout: cápsula e esferas, simetria por espelho"
+meta expect height 0.70 0.80
+meta expect width 0.30 0.45
+
+palette pelo    #7D5A3C
+palette barriga #F4EDC4
+palette escuro  #2E2419
+palette nariz   #D98B7A
+
+part tronco
+  capsule r=0.16 h=0.14 seg=32 rings=10 color=pelo
+  scale 1 1 0.85
+  move 0 0.30 0
+  paint barriga where ellipsoid 0,0.30,0.05 0.125,0.145,0.15 and above z 0.01
+
+part cabeca
+  sphere r=0.135 seg=32 rings=18 color=pelo
+  scale 1 0.95 0.95
+  move 0 0.58 0.01
+
+part focinho
+  sphere r=0.055 seg=20 rings=12 color=barriga
+  scale 1 0.8 1.1
+  move 0 0.545 0.12
+
+part nariz
+  sphere r=0.018 seg=14 rings=8 color=nariz
+  move 0 0.558 0.168
+
+part orelha_L
+  sphere r=0.052 seg=18 rings=10 color=pelo
+  scale 1 1 0.45
+  move 0.085 0.690 -0.01
+
+mirror orelha_L as orelha_R
+
+part olho_L
+  sphere r=0.019 seg=14 rings=10 color=escuro
+  move 0.048 0.60 0.112
+
+mirror olho_L as olho_R
+
+part braco_L
+  capsule r=0.035 h=0.07 seg=18 rings=6 color=pelo
+  rotate z -18
+  move 0.155 0.32 0
+
+mirror braco_L as braco_R
+
+part perna_L
+  capsule r=0.042 h=0.05 seg=18 rings=6 color=pelo
+  move 0.072 0.105 0.005
+
+mirror perna_L as perna_R
+
+part cauda
+  capsule r=0.028 h=0.04 seg=14 rings=6 color=pelo
+  rotate x 35
+  move 0 0.26 -0.155
+
+model standing

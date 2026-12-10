@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 /// Arredonda para `d` casas, para o relatório não encher de ruído de ponto
 /// flutuante que faz dois builds iguais parecerem diferentes.
-fn round(x: f64, d: i32) -> f64 {
+pub fn round(x: f64, d: i32) -> f64 {
     let k = 10f64.powi(d);
     (x * k).round() / k
 }
@@ -80,5 +80,35 @@ pub fn with_artifacts(mut report: Value, artifacts: &[(String, usize)]) -> Value
         .collect();
     report["artifacts"] = json!(list);
     report["artifacts_total_bytes"] = json!(artifacts.iter().map(|(_, b)| b).sum::<usize>());
+    report
+}
+
+/// Acrescenta o que o arquivo `.gbx` declarou e o que a avaliação custou.
+pub fn with_model(
+    mut report: Value,
+    model: &gbx_lang::Model,
+    ev: &gbx_graph::Evaluated,
+    parse_millis: f64,
+) -> Value {
+    let size = ev
+        .mesh
+        .used_bounds()
+        .map(|b| b.size())
+        .unwrap_or(gbx_core::V3::ZERO);
+    let expect = model.check_expect(size);
+    let all_ok = expect.iter().all(|e| e["ok"] == json!(true));
+    report["meta"] = model.meta.to_json();
+    report["source_hash"] = json!(model.source_hash.short());
+    report["expect"] = json!(expect);
+    // Sem `expect` declarado não há o que aprovar nem reprovar: `null`, não `true`.
+    report["expect_ok"] = if model.meta.expect.is_empty() {
+        Value::Null
+    } else {
+        json!(all_ok)
+    };
+    report["graph"] = ev.to_json();
+    report["graph"]["parse_millis"] = json!(round(parse_millis, 2));
+    report["graph"]["nodes_in_file"] = json!(model.graph.len());
+    report["graph"]["deduped_inserts"] = json!(model.graph.deduped());
     report
 }

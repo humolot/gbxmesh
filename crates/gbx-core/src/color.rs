@@ -20,7 +20,7 @@ pub struct Srgb {
 }
 
 /// Cor armazenada: sRGB mais alfa, um byte por componente.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct Rgba8(pub [u8; 4]);
 
 /// sRGB (`0..=1`) para linear.

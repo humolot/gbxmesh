@@ -1,0 +1,48 @@
+// Braço mecânico. Cada elo é uma parte com nome, slot de material e pivô, então
+// a engine importa peças articuláveis em vez de um bloco só.
+meta title "Braço robótico"
+meta note "pivôs em cadeia: base -> elo_1 -> elo_2 -> dedos"
+meta expect height 0.95 1.05
+
+palette metal   #8A8F98
+palette escuro  #3B3F45
+palette destaque #E8A33D
+
+part base
+  cylinder r=0.22 h=0.10 seg=32 color=escuro
+  move 0 0.05 0
+  material metal_escuro
+
+part ombro
+  sphere r=0.09 seg=24 rings=12 color=destaque
+  move 0 0.14 0
+  material destaque
+
+part elo_1
+  capsule r=0.055 h=0.34 seg=24 rings=6 color=metal
+  move 0 0.365 0
+  material metal
+  pivot 0,0.14,0 parent base
+
+part cotovelo
+  sphere r=0.07 seg=24 rings=12 color=destaque
+  move 0 0.59 0
+  material destaque
+  pivot 0,0.59,0 parent elo_1
+
+part elo_2
+  capsule r=0.045 h=0.28 seg=24 rings=6 color=metal
+  move 0 0.78 0
+  material metal
+  pivot 0,0.59,0 parent elo_1
+
+part dedo_L
+  cube w=0.03 h=0.12 d=0.05 color=escuro
+  move 0.05 0.99 0
+  rotate z -12 about 0,0.93,0
+  material metal_escuro
+  pivot 0,0.93,0 parent elo_2
+
+mirror dedo_L as dedo_R
+  material metal_escuro
+  pivot 0,0.93,0 parent elo_2

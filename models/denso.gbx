@@ -1,0 +1,35 @@
+// Modelo de esforço, não de arte: existe para medir orçamento de bytes e ganho
+// de cache numa malha grande. Uma grade de 230x230 mais quatro esferas de alta
+// resolução, cada uma num nó caro o bastante para ir ao cache de disco.
+meta title "Denso (modelo de esforço)"
+meta note "só medição: exportação, soldagem e cache em escala de 150 mil triângulos"
+meta expect height 18.0 22.0
+
+palette chao   #5E8C45
+palette esfera #33406B
+
+part chao
+  grid w=20 d=20 nx=230 nz=230 color=chao
+  smooth 55
+
+part bola_1
+  sphere r=2 seg=128 rings=64 color=esfera
+  move -6 4 -6
+
+part bola_2
+  sphere r=2 seg=128 rings=64 color=esfera
+  move 6 4 -6
+
+part bola_3
+  sphere r=2 seg=128 rings=64 color=esfera
+  move -6 4 6
+
+part bola_4
+  sphere r=2 seg=128 rings=64 color=esfera
+  move 6 4 6
+
+part coluna
+  cylinder r=1 h=20 seg=64 color=esfera
+  move 0 10 0
+
+model ground
