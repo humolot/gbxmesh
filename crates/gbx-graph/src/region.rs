@@ -18,7 +18,7 @@
 //! O custo é não poder escrever qualquer teste imaginável. Na prática as formas
 //! abaixo, compostas com `and`/`or`/`not`, cobrem o trabalho de marcação.
 
-use gbx_core::{Axis, Hasher, V3};
+use gbx_core::{Aabb, Axis, Hasher, V3};
 use serde_json::{json, Value};
 
 /// Um subconjunto do espaço, testável ponto a ponto.
@@ -50,6 +50,77 @@ pub enum Region {
 }
 
 impl Region {
+    /// Caixa que contém a região, quando existe uma.
+    ///
+    /// Serve para sortear ponto DENTRO da região em vez de sortear no mundo
+    /// inteiro e jogar fora. Num espalhamento sobre uma ilha de 90 metros, uma
+    /// área de 27 metros aceita menos de um sorteio em dez — e o espalhamento
+    /// devolvia metade das árvores pedidas por esgotar as tentativas.
+    ///
+    /// Conservadora e sempre correta: `None` quer dizer "não sei limitar", não
+    /// "é infinita". Semiespaço e complemento devolvem `None`; a interseção
+    /// aproveita o que qualquer lado souber, e a união só sabe quando os dois
+    /// sabem.
+    pub fn bounds(&self) -> Option<Aabb> {
+        let caixa = |c: V3, r: V3| Aabb {
+            min: c - r,
+            max: c + r,
+        };
+        match self {
+            Region::All | Region::Above { .. } | Region::Below { .. } | Region::Not(_) => None,
+            Region::Sphere { center, radius } => Some(caixa(*center, V3::splat(*radius))),
+            Region::Ellipsoid { center, radii } => Some(caixa(*center, *radii)),
+            Region::Box { min, max } => Some(Aabb {
+                min: *min,
+                max: *max,
+            }),
+            Region::Slab { .. } => None,
+            Region::Cylinder {
+                axis,
+                center,
+                radius,
+            } => {
+                // Infinito ao longo do eixo: a caixa fica enorme nessa direção
+                // e justa nas outras duas, que é exatamente o que ajuda.
+                let mut r = V3::splat(*radius);
+                r[axis.index()] = 1e9;
+                Some(caixa(*center, r))
+            }
+            Region::And(parts) => {
+                let mut acc: Option<Aabb> = None;
+                for p in parts {
+                    if let Some(b) = p.bounds() {
+                        acc = Some(match acc {
+                            None => b,
+                            Some(a) => Aabb {
+                                min: a.min.max(b.min),
+                                max: a.max.min(b.max),
+                            },
+                        });
+                    }
+                }
+                acc
+            }
+            Region::Or(parts) => {
+                if parts.is_empty() {
+                    return None;
+                }
+                let mut acc: Option<Aabb> = None;
+                for p in parts {
+                    let b = p.bounds()?;
+                    acc = Some(match acc {
+                        None => b,
+                        Some(a) => Aabb {
+                            min: a.min.min(b.min),
+                            max: a.max.max(b.max),
+                        },
+                    });
+                }
+                acc
+            }
+        }
+    }
+
     /// Testa um ponto.
     pub fn contains(&self, p: V3) -> bool {
         match self {
@@ -335,5 +406,85 @@ mod tests {
         let j = r.to_json();
         let s = serde_json::to_string(&j).unwrap();
         assert!(s.contains("ellipsoid") && s.contains("above") && s.contains("\"and\""), "{s}");
+    }
+}
+
+#[cfg(test)]
+mod bounds_tests {
+    use super::*;
+
+    #[test]
+    fn an_intersection_takes_the_tightest_side_it_knows() {
+        // Ilha inteira menos o miolo, mais um bosque pequeno: a caixa tem de
+        // ser a do bosque, não a da ilha.
+        let r = Region::And(vec![
+            Region::Cylinder {
+                axis: Axis::Y,
+                center: V3::ZERO,
+                radius: 40.0,
+            },
+            Region::Not(Box::new(Region::Cylinder {
+                axis: Axis::Y,
+                center: V3::ZERO,
+                radius: 10.0,
+            })),
+            Region::Cylinder {
+                axis: Axis::Y,
+                center: V3::new(-24.0, 0.0, -15.0),
+                radius: 13.0,
+            },
+        ]);
+        let b = r.bounds().expect("a interseção conhece um lado");
+        assert!((b.min.x - -37.0).abs() < 1e-9, "{b:?}");
+        assert!((b.max.x - -11.0).abs() < 1e-9, "{b:?}");
+        assert!((b.min.z - -28.0).abs() < 1e-9, "{b:?}");
+        assert!((b.max.z - -2.0).abs() < 1e-9, "{b:?}");
+    }
+
+    #[test]
+    fn a_half_space_and_a_complement_admit_no_box() {
+        assert!(Region::All.bounds().is_none());
+        assert!(Region::Above {
+            axis: Axis::Z,
+            value: 0.0
+        }
+        .bounds()
+        .is_none());
+        assert!(Region::Not(Box::new(Region::Sphere {
+            center: V3::ZERO,
+            radius: 1.0
+        }))
+        .bounds()
+        .is_none());
+    }
+
+    /// União só sabe quando TODOS os lados sabem: um lado ilimitado torna a
+    /// união ilimitada, e devolver a caixa do outro lado perderia pontos.
+    #[test]
+    fn a_union_with_one_unbounded_side_knows_nothing() {
+        let r = Region::Or(vec![
+            Region::Sphere {
+                center: V3::ZERO,
+                radius: 2.0,
+            },
+            Region::Above {
+                axis: Axis::Y,
+                value: 5.0,
+            },
+        ]);
+        assert!(r.bounds().is_none());
+
+        let só_limitadas = Region::Or(vec![
+            Region::Sphere {
+                center: V3::new(-10.0, 0.0, 0.0),
+                radius: 2.0,
+            },
+            Region::Sphere {
+                center: V3::new(10.0, 0.0, 0.0),
+                radius: 3.0,
+            },
+        ]);
+        let b = só_limitadas.bounds().unwrap();
+        assert!((b.min.x - -12.0).abs() < 1e-9 && (b.max.x - 13.0).abs() < 1e-9, "{b:?}");
     }
 }

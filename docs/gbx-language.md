@@ -194,6 +194,66 @@ Regras de ofício do formato, que o motor não impõe mas o resultado cobra:
 - Uma célula é o menor detalhe possível. Olho, boca e fivela ocupam uma célula.
 - Grade pequena: 8 a 16 células de largura já dá um personagem.
 
+## Peças compostas e espalhamento
+
+`.gbx` não tem laço, e um mundo tem trezentas árvores. Escrever trezentas
+linhas de `copy` daria um arquivo que ninguém lê nem edita, e esconderia que o
+motor não sabia povoar uma superfície.
+
+| Instrução | Efeito |
+| --- | --- |
+| `prop <nome>` | Abre uma parte que **não entra no modelo**: existe só para ser espalhada |
+| `prop <nome> from a b c` | O mesmo, juntando partes já escritas numa peça composta |
+| `group <nome> from a b c` | Junta partes numa só, e esta **entra** no modelo |
+| `scatter <nome> from <peça> on <alvo>` | Abre um bloco de espalhamento |
+
+Árvore é tronco mais copa, e `part` começa por **uma** primitiva — por isso a
+peça composta existe. O espalhamento recebe um nó, não uma lista.
+
+```gbx
+prop pin_tronco
+  cylinder r=0.17 h=1.1 seg=6 color=tronco
+  move 0 0.55 0
+prop pin_copa
+  cone r=1.45 h=1.9 seg=7 color=pinho
+  move 0 1.75 0
+prop pinheiro from pin_tronco pin_copa
+
+scatter mata from pinheiro on ilha
+  count 78
+  seed 11
+  spacing 3.3
+  size 0.62 1.05
+  sink 0.10
+  slope 28
+  tilt 4
+  area cylinder y 0,0,0 38 and not cylinder y 0,0,0 10
+```
+
+| Parâmetro | Padrão | Efeito |
+| --- | --- | --- |
+| `count` | 50 | Quantas cópias se quer. O relatório diz quantas couberam |
+| `seed` | 1 | Mesma semente, mesmo mundo, sempre |
+| `spacing` | 0 | Distância mínima entre centros, em metros |
+| `size a b` | 1 1 | Faixa de escala por cópia |
+| `yaw` | ligado | Giro aleatório em torno de Y |
+| `sink` | 0 | Quanto afundar a peça, para a base não flutuar |
+| `slope` | 90 | Inclinação máxima do chão que aceita a peça, em graus |
+| `tilt` | 0 | Inclinação aleatória da peça, em graus |
+| `area` | tudo | Recorte, testado no ponto onde a peça **pousou** |
+
+Cada cópia é **pousada por raio vertical** no alvo e herda dali a altura e a
+inclinação do chão — por isso a entrada são duas malhas e não uma lista de
+coordenadas.
+
+**O que ele não faz, e o relatório não esconde:** não evita que duas peças se
+cruzem (só mantém a distância entre os CENTROS), não sabe o que é um caminho
+(quem quer árvore fora da trilha recorta a área), e dois espalhamentos
+diferentes não enxergam um ao outro. E ele joga dardo: pedir 120 pinheiros com
+distância mínima de 3,3 m numa área que comporta 80 rende 80. O relatório traz
+`asked`, `placed` e `complete` para cada um — pedir o que não cabe e o motor
+calar seria o defeito.
+
 ## Reaproveitamento
 
 | Instrução | Efeito |
@@ -312,7 +372,12 @@ gbxmesh verify models/criatura.gbx          # compara malhador rápido e referê
 gbxmesh graph models/mascote.gbx -o out/mascote.gbxg
 gbxmesh cache stats --dir models/.gbxcache
 gbxmesh cache clear --dir models/.gbxcache
+gbxmesh render models/ilha.gbx -o out/ilha.png --view 22,-34 --zoom 1.5 --outline false
 ```
+
+`--zoom` aproxima sem gerar imagem gigante para jogar fora quase toda.
+`--outline false` desliga o contorno de tinta: ele separa peça de peça numa
+miniatura, mas numa cena grande cada folha ganha borda e vira ruído.
 
 `build` e `inspect` imprimem um relatório JSON com medidas, topologia, contrato
 `expect`, custo do grafo e bytes por triângulo de cada artefato. O cache fica em

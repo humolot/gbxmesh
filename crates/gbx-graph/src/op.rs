@@ -15,6 +15,7 @@ use gbx_voxel::VoxelGrid;
 use serde_json::{json, Value};
 
 use crate::region::Region;
+use crate::scatter::ScatterOptions;
 
 /// Quantas entradas um nó aceita.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +26,8 @@ pub enum Arity {
     Unary,
     /// Combinador: qualquer número de entradas.
     Variadic,
+    /// Exatamente duas entradas, e a ordem importa.
+    Binary,
 }
 
 /// Uma operação de geometria.
@@ -82,6 +85,12 @@ pub enum Op {
     Decimate { budget: usize, crease_degrees: f64 },
     /// Substitui a malha pelo proxy de colisão dela.
     Collide { kind: Collision },
+    /// Espalha a primeira entrada sobre a segunda, pousando por raio.
+    ///
+    /// Duas entradas: `[peça, alvo]`. Única operação binária do motor, e com
+    /// motivo — ela não transforma uma malha, ela usa uma COMO SUPERFÍCIE para
+    /// posicionar a outra.
+    Scatter { options: Box<ScatterOptions>, name: String },
 
     // ---------------------------------------------------------- combinador
     Join,
@@ -95,6 +104,7 @@ impl Op {
             | Cylinder { .. } | Cone { .. } | Frustum { .. } | Capsule { .. } | Torus { .. }
             | Lathe { .. } | Tube { .. } | Field { .. } | Voxels { .. } => Arity::Source,
             Join => Arity::Variadic,
+            Scatter { .. } => Arity::Binary,
             _ => Arity::Unary,
         }
     }
@@ -135,6 +145,7 @@ impl Op {
             Decimate { .. } => "decimate",
             Collide { .. } => "collide",
             Join => "join",
+            Scatter { .. } => "scatter",
         }
     }
 
@@ -254,6 +265,28 @@ impl Op {
                     Collision::Auto => "auto",
                 });
             }
+            Scatter { options, name } => {
+                let o = options.as_ref();
+                h.usize(o.count)
+                    .u64(o.seed)
+                    .f64(o.spacing)
+                    .f64(o.scale.0)
+                    .f64(o.scale.1)
+                    .f64(o.sink)
+                    .f64(o.slope_max)
+                    .f64(o.tilt)
+                    .str(name);
+                h.usize(o.yaw as usize);
+                match &o.area {
+                    None => {
+                        h.str("sem-area");
+                    }
+                    Some(a) => {
+                        h.str("area");
+                        a.hash_into(h);
+                    }
+                }
+            }
             OnGround | Centered | Standing | Flip | Outward | FlatNormals | Join => {}
         }
     }
@@ -263,6 +296,65 @@ impl Op {
     /// O grafo garante a aridade antes de chamar, então aqui uma entrada que
     /// falta é um erro de programação do grafo, não do usuário.
     pub fn eval(&self, inputs: &[Mesh]) -> Mesh {
+        self.eval_reporting(inputs).0
+    }
+
+    /// A operação tem relatório próprio?
+    pub fn reports(&self) -> bool {
+        matches!(self, Op::Scatter { .. } | Op::Decimate { .. })
+    }
+
+    /// Avalia e devolve também o que a operação tem a contar.
+    ///
+    /// Espalhamento e decimação não entregam sempre o que foi pedido: pedir
+    /// 120 árvores e plantar 97, ou pedir 3.000 triângulos e parar em 4.097,
+    /// são resultados legítimos — mas calados eles viram mentira. A malha
+    /// sozinha não conta isso, então a operação conta.
+    pub fn eval_reporting(&self, inputs: &[Mesh]) -> (Mesh, Option<Value>) {
+        use Op::*;
+        match self {
+            Scatter { options, name } => {
+                let (m, r) = crate::scatter::scatter(&inputs[0], &inputs[1], options, name);
+                let mut v = r.to_json();
+                v["kind"] = json!("scatter");
+                v["part"] = json!(name);
+                (m, Some(v))
+            }
+            Decimate { budget, crease_degrees } => {
+                let o = DecimateOptions {
+                    crease_degrees: *crease_degrees,
+                    ..Default::default()
+                };
+                let (m, r) = gbx_remesh::decimate_parts(&inputs[0], *budget, &o);
+                let v = json!({
+                    "kind": "budget",
+                    "requested": r.budget,
+                    "before": r.triangles_before,
+                    "after": r.triangles_after,
+                    "met": r.budget_met,
+                    "collapses": r.collapses,
+                    "rejected": {
+                        "link_condition": r.rejected_link,
+                        "normal_flip": r.rejected_flip,
+                        "boundary": r.rejected_boundary,
+                        "color_edge": r.rejected_color,
+                    },
+                    "exempt": {
+                        "parts": r.exempt_parts,
+                        "triangles": r.exempt_triangles,
+                    },
+                    "parts": r.parts.iter().map(|p| json!({
+                        "name": p.name, "before": p.before, "budget": p.budget,
+                        "after": p.after, "met": p.after <= p.budget, "exempt": p.exempt,
+                    })).collect::<Vec<_>>(),
+                });
+                (m, Some(v))
+            }
+            _ => (self.eval_plain(inputs), None),
+        }
+    }
+
+    fn eval_plain(&self, inputs: &[Mesh]) -> Mesh {
         use Op::*;
         let one = || -> Mesh {
             inputs
@@ -318,13 +410,7 @@ impl Op {
             FlatNormals => one().with_flat_normals(),
             SmoothNormals { crease_degrees } => one().with_smooth_normals(*crease_degrees),
             Pivot { pivot, parent } => set_pivot(&one(), *pivot, parent.as_deref()),
-            Decimate { budget, crease_degrees } => {
-                let o = DecimateOptions {
-                    crease_degrees: *crease_degrees,
-                    ..Default::default()
-                };
-                gbx_remesh::decimate_parts(&one(), *budget, &o).0
-            }
+            Decimate { .. } => self.eval_reporting(inputs).0,
             Collide { kind } => {
                 let m = one();
                 // O nome da parte do proxy já diz o tipo; o nó do glTF sai com
@@ -336,6 +422,7 @@ impl Op {
                     .unwrap_or_default()
             }
             Join => Mesh::join(inputs.iter()),
+            Scatter { .. } => self.eval_reporting(inputs).0,
         }
     }
 
@@ -413,6 +500,18 @@ impl Op {
                 json!({"budget": budget, "crease_degrees": crease_degrees})
             }
             Collide { kind } => json!({"kind": format!("{kind:?}").to_lowercase()}),
+            Scatter { options, name } => json!({
+                "name": name,
+                "count": options.count,
+                "seed": options.seed,
+                "spacing": options.spacing,
+                "scale": [options.scale.0, options.scale.1],
+                "yaw": options.yaw,
+                "sink": options.sink,
+                "slope_max": options.slope_max,
+                "tilt": options.tilt,
+                "area": options.area.as_ref().map(|a| a.to_json()),
+            }),
             OnGround | Centered | Standing | Flip | Outward | FlatNormals | Join => json!({}),
         };
         json!({"op": self.kind(), "params": params})

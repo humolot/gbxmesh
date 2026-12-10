@@ -93,6 +93,10 @@ enum Command {
         /// enorme e jogar fora quase toda ela.
         #[arg(long, default_value_t = 1.0)]
         zoom: f64,
+        /// Contorno de tinta. Ligado separa peça de peça em miniatura; para
+        /// uma cena grande ele vira ruído, porque cada folha ganha borda.
+        #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+        outline: bool,
     },
 
     /// Folha de contato: várias vistas numa tira, na mesma escala.
@@ -544,7 +548,7 @@ fn main() -> Result<()> {
                     mesh: sub.mesh,
                 });
             }
-            let man = manifest::build(&stem, &parsed, &entries, None);
+            let man = manifest::build(&stem, &parsed, &entries, &ev.reports);
             let (man_path, man_bytes) = manifest::write(out, &stem, &man)?;
 
             let mut all: Vec<(String, usize)> = entries
@@ -665,11 +669,13 @@ fn main() -> Result<()> {
             dimensions,
             fast,
             zoom,
+            outline,
         } => {
             let cache = cache_for(model, false, None);
             let (_, ev, _) = evaluate(model, &cache)?;
             let mut o = gbx_render::RenderOptions::default().size(*size, *size);
             o.zoom = zoom.clamp(0.1, 10.0);
+            o.outline = *outline;
             o.camera = gbx_render::Camera::parse(view)
                 .with_context(|| format!("vista desconhecida: {view}"))?;
             o.style = gbx_render::Style::parse(style)

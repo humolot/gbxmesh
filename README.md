@@ -206,12 +206,19 @@ diferente — e cada um descobriu um defeito de verdade, listado em `AGENTS.md`.
 | `faisca.gbx` — criatura elétrica | corpo fundido por campo, cauda em degraus, cor por região | 26.000 | 0,61 MB |
 | `bau.gbx` — baú de tesouro aberto | hard-surface, caixa oca, tampa em meio-cilindro, ferragem curva por casca | 48.000 | 1,37 MB |
 | `corujo.gbx` — coruja feiticeira | campo macio com chapéu de primitivas duras, perfil por `lathe` | 24.000 | 0,59 MB |
+| `ilha.gbx` — ilha do templo | **mundo**: terreno pintado por região, 308 peças de vegetação por espalhamento, templo e pagodes | 70.000 | 2,21 MB |
 
 ```sh
 gbxmesh build models/bau.gbx --out out/galeria --formats glb,obj
 gbxmesh sheet models/corujo.gbx -o out/corujo.png --size 520
 gbxmesh render models/faisca.gbx -o out/zoom.png --view 28,-12 --zoom 2.6
 ```
+
+A **ilha** é o teste que achou mais defeito: ela precisou de uma operação que o
+motor não tinha. `.gbx` não tem laço, e um mundo tem trezentas árvores — a
+resposta foi `scatter`, que pousa cada cópia na superfície por raio e herda
+dali a altura e a inclinação. Trezentas linhas de `copy` teriam escondido o
+buraco em vez de tapá-lo.
 
 A Faísca é **original**, inspirada no gênero de monstrinho de bolso: corpo em
 pera, orelha de ponta escura, bochecha elétrica, cauda em raio. O personagem da
@@ -228,7 +235,7 @@ Nintendo tem dono; o vocabulário visual, não.
 ## Verificação
 
 ```sh
-cargo test --workspace     # 348 testes
+cargo test --workspace     # 362 testes
 cargo clippy --workspace --all-targets
 ```
 

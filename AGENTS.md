@@ -137,6 +137,23 @@ cargo run --release -p gbxmesh-cli -- graph models/robot.gbx
   de densidade entre charts é consequência da normalização e tem de ser pequena;
   a dispersão dentro de um chart é inerente ao mapa conforme. Reportar as duas
   somadas esconde qual é qual.
+- **Relatório calculado e não entregue é relatório que não existe.** O motor
+  media quantas árvores plantou e qual orçamento atingiu, e `Op::eval` devolvia
+  só a malha — os dois relatórios morriam ali, e a seção `budget` do manifesto
+  nunca era preenchida. "Nada em silêncio" é encanamento, não intenção.
+- **O QEM é cego para a COR do vértice.** Num terreno plano pintado, todo
+  colapso custa zero — o plano é o mesmo — então a decimação apaga as trilhas
+  de graça e abre leques de dezenas de metros. Aresta que separa duas cores não
+  colapsa; região de cor uniforme colapsa à vontade.
+- **Espalhar é sortear onde pode dar certo.** Sorteando na caixa do terreno
+  inteiro, uma área de 27 m numa ilha de 90 aceita um dardo em dez e as
+  tentativas acabam antes das árvores. A caixa da região recorta o sorteio;
+  `Region::bounds` é conservadora, então o recorte de verdade continua sendo o
+  teste.
+- **`lathe` fecha a tampa por padrão.** A tampa da falésia da ilha cobriu o
+  terreno inteiro, e o mundo saiu um disco preto com a geometria correta.
+- **Em `match`, o braço geral engole o específico.** `"prop"` escrito antes de
+  `"prop" if ... "from"` fazia a peça composta virar "parte sem geometria".
 - **Cache por conteúdo tem de versionar o ALGORITMO, não só o pedido.** A chave
   descreve o que foi pedido; trocar o malhador muda o que o motor entrega sem
   mudar a chave. Numa caça a defeito, três experimentos seguidos deram imagens

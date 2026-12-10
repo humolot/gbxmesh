@@ -171,6 +171,10 @@ pub struct DecimateOptions {
     pub boundary_weight: f64,
     /// Recusa colapso que vire uma face vizinha além deste cosseno.
     pub max_flip_cos: f64,
+    /// Diferença de cor por canal, de 0 a 255, abaixo da qual duas pontas de
+    /// aresta contam como da mesma cor. Acima disso a aresta é uma BORDA e não
+    /// colapsa.
+    pub color_tolerance: u8,
 }
 
 impl Default for DecimateOptions {
@@ -179,6 +183,9 @@ impl Default for DecimateOptions {
             crease_degrees: 45.0,
             boundary_weight: 1_000.0,
             max_flip_cos: 0.0,
+            // Oito de 255: absorve ruído de arredondamento de f32 e ainda trava
+            // em qualquer borda que alguém tenha pintado de propósito.
+            color_tolerance: 8,
         }
     }
 }
@@ -194,6 +201,8 @@ pub struct DecimateReport {
     /// não foi atingido, em vez de só constatar que não foi.
     pub rejected_link: usize,
     pub rejected_flip: usize,
+    /// Colapsos recusados por atravessarem uma borda de cor.
+    pub rejected_color: usize,
     pub rejected_boundary: usize,
     /// Verdadeiro quando o orçamento foi atingido.
     pub budget_met: bool,
@@ -423,6 +432,15 @@ impl Work {
     }
 
     /// Verdadeiro se nenhuma face vizinha vira do avesso com o ponto novo.
+    /// As duas pontas da aresta têm praticamente a mesma cor?
+    ///
+    /// Tolerância em vez de igualdade exata: uma malha com cor variando suave
+    /// nunca decimaria nada, e o que importa preservar é a BORDA, o degrau.
+    fn same_color(&self, a: u32, b: u32, tol: u8) -> bool {
+        let (ca, cb) = (self.color[a as usize], self.color[b as usize]);
+        (0..4).all(|k| ca.0[k].abs_diff(cb.0[k]) <= tol)
+    }
+
     fn collapse_check(&self, a: u32, b: u32, target: V3, limit: f64) -> Reject {
         for &fi in &self.vfaces[a as usize] {
             if !self.alive[fi as usize] {
@@ -579,6 +597,21 @@ pub fn decimate(mesh: &Mesh, budget: usize, o: &DecimateOptions) -> (Mesh, Decim
             report.rejected_link += 1;
             continue;
         }
+        // Borda de COR antes de qualquer outra coisa.
+        //
+        // O QEM minimiza erro geométrico e é cego para a cor do vértice. Num
+        // terreno plano todo colapso custa zero — o plano é o mesmo — então ele
+        // colapsa tudo de graça e apaga as trilhas pintadas, que eram a única
+        // informação que aquele chão carregava. No mundo da ilha isso abriu
+        // leques pálidos de dezenas de metros atravessando a grama.
+        //
+        // A regra é simples e exata: aresta que separa duas cores não colapsa.
+        // Região de cor uniforme continua colapsando à vontade, que é onde a
+        // decimação devia estar trabalhando desde o começo.
+        if !w.same_color(dead, keep, o.color_tolerance) {
+            report.rejected_color += 1;
+            continue;
+        }
         match w.collapse_check(dead, keep, c.target, o.max_flip_cos) {
             Reject::Flip => {
                 report.rejected_flip += 1;
@@ -688,6 +721,7 @@ pub fn decimate_parts(mesh: &Mesh, budget: usize, o: &DecimateOptions) -> (Mesh,
         report.collapses += sub_report.collapses;
         report.rejected_link += sub_report.rejected_link;
         report.rejected_flip += sub_report.rejected_flip;
+        report.rejected_color += sub_report.rejected_color;
         report.rejected_boundary += sub_report.rejected_boundary;
         report.parts.push(PartBudget {
             name: p.name.clone(),
@@ -974,5 +1008,105 @@ mod budget_exemption {
         let (_, r) = decimate_parts(&mesh, 600, &DecimateOptions::default());
         assert_eq!(r.exempt_parts, 0, "nenhuma pode ser isenta aqui");
         assert!(r.triangles_after <= 600 + 40 * 12, "{:?}", r.triangles_after);
+    }
+}
+
+#[cfg(test)]
+mod color_edges {
+    use super::*;
+    use gbx_core::Srgb;
+
+    /// Num chão plano o QEM não cobra NADA por colapsar: o plano é o mesmo.
+    /// Sem olhar a cor, ele apaga a trilha pintada de graça — e a trilha era a
+    /// única informação que aquele chão carregava.
+    #[test]
+    fn a_painted_path_survives_an_aggressive_budget() {
+        let trilha = chao_com_trilha(40.0, 60);
+        let antes = conta_trilha(&trilha);
+        assert!(antes > 300, "o chão tinha de ter trilha: {antes}");
+
+        let (out, r) = decimate(&trilha, 2_000, &DecimateOptions::default());
+        assert!(out.triangle_count() <= 2_400, "{}", out.triangle_count());
+
+        // O que tem de sobreviver é a FORMA da trilha, não a densidade de
+        // vértices dentro dela: o miolo pode e deve afinar. Então mede-se o
+        // anel — raio e volta completa —, não a contagem.
+        let (raios, quadrantes) = anel(&out);
+        assert!(!raios.is_empty(), "a trilha sumiu de vez");
+        let lo = raios.iter().cloned().fold(f64::INFINITY, f64::min);
+        let hi = raios.iter().cloned().fold(0.0f64, f64::max);
+        assert!(
+            lo > 9.0 && hi < 14.0,
+            "a cor da trilha escorreu para fora do anel: {lo:.2} a {hi:.2}"
+        );
+        assert_eq!(quadrantes, 0b1111, "a trilha deixou de dar a volta");
+        assert!(
+            raios.len() > 60,
+            "sobrou pouco para desenhar o anel: {}",
+            raios.len()
+        );
+        assert!(r.rejected_color > 0, "e o relatório tem de dizer: {r:?}");
+        let _ = antes;
+    }
+
+    /// Constrói a grade E a pintura numa passada só.
+    ///
+    /// Reconstruir uma malha existente vértice a vértice não serve: o
+    /// `Builder` devolve o índice dele, que não precisa coincidir com o da
+    /// malha original, e reusar os índices antigos embaralha tudo.
+    fn chao_com_trilha(lado: f64, n: usize) -> Mesh {
+        let grama = Srgb::hex(0x7FB63F);
+        let trilha = Srgb::hex(0xC9B183);
+        let mut b = gbx_mesh::Builder::new();
+        let mut ids = vec![0u32; (n + 1) * (n + 1)];
+        for j in 0..=n {
+            for i in 0..=n {
+                let x = (i as f64 / n as f64 - 0.5) * lado;
+                let z = (j as f64 / n as f64 - 0.5) * lado;
+                let r = (x * x + z * z).sqrt();
+                let c = if (10.0..13.0).contains(&r) { trilha } else { grama };
+                ids[j * (n + 1) + i] =
+                    b.vertex(V3::new(x, 0.0, z), V3::Y, gbx_core::V2::ZERO, c);
+            }
+        }
+        for j in 0..n {
+            for i in 0..n {
+                let (a, bb) = (ids[j * (n + 1) + i], ids[j * (n + 1) + i + 1]);
+                let (c, d) = (ids[(j + 1) * (n + 1) + i], ids[(j + 1) * (n + 1) + i + 1]);
+                b.triangle(a, c, bb);
+                b.triangle(bb, c, d);
+            }
+        }
+        b.build().named("chao")
+    }
+
+    /// Raios dos vértices da trilha e máscara de quadrantes ocupados.
+    fn anel(m: &Mesh) -> (Vec<f64>, u8) {
+        let cor = Rgba8::from(Srgb::hex(0xC9B183));
+        let Some(cs) = m.colors() else {
+            return (Vec::new(), 0);
+        };
+        let mut raios = Vec::new();
+        let mut q = 0u8;
+        for (i, c) in cs.iter().enumerate() {
+            if (0..3).any(|k| c.0[k].abs_diff(cor.0[k]) > 4) {
+                continue;
+            }
+            let p = m.vertex(i);
+            raios.push((p.x * p.x + p.z * p.z).sqrt());
+            q |= 1 << (((p.x > 0.0) as u8) | (((p.z > 0.0) as u8) << 1));
+        }
+        (raios, q)
+    }
+
+    fn conta_trilha(m: &Mesh) -> usize {
+        let cor = Rgba8::from(Srgb::hex(0xC9B183));
+        m.colors()
+            .map(|cs| {
+                cs.iter()
+                    .filter(|c| (0..3).all(|k| c.0[k].abs_diff(cor.0[k]) <= 4))
+                    .count()
+            })
+            .unwrap_or(0)
     }
 }

@@ -37,10 +37,12 @@ use serde_json::{json, Value};
 pub mod cache;
 pub mod op;
 pub mod region;
+pub mod scatter;
 
 pub use cache::{Cache, CacheStats};
 pub use op::{Arity, Op};
 pub use region::Region;
+pub use scatter::{scatter, ScatterOptions, ScatterReport};
 
 /// Identificador de um nó dentro de um [`Graph`].
 ///
@@ -62,6 +64,8 @@ pub enum GraphError {
     SourceWithInputs { op: &'static str, got: usize },
     #[error("`{op}` precisa de exatamente uma entrada, recebeu {got}")]
     UnaryArity { op: &'static str, got: usize },
+    #[error("`{op}` precisa de duas entradas, a peça e o alvo; recebeu {got}")]
+    BinaryArity { op: &'static str, got: usize },
     #[error("identificador de nó inválido")]
     BadNode,
     #[error("o grafo não tem saída definida")]
@@ -123,6 +127,12 @@ impl Graph {
         match op.arity() {
             Arity::Source if !inputs.is_empty() => {
                 return Err(GraphError::SourceWithInputs {
+                    op: op.kind(),
+                    got: inputs.len(),
+                })
+            }
+            Arity::Binary if inputs.len() != 2 => {
+                return Err(GraphError::BinaryArity {
                     op: op.kind(),
                     got: inputs.len(),
                 })
@@ -263,18 +273,30 @@ impl Graph {
         let started = Instant::now();
         let levels = self.levels(target);
         let mut done: HashMap<NodeId, Mesh> = HashMap::new();
+        let mut reports: Vec<Value> = Vec::new();
         let mut evaluated = 0usize;
         let total: usize = levels.iter().map(|l| l.len()).sum();
 
         for level in &levels {
             // Cada nó do nível é independente: as entradas estão todas em níveis
             // anteriores, portanto já em `done`.
-            let produced: Vec<(NodeId, Mesh, bool)> = level
+            let produced: Vec<(NodeId, Mesh, bool, Option<Value>)> = level
                 .par_iter()
                 .map(|&id| {
                     let node = &self.nodes[id.index()];
                     if let Some(hit) = cache.get(&node.hash) {
-                        return (id, hit, false);
+                        // Nó servido do disco não recalcula, e o relatório dele
+                        // não está guardado junto da malha. Dizer isso é melhor
+                        // que uma seção vazia que parece "nada a relatar".
+                        let note = node.op.reports().then(|| {
+                            json!({
+                                "kind": node.op.kind(),
+                                "from_cache": true,
+                                "note": "veio do cache; o relatório não é guardado junto da \
+malha. Rode com --no-cache para vê-lo",
+                            })
+                        });
+                        return (id, hit, false, note);
                     }
                     cache.record_miss();
                     let inputs: Vec<Mesh> = node
@@ -286,14 +308,17 @@ impl Graph {
                                 .expect("entrada em nível anterior já foi avaliada")
                         })
                         .collect();
-                    let mesh = node.op.eval(&inputs);
+                    let (mesh, report) = node.op.eval_reporting(&inputs);
                     cache.put(node.hash, &mesh, node.op.is_expensive());
-                    (id, mesh, true)
+                    (id, mesh, true, report)
                 })
                 .collect();
-            for (id, mesh, fresh) in produced {
+            for (id, mesh, fresh, report) in produced {
                 if fresh {
                     evaluated += 1;
+                }
+                if let Some(r) = report {
+                    reports.push(r);
                 }
                 done.insert(id, mesh);
             }
@@ -310,6 +335,7 @@ impl Graph {
             widest_level: levels.iter().map(|l| l.len()).max().unwrap_or(0),
             millis: started.elapsed().as_secs_f64() * 1000.0,
             cache: cache.stats(),
+            reports,
         })
     }
 
@@ -359,6 +385,8 @@ pub struct Evaluated {
     pub widest_level: usize,
     pub millis: f64,
     pub cache: CacheStats,
+    /// O que as operações têm a contar: espalhamento e orçamento.
+    pub reports: Vec<Value>,
 }
 
 impl Evaluated {

@@ -25,5 +25,5 @@ pub mod lod;
 
 pub use collision::{collision, Collision, CollisionReport};
 pub use decimate::{decimate, decimate_parts, DecimateOptions, DecimateReport, PartBudget};
-pub use deviation::{measure, Bvh, Deviation};
+pub use deviation::{measure, Bvh, Deviation, Hit};
 pub use lod::{chain, Level, LodOptions};

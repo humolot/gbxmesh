@@ -50,7 +50,7 @@ use std::sync::Arc;
 
 use gbx_core::{Axis, ContentHash, Srgb, Xform, V2, V3};
 use gbx_field::{tape::Id as FieldId, TapeBuilder};
-use gbx_graph::{op, Graph, NodeId, Op};
+use gbx_graph::{op, Graph, NodeId, Op, ScatterOptions};
 use gbx_remesh::Collision;
 use gbx_voxel::{Anchor, VoxelGrid};
 use serde_json::{json, Value};
@@ -194,6 +194,8 @@ impl Model {
 struct Block {
     name: String,
     node: Option<NodeId>,
+    /// Entra no modelo final? Um `prop` existe só para ser espalhado.
+    exported: bool,
 }
 
 /// Bloco `field`: acumula formas num campo de distância.
@@ -226,7 +228,22 @@ enum Open {
     Part(Block),
     Field(FieldBlock),
     Voxel(VoxelBlock),
+    Scatter(ScatterBlock),
 }
+
+/// Bloco `scatter`: acumula os parâmetros do espalhamento.
+struct ScatterBlock {
+    name: String,
+    prop: NodeId,
+    target: NodeId,
+    options: ScatterOptions,
+}
+
+/// Verbos que pertencem ao bloco `scatter`. Qualquer outro encerra o bloco,
+/// como em `field` e `voxel`.
+const SCATTER_VERBS: &[&str] = &[
+    "count", "seed", "spacing", "size", "yaw", "sink", "slope", "tilt", "area",
+];
 
 impl Open {
     fn name(&self) -> &str {
@@ -234,6 +251,7 @@ impl Open {
             Open::Part(b) => &b.name,
             Open::Field(f) => &f.name,
             Open::Voxel(v) => &v.name,
+            Open::Scatter(s) => &s.name,
         }
     }
 }
@@ -587,6 +605,10 @@ impl Builder {
             }
             .into()
         };
+        let exported = match &open {
+            Open::Part(b) => b.exported,
+            _ => true,
+        };
         let (name, node) = match open {
             Open::Part(b) => {
                 let Some(node) = b.node else {
@@ -628,8 +650,19 @@ impl Builder {
                 let node = self.graph.modify(node, Op::Name(name.clone()))?;
                 (name, node)
             }
+            Open::Scatter(s) => {
+                let name = s.name;
+                let node = self.graph.add(
+                    Op::Scatter {
+                        options: Box::new(s.options),
+                        name: name.clone(),
+                    },
+                    &[s.prop, s.target],
+                )?;
+                (name, node)
+            }
         };
-        if !self.parts.contains_key(&name) {
+        if !self.parts.contains_key(&name) && exported {
             self.order.push(name.clone());
         }
         self.parts.insert(name, node);
@@ -873,7 +906,86 @@ pub fn parse(src: &str) -> Result<Model> {
                     .clone();
                 b.check_name(&line, &name)?;
                 // O nó fica pendente: a próxima linha precisa ser uma primitiva.
-                b.open = Some(Open::Part(Block { name, node: None }));
+                b.open = Some(Open::Part(Block {
+                    name,
+                    node: None,
+                    exported: true,
+                }));
+            }
+
+            // `group X from a b c` junta partes já escritas numa só.
+            // `prop X from a b c` faz o mesmo, mas a peça não entra no modelo.
+            //
+            // Sem isto não dá para espalhar uma árvore: `part` começa por UMA
+            // primitiva, e árvore é tronco mais copa. O espalhamento recebe um
+            // nó, então a peça composta precisa ser um nó.
+            "group" | "prop" if r.len() >= 3 && r[1].eq_ignore_ascii_case("from") => {
+                b.close_block(line.number)?;
+                let name = r[0].clone();
+                b.check_name(&line, &name)?;
+                let mut inputs = Vec::with_capacity(r.len() - 2);
+                for w in &r[2..] {
+                    if *w == name {
+                        return Err(line
+                            .error(format!("`{name}` não pode entrar em si mesma"))
+                            .into());
+                    }
+                    inputs.push(b.existing(&line, w)?);
+                }
+                let node = b.graph.join(&inputs)?;
+                let node = b.graph.modify(node, Op::Name(name.clone()))?;
+                b.open = Some(Open::Part(Block {
+                    name,
+                    node: Some(node),
+                    exported: verb == "group",
+                }));
+            }
+
+            // `prop` é uma parte que NÃO entra no modelo: existe só como peça
+            // a ser espalhada. Sem ela, a árvore-molde apareceria plantada na
+            // origem, no meio da ilha, e seria preciso escondê-la à mão.
+            "prop" => {
+                b.close_block(line.number)?;
+                let name = r
+                    .first()
+                    .ok_or_else(|| line.error("`prop` precisa de um nome"))?
+                    .clone();
+                b.check_name(&line, &name)?;
+                b.open = Some(Open::Part(Block {
+                    name,
+                    node: None,
+                    exported: false,
+                }));
+            }
+
+            "scatter" => {
+                b.close_block(line.number)?;
+                // `scatter <nome> from <peça> on <alvo>`
+                if r.len() < 5
+                    || !r[1].eq_ignore_ascii_case("from")
+                    || !r[3].eq_ignore_ascii_case("on")
+                {
+                    return Err(line
+                        .error(
+                            "escreva `scatter <nome> from <peça> on <alvo>`, e os parâmetros nas linhas seguintes",
+                        )
+                        .into());
+                }
+                let name = r[0].clone();
+                b.check_name(&line, &name)?;
+                let prop = b.existing(&line, &r[2])?;
+                let target = b.existing(&line, &r[4])?;
+                if r[2] == r[4] {
+                    return Err(line
+                        .error("a peça e o alvo são a mesma parte: ela seria espalhada sobre si mesma")
+                        .into());
+                }
+                b.open = Some(Open::Scatter(ScatterBlock {
+                    name,
+                    prop,
+                    target,
+                    options: ScatterOptions::default(),
+                }));
             }
 
             "field" => {
@@ -944,6 +1056,7 @@ pub fn parse(src: &str) -> Result<Model> {
                 b.open = Some(Open::Part(Block {
                     name,
                     node: Some(node),
+                    exported: true,
                 }));
             }
 
@@ -1011,6 +1124,12 @@ barato: `lod 8000 3000 1000`",
                     Some(Open::Field(_)) | Some(Open::Voxel(_)) => {
                         !MODIFIER_VERBS.contains(&verb.as_str())
                     }
+                    // O bloco `scatter` tem lista FECHADA de verbos, ao
+                    // contrário de campo e voxel. Com lista aberta, `coutn 80`
+                    // escrito errado viraria "fim do bloco, modificador
+                    // desconhecido", e a mensagem apontaria para o lugar
+                    // errado.
+                    Some(Open::Scatter(_)) => SCATTER_VERBS.contains(&verb.as_str()),
                     _ => false,
                 };
                 if own {
@@ -1023,7 +1142,11 @@ barato: `lod 8000 3000 1000`",
                             b.voxel_line(&line, &mut v)?;
                             b.open = Some(Open::Voxel(v));
                         }
-                        _ => unreachable!("`own` só é verdade para campo ou voxel"),
+                        Some(Open::Scatter(mut s)) => {
+                            scatter_line(&line, &mut s)?;
+                            b.open = Some(Open::Scatter(s));
+                        }
+                        _ => unreachable!("`own` só é verdade para campo, voxel ou scatter"),
                     }
                     continue;
                 }
@@ -1031,13 +1154,17 @@ barato: `lod 8000 3000 1000`",
                 // tratando a linha como modificador da malha que saiu dele. É o
                 // que permite `smooth 55` depois de um bloco `field` sem
                 // precisar de palavra nova para encerrar o bloco.
-                if matches!(b.open, Some(Open::Field(_)) | Some(Open::Voxel(_))) {
+                if matches!(
+                    b.open,
+                    Some(Open::Field(_)) | Some(Open::Voxel(_)) | Some(Open::Scatter(_))
+                ) {
                     let name = b.open.as_ref().expect("acabou de ser testado").name().to_string();
                     b.close_block(line.number)?;
                     let node = b.parts[&name];
                     b.open = Some(Open::Part(Block {
                         name,
                         node: Some(node),
+                        exported: true,
                     }));
                 }
                 // Dentro de um bloco: primitiva (se o bloco ainda não tem fonte)
@@ -1084,6 +1211,7 @@ segunda — abra outra `part`",
                 b.open = Some(Open::Part(Block {
                     name: block.name,
                     node: Some(node),
+                    exported: block.exported,
                 }));
             }
         }
@@ -1124,6 +1252,76 @@ segunda — abra outra `part`",
 pub fn load(path: &Path) -> Result<Model> {
     let src = std::fs::read_to_string(path)?;
     parse(&src)
+}
+
+/// Uma linha dentro de um bloco `scatter`.
+fn scatter_line(line: &Line, s: &mut ScatterBlock) -> Result<()> {
+    let verb = line.verb();
+    let words = line.rest().to_vec();
+    let n = |i: usize| -> Result<f64> {
+        let w = words
+            .get(i)
+            .ok_or_else(|| line.error(format!("`{verb}` precisa de um número")))?;
+        Ok(line.number(w)?)
+    };
+    match verb.as_str() {
+        "count" => {
+            let v = n(0)?;
+            if v < 0.0 || v > 2e6 {
+                return Err(line.error("`count` fora de 0 a 2.000.000").into());
+            }
+            s.options.count = v as usize;
+        }
+        "seed" => s.options.seed = n(0)?.max(0.0) as u64,
+        "spacing" => s.options.spacing = n(0)?.max(0.0),
+        "size" => {
+            let lo = n(0)?;
+            let hi = match words.get(1) {
+                None => lo,
+                Some(w) => line.number(w).map_err(Error::from)?,
+            };
+            if lo <= 0.0 || hi < lo {
+                return Err(line
+                    .error(format!("faixa de tamanho inválida: {lo} a {hi}"))
+                    .into());
+            }
+            s.options.scale = (lo, hi);
+        }
+        "yaw" => {
+            s.options.yaw = match words.first().map(|w| w.as_str()) {
+                None | Some("true") => true,
+                Some("false") => false,
+                Some(other) => {
+                    return Err(line.error(format!("`yaw {other}`: use true ou false")).into())
+                }
+            }
+        }
+        "sink" => s.options.sink = n(0)?,
+        "slope" => {
+            let v = n(0)?;
+            if !(0.0..=90.0).contains(&v) {
+                return Err(line.error("`slope` é em graus, de 0 a 90").into());
+            }
+            s.options.slope_max = v;
+        }
+        "tilt" => {
+            let v = n(0)?;
+            if !(0.0..=45.0).contains(&v) {
+                return Err(line.error("`tilt` é em graus, de 0 a 45").into());
+            }
+            s.options.tilt = v;
+        }
+        "area" => s.options.area = Some(region::parse(line, &words)?),
+        other => {
+            return Err(line
+                .error(format!(
+                    "`{other}` não é parâmetro de `scatter`; use count, seed, spacing, \
+size, yaw, sink, slope, tilt ou area"
+                ))
+                .into())
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1720,3 +1918,4 @@ collision hull
         assert_eq!(a.hash(), b.hash());
     }
 }
+

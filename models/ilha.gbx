@@ -1,0 +1,389 @@
+// Ilha do Templo — um mundo inteiro num arquivo.
+//
+// Este modelo existe para provar uma coisa: `.gbx` não tem laço, e um mundo
+// tem trezentas árvores. A resposta não foi escrever trezentas linhas de
+// `copy` — foi `scatter`, que pousa cada cópia no terreno por RAIO e herda
+// dali a altura e a inclinação.
+meta title "Ilha do Templo"
+meta note "mundo: terreno pintado por regiao, vegetacao por espalhamento"
+// Contrato MEDIDO. A primeira declaração era um palpite — 120 a 136 de largura
+// e 10 a 24 de altura — e o relatório reprovou as duas: a largura é a do mar
+// (104) e a altura vai da base da falésia (-9,6) ao topo do pagode (+19).
+meta expect width 100 108
+meta expect height 26 32
+meta note "terreno plano: .gbx nao tem ruido por vertice, e relevo e trabalho de .gbxs"
+
+palette grama    #7FB63F
+palette grama_e  #6AA033
+palette areia    #EADFB4
+palette trilha   #C9B183
+palette pedra    #D8D4C8
+palette agua     #8FD8E8
+palette mar      #1E93B0
+palette falesia  #DCCFAC
+palette falesia2 #A89B7C
+
+// --------------------------------------------------------------- terreno
+//
+// Um `grid` denso, recortado em disco pelo `drop`, e tudo o mais pintado por
+// REGIÃO. A trilha não é geometria: é cor sobre o mesmo chão, e por isso não
+// tem costura nem z-fighting com a grama.
+part ilha
+  grid w=90 d=90 nx=148 nz=148 color=grama
+  drop where not cylinder y 0,0,0 42
+  paint grama_e where cylinder y -22,0,-14 13 or cylinder y 18,0,20 15 or cylinder y 26,0,-18 11
+  paint areia where not cylinder y 0,0,0 39.4
+
+  // Trilha principal e trilha interna, dois anéis concêntricos.
+  paint trilha where cylinder y 0,0,0 27.5 and not cylinder y 0,0,0 24.5
+  paint trilha where cylinder y 0,0,0 14.5 and not cylinder y 0,0,0 12.0
+
+  // Ligações radiais: cadeia de discos sobrepostos. Sem curva na linguagem,
+  // um caminho é uma fileira de pegadas — e a sobreposição esconde o degrau.
+  paint trilha where cylinder y 12.1,0,6.9 1.5 or cylinder y 13.9,0,8.0 1.5 or cylinder y 15.6,0,9.0 1.5 or cylinder y 17.3,0,10.0 1.5 or cylinder y 19.1,0,11.0 1.5 or cylinder y 20.8,0,12.0 1.5 or cylinder y 22.5,0,13.0 1.5
+  paint trilha where cylinder y -12.1,0,6.9 1.5 or cylinder y -13.9,0,8.0 1.5 or cylinder y -15.6,0,9.0 1.5 or cylinder y -17.3,0,10.0 1.5 or cylinder y -19.1,0,11.0 1.5 or cylinder y -20.8,0,12.0 1.5 or cylinder y -22.5,0,13.0 1.5
+  paint trilha where cylinder y 0,0,-13.2 1.5 or cylinder y 0,0,-15.2 1.5 or cylinder y 0,0,-17.2 1.5 or cylinder y 0,0,-19.2 1.5 or cylinder y 0,0,-21.2 1.5 or cylinder y 0,0,-23.2 1.5 or cylinder y 0,0,-25.2 1.5
+
+  // Dois lagos com borda de pedra.
+  paint pedra where cylinder y -16,0,-9 6.0 and not cylinder y -16,0,-9 4.7
+  paint agua  where cylinder y -16,0,-9 4.7
+  paint pedra where cylinder y 13,0,17 5.4 and not cylinder y 13,0,17 4.2
+  paint agua  where cylinder y 13,0,17 4.2
+  flat
+
+// --------------------------------------------------------------- falésia
+//
+// Perfil revolvido em degraus. A ilha do desenho não cai reta no mar: ela
+// desce em terraços, e é o terraço que dá a leitura de "flutuando".
+part costa
+  lathe 42.4,0.08 42.4,-1.1 41.0,-1.7 41.0,-3.2 39.2,-3.9 39.2,-5.6 36.4,-6.4 31.0,-9.0 0,-9.6 seg=64 cap=false color=falesia
+  flat
+
+part mar
+  cylinder r=52 h=0.8 seg=84 color=mar
+  move 0 -5.0 0
+  flat
+
+// ------------------------------------------------------------- vegetação
+//
+// `prop` é peça-molde: não entra no modelo, existe para ser espalhada. Sem
+// isso a árvore-modelo apareceria plantada na origem, no meio da ilha.
+//
+// As contagens aqui são as que CABEM, não as que eu queria. O espalhamento
+// joga dardo: com distância mínima de 3,3 m na metade sul, pedir 120 pinheiros
+// rende 80, e o resto é tentativa gasta. O relatório diz `complete` para cada
+// um — pedir o que não cabe e deixar o motor calar seria o defeito.
+//
+// Cada árvore é composta — tronco mais copa — e por isso vira uma peça só com
+// `prop ... from`. O espalhamento recebe UM nó.
+
+palette tronco   #7A5230
+palette folha    #4E9E3E
+palette folha_e  #3C7F32
+palette pinho    #2F6B3C
+palette flor     #F2B9D2
+palette flor_e   #E79CBE
+palette bambu    #9BC94E
+palette rocha    #9C9689
+
+prop pin_tronco
+  cylinder r=0.17 h=1.1 seg=6 color=tronco
+  move 0 0.55 0
+prop pin_a
+  cone r=1.45 h=1.9 seg=7 color=pinho
+  move 0 1.75 0
+  flat
+prop pin_b
+  cone r=1.10 h=1.7 seg=7 color=pinho
+  move 0 2.65 0
+  flat
+prop pin_c
+  cone r=0.72 h=1.5 seg=7 color=pinho
+  move 0 3.45 0
+  flat
+prop pinheiro from pin_tronco pin_a pin_b pin_c
+
+prop fo_tronco
+  cylinder r=0.22 h=1.5 seg=6 color=tronco
+  move 0 0.75 0
+prop fo_a
+  icosphere r=1.55 sub=1 color=folha
+  scale 1 0.82 1
+  move 0 2.45 0
+  flat
+prop fo_b
+  icosphere r=1.05 sub=1 color=folha_e
+  move 1.05 1.95 0.35
+  flat
+prop fo_c
+  icosphere r=0.95 sub=1 color=folha
+  move -0.95 2.15 -0.55
+  flat
+prop arvore from fo_tronco fo_a fo_b fo_c
+
+prop sa_tronco
+  cylinder r=0.19 h=1.3 seg=6 color=tronco
+  move 0 0.65 0
+prop sa_a
+  icosphere r=1.45 sub=1 color=flor
+  scale 1.1 0.72 1.1
+  move 0 2.15 0
+  flat
+prop sa_b
+  icosphere r=0.95 sub=1 color=flor_e
+  move 0.95 1.80 0.40
+  flat
+prop sa_c
+  icosphere r=0.88 sub=1 color=flor
+  move -0.90 1.95 -0.50
+  flat
+prop sakura from sa_tronco sa_a sa_b sa_c
+
+prop ba_a
+  cylinder r=0.07 h=5.2 seg=5 color=bambu
+  move 0 2.6 0
+prop ba_b
+  cylinder r=0.06 h=4.4 seg=5 color=bambu
+  rotate z 5
+  move 0.42 2.2 0.25
+prop ba_c
+  cylinder r=0.065 h=4.8 seg=5 color=bambu
+  rotate x -4
+  move -0.35 2.4 0.40
+prop ba_d
+  cylinder r=0.055 h=3.9 seg=5 color=bambu
+  rotate z -6
+  move 0.15 1.95 -0.45
+prop bambuzal from ba_a ba_b ba_c ba_d
+
+prop pedra_p
+  icosphere r=0.55 sub=1 color=rocha
+  scale 1.5 0.75 1.2
+  move 0 0.22 0
+  flat
+
+// Área útil: dentro da grama, fora das trilhas, dos lagos e do pátio central.
+// Sem recorte, a mata nasce em cima do caminho e o caminho deixa de existir.
+// Mata do sul, densa, e mata do norte, rala. A referência não tem floresta
+// uniforme: tem bosque fechado de um lado e gramado aberto do outro, e é essa
+// diferença que faz a ilha parecer um lugar em vez de um padrão.
+scatter pinhal_sul from pinheiro on ilha
+  count 78
+  seed 11
+  spacing 3.3
+  size 0.62 1.05
+  sink 0.10
+  area cylinder y 0,0,0 38.4 and not cylinder y 0,0,0 10.5 and not (cylinder y 0,0,0 28.6 and not cylinder y 0,0,0 23.4) and not (cylinder y 0,0,0 15.6 and not cylinder y 0,0,0 10.9) and not cylinder y -16,0,-9 7.0 and not cylinder y 13,0,17 6.4 and not cylinder y -24,0,-15 14 and not cylinder y 0,0,2 14 and not cylinder y 21,0,6 9 and not cylinder y -19,0,6 8 and not cylinder y -18,0,13 10 and not cylinder y 25,0,5 9 and not cylinder y 6,0,-22 6 and above z -2
+
+scatter pinhal_norte from pinheiro on ilha
+  count 34
+  seed 13
+  spacing 4.6
+  size 0.60 1.00
+  sink 0.10
+  area cylinder y 0,0,0 38.4 and not cylinder y 0,0,0 10.5 and not (cylinder y 0,0,0 28.6 and not cylinder y 0,0,0 23.4) and not (cylinder y 0,0,0 15.6 and not cylinder y 0,0,0 10.9) and not cylinder y -16,0,-9 7.0 and not cylinder y 13,0,17 6.4 and not cylinder y -24,0,-15 14 and not cylinder y 0,0,2 14 and not cylinder y 21,0,6 9 and not cylinder y -19,0,6 8 and not cylinder y -18,0,13 10 and not cylinder y 25,0,5 9 and not cylinder y 6,0,-22 6 and below z -2
+
+scatter bosque_sul from arvore on ilha
+  count 56
+  seed 23
+  spacing 3.6
+  size 0.60 1.05
+  sink 0.12
+  area cylinder y 0,0,0 38.4 and not cylinder y 0,0,0 10.5 and not (cylinder y 0,0,0 28.6 and not cylinder y 0,0,0 23.4) and not (cylinder y 0,0,0 15.6 and not cylinder y 0,0,0 10.9) and not cylinder y -16,0,-9 7.0 and not cylinder y 13,0,17 6.4 and not cylinder y -24,0,-15 14 and not cylinder y 0,0,2 14 and not cylinder y 21,0,6 9 and not cylinder y -19,0,6 8 and not cylinder y -18,0,13 10 and not cylinder y 25,0,5 9 and not cylinder y 6,0,-22 6 and above z -2
+
+scatter bosque_norte from arvore on ilha
+  count 34
+  seed 29
+  spacing 5.0
+  size 0.62 1.05
+  sink 0.12
+  area cylinder y 0,0,0 38.4 and not cylinder y 0,0,0 10.5 and not (cylinder y 0,0,0 28.6 and not cylinder y 0,0,0 23.4) and not (cylinder y 0,0,0 15.6 and not cylinder y 0,0,0 10.9) and not cylinder y -16,0,-9 7.0 and not cylinder y 13,0,17 6.4 and not cylinder y -24,0,-15 14 and not cylinder y 0,0,2 14 and not cylinder y 21,0,6 9 and not cylinder y -19,0,6 8 and not cylinder y -18,0,13 10 and not cylinder y 25,0,5 9 and not cylinder y 6,0,-22 6 and below z -2
+
+scatter cerejeiras from sakura on ilha
+  count 32
+  seed 37
+  spacing 3.4
+  size 0.70 1.05
+  sink 0.10
+  area cylinder y -24,0,-15 13.5 and cylinder y 0,0,0 38.4
+
+scatter bambuzais from bambuzal on ilha
+  count 34
+  seed 53
+  spacing 1.0
+  size 0.75 1.15
+  area cylinder y -6,0,-26 7.5 or cylinder y 14,0,-24 6.0
+
+scatter pedras from pedra_p on ilha
+  count 40
+  seed 71
+  spacing 4.0
+  size 0.5 1.2
+  tilt 8
+  area cylinder y 0,0,0 38.2 and not cylinder y 0,0,0 11
+
+// ---------------------------------------------------------- construções
+//
+// Telhado de templo é um `lathe` de QUATRO segmentos: o perfil côncavo dá a
+// curva da telha, e os quatro lados dão a pirâmide. Girado 45 graus, as
+// arestas ficam paralelas aos eixos — sem isso o telhado sai em losango.
+// Escalado depois, vira retangular.
+
+palette pedra_c  #D6D2C6
+palette madeira  #8A3A32
+palette telha    #35805C
+palette telha_e  #24563F
+palette branco   #F2EFE6
+palette ouro     #D9A93C
+palette teto_esc #39404A
+palette tabua    #B08A52
+
+part tp_base
+  cube w=19 h=1.2 d=15 color=pedra_c
+  move 0 0.6 2
+part tp_escada
+  cube w=6.5 h=0.6 d=2.2 color=pedra_c
+  move 0 0.3 10.6
+part tp_corpo
+  cube w=15 h=4.2 d=11 color=madeira
+  move 0 3.3 2
+part tp_faixa
+  cube w=15.6 h=0.45 d=11.6 color=branco
+  move 0 5.45 2
+part tp_teto
+  lathe 1,0 0.87,0.24 0.62,0.48 0.30,0.63 0,0.74 seg=4 color=telha
+  rotate y 45
+  scale 12.6 4.7 10.0
+  move 0 5.6 2
+  flat
+part tp_cume
+  cylinder r=0.26 h=1.4 seg=8 color=ouro
+  move 0 9.5 2
+group templo from tp_base tp_escada tp_corpo tp_faixa tp_teto tp_cume
+
+// Pagode: cinco andares, cada um corpo mais telhado, encolhendo. O telhado de
+// cada andar cobre o corpo do andar de cima — é o que dá a silhueta em degraus.
+part pg_base
+  cube w=8.4 h=0.9 d=8.4 color=pedra_c
+  move 0 0.45 0
+part pg_c1
+  cube w=6.0 h=2.4 d=6.0 color=madeira
+  move 0 2.1 0
+part pg_t1
+  lathe 1,0 0.86,0.26 0.58,0.52 0,0.78 seg=4 color=telha
+  rotate y 45
+  scale 6.22 1.45 6.22
+  move 0 3.3 0
+  flat
+part pg_c2
+  cube w=5.2 h=2.1 d=5.2 color=madeira
+  move 0 4.95 0
+part pg_t2
+  lathe 1,0 0.86,0.26 0.58,0.52 0,0.78 seg=4 color=telha
+  rotate y 45
+  scale 5.52 1.32 5.52
+  move 0 6.0 0
+  flat
+part pg_c3
+  cube w=4.4 h=1.9 d=4.4 color=madeira
+  move 0 7.55 0
+part pg_t3
+  lathe 1,0 0.86,0.26 0.58,0.52 0,0.78 seg=4 color=telha
+  rotate y 45
+  scale 4.81 1.24 4.81
+  move 0 8.5 0
+  flat
+part pg_c4
+  cube w=3.6 h=1.7 d=3.6 color=madeira
+  move 0 9.95 0
+part pg_t4
+  lathe 1,0 0.86,0.26 0.58,0.52 0,0.78 seg=4 color=telha
+  rotate y 45
+  scale 4.10 1.16 4.10
+  move 0 10.8 0
+  flat
+part pg_c5
+  cube w=2.8 h=1.5 d=2.8 color=madeira
+  move 0 12.05 0
+part pg_t5
+  lathe 1,0 0.86,0.26 0.58,0.52 0,0.78 seg=4 color=telha
+  rotate y 45
+  scale 3.39 1.10 3.39
+  move 0 12.8 0
+  flat
+part pg_agulha
+  cylinder r=0.14 h=2.6 seg=8 color=ouro
+  move 0 14.6 0
+part pg_bola
+  sphere r=0.30 seg=12 rings=8 color=ouro
+  move 0 15.9 0
+group pagode from pg_base pg_c1 pg_t1 pg_c2 pg_t2 pg_c3 pg_t3 pg_c4 pg_t4 pg_c5 pg_t5 pg_agulha pg_bola
+  scale 1.18
+  move 21 0 6
+
+copy pagode as pagode_oeste
+  scale 0.72
+  rotate y 24
+  move -34.1 0 1.7
+
+// Casa simples: base, corpo e telhado de duas águas, que é o `lathe` de quatro
+// lados achatado num eixo.
+part cs_base
+  cube w=6.4 h=0.5 d=5.2 color=tabua
+  move 0 0.25 0
+part cs_corpo
+  cube w=5.6 h=2.3 d=4.4 color=madeira
+  move 0 1.65 0
+part cs_teto
+  lathe 1,0 0.84,0.30 0.52,0.56 0,0.78 seg=4 color=teto_esc
+  rotate y 45
+  scale 5.1 2.0 4.3
+  move 0 2.8 0
+  flat
+prop casa from cs_base cs_corpo cs_teto
+
+copy casa as casa_a
+  move -17 0 12
+copy casa as casa_b
+  rotate y 28
+  move -22.5 0 8.5
+copy casa as casa_c
+  rotate y -14
+  move -13.5 0 17
+copy casa as casa_d
+  rotate y 40
+  move 26.5 0 -3
+copy casa as casa_e
+  rotate y -32
+  move 24 0 13.5
+copy casa as casa_f
+  rotate y 12
+  move 6 0 -22
+
+// Torii: o portal. Dois pilares e duas travessas, e a de cima mais larga.
+part to_p1
+  cylinder r=0.30 h=4.4 seg=10 color=madeira
+  move -2.3 2.2 0
+part to_p2
+  cylinder r=0.30 h=4.4 seg=10 color=madeira
+  move 2.3 2.2 0
+part to_t1
+  cube w=6.4 h=0.34 d=0.46 color=madeira
+  move 0 3.5 0
+part to_t2
+  cube w=7.4 h=0.46 d=0.62 color=madeira
+  move 0 4.35 0
+group torii from to_p1 to_p2 to_t1 to_t2
+  move 0 0 26.0
+
+copy torii as torii_norte
+  rotate y 90
+  move -26.0 0 -26.0
+
+model weld
+// Orçamento do mundo. Medido: a 70.000 as construções e a mata continuam
+// legíveis; o terreno é folha única, sem parede fina, então a decimação não
+// cai no defeito de auto-interseção que o baú mostrou.
+model budget 70000
+lod 24000 9000 3000
+collision boxes

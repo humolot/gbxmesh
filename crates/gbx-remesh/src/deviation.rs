@@ -155,6 +155,54 @@ impl Bvh {
         false
     }
 
+    /// Primeira face que o raio atinge: distância, ponto e normal.
+    ///
+    /// `occluded` responde "bate em alguma coisa?" e para na primeira que
+    /// encontra, que não é a mais perto. Para pousar uma árvore no chão é
+    /// preciso a MAIS PERTO, e a normal dela, que diz a inclinação do terreno.
+    pub fn hit(&self, origin: V3, dir: V3, max_distance: f64) -> Option<Hit> {
+        if self.nodes.is_empty() {
+            return None;
+        }
+        let d = dir.normalize_or_zero();
+        if d == V3::ZERO {
+            return None;
+        }
+        let inv = V3::new(1.0 / d.x, 1.0 / d.y, 1.0 / d.z);
+        let mut best: Option<(f64, [V3; 3])> = None;
+        let mut reach = max_distance;
+        let mut stack = vec![0u32];
+        while let Some(n) = stack.pop() {
+            let node = &self.nodes[n as usize];
+            if !ray_hits_box(&node.bounds, origin, inv, reach) {
+                continue;
+            }
+            if node.start != usize::MAX {
+                for t in &self.tris[node.start..node.start + node.count] {
+                    if let Some(h) = ray_triangle(t, origin, d) {
+                        if h < reach {
+                            reach = h;
+                            best = Some((h, *t));
+                        }
+                    }
+                }
+            } else {
+                stack.push(node.children[0]);
+                stack.push(node.children[1]);
+            }
+        }
+        let (distance, t) = best?;
+        let n = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero();
+        Some(Hit {
+            distance,
+            point: origin + d * distance,
+            // Normal virada para o lado de onde o raio veio: quem pousa um
+            // objeto quer a normal da superfície vista de fora, e não depende
+            // da orientação das faces da malha.
+            normal: if n.dot(d) > 0.0 { -n } else { n },
+        })
+    }
+
     /// Quantas faces o raio atravessa. Serve para o teste de paridade: num
     /// conjunto de volumes fechados, um ponto DENTRO de algum deles tem
     /// contagem ímpar em qualquer direção.
@@ -274,6 +322,14 @@ fn ray_triangle(t: &[V3; 3], origin: V3, dir: V3) -> Option<f64> {
     }
     let dist = e2.dot(q) * inv;
     (dist > 0.0).then_some(dist)
+}
+
+/// O que o raio encontrou.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Hit {
+    pub distance: f64,
+    pub point: V3,
+    pub normal: V3,
 }
 
 /// Verdadeiro quando o raio cruza a caixa antes de `max`.

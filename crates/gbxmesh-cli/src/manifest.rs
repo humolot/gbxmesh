@@ -86,7 +86,7 @@ pub fn build(
     stem: &str,
     model: &gbx_lang::Model,
     artifacts: &[Artifact],
-    budget_report: Option<&gbx_remesh::DecimateReport>,
+    reports: &[Value],
 ) -> Value {
     let total: usize = artifacts.iter().map(|a| a.bytes).sum();
     let mut v = json!({
@@ -107,29 +107,18 @@ pub fn build(
             "note": "pacote nativo de engine não é gerado; veja a nota do módulo manifest",
         },
     });
-    if let Some(b) = budget_report {
-        v["budget"] = json!({
-            "requested": b.budget,
-            "before": b.triangles_before,
-            "after": b.triangles_after,
-            "met": b.budget_met,
-            "collapses": b.collapses,
-            "exempt": {
-                "parts": b.exempt_parts,
-                "triangles": b.exempt_triangles,
-                "rule": "parte com menos de 0,5% dos triângulos passa intacta: ela carrega \
-quase nada do custo, e cortá-la destruiria o detalhe sem economizar",
-            },
-            "rejected": {
-                "link_condition": b.rejected_link,
-                "normal_flip": b.rejected_flip,
-                "boundary": b.rejected_boundary,
-            },
-            "parts": b.parts.iter().map(|p| json!({
-                "name": p.name, "before": p.before, "budget": p.budget, "after": p.after,
-                "met": p.after <= p.budget, "exempt": p.exempt,
-            })).collect::<Vec<_>>(),
-        });
+    // Nada de seção vazia: o que as operações contaram vai inteiro.
+    if !reports.is_empty() {
+        for r in reports {
+            match r.get("kind").and_then(|k| k.as_str()) {
+                Some("budget") => v["budget"] = r.clone(),
+                Some("scatter") => v["scatter"]
+                    .as_array_mut()
+                    .map(|a| a.push(r.clone()))
+                    .unwrap_or_else(|| v["scatter"] = json!([r.clone()])),
+                _ => {}
+            }
+        }
     }
     v
 }
