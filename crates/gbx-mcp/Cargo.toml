@@ -15,5 +15,6 @@ gbx-field = { workspace = true }
 gbx-lang = { workspace = true }
 gbx-remesh = { workspace = true }
 gbx-render = { workspace = true }
+gbx-ref = { workspace = true }
 gbx-io = { workspace = true }
 serde_json = { workspace = true }

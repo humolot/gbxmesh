@@ -106,6 +106,16 @@ enum Command {
         fast: bool,
     },
 
+    /// Entrada por imagem de referência.
+    ///
+    /// Não é image-to-3D: nenhum passo usa modelo treinado. O que existe é
+    /// extração de silhueta, registro por altura declarada, paleta, casco
+    /// visual (um envelope, para blockout) e crítica por IoU.
+    Ref {
+        #[command(subcommand)]
+        action: RefAction,
+    },
+
     /// Serve o protocolo MCP sobre entrada e saída padrão.
     Mcp {
         /// Pasta que o servidor pode ler.
@@ -183,6 +193,66 @@ enum Command {
         /// Apoia a malha em y = 0.
         #[arg(long)]
         ground: bool,
+    },
+}
+
+/// Argumentos comuns das ações de referência.
+#[derive(clap::Args, Clone)]
+struct RefInput {
+    /// Imagem e vista, no formato `vista=caminho.png`. Repita para cada vista.
+    #[arg(long = "image", value_name = "VISTA=ARQUIVO", required = true)]
+    images: Vec<String>,
+    /// Altura real do objeto em metros. Silhueta não tem escala, então é obrigatória.
+    #[arg(long)]
+    height: f64,
+    /// De onde as imagens vieram e sob que licença. Obrigatório.
+    #[arg(long)]
+    source: String,
+    /// Tolerância de cor do fundo, 0 a 1.
+    #[arg(long, default_value_t = 0.08)]
+    tolerance: f64,
+    /// Cor de fundo #RRGGBB; força o método por croma.
+    #[arg(long)]
+    background: Option<String>,
+}
+
+#[derive(Subcommand)]
+enum RefAction {
+    /// Extrai as máscaras, registra e mostra a procedência.
+    Inspect {
+        #[command(flatten)]
+        input: RefInput,
+        /// Grava a tira de máscaras extraídas.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+    /// Extrai uma paleta pronta para colar num .gbx.
+    Palette {
+        #[command(flatten)]
+        input: RefInput,
+        #[arg(long, default_value_t = 6)]
+        colors: usize,
+    },
+    /// Casco visual das silhuetas. É um envelope, para blockout.
+    Hull {
+        #[command(flatten)]
+        input: RefInput,
+        #[arg(short, long)]
+        out: PathBuf,
+        #[arg(long, default_value_t = 48)]
+        resolution: usize,
+    },
+    /// Compara um modelo com as referências: IoU por vista e sobreposição.
+    Critic {
+        #[command(flatten)]
+        input: RefInput,
+        /// Arquivo .gbx do modelo.
+        model: PathBuf,
+        /// Grava a tira de sobreposições.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        #[arg(long, default_value_t = 256)]
+        size: usize,
     },
 }
 
@@ -336,6 +406,42 @@ fn collision_report(source: &Mesh, proxy: &Mesh) -> Option<gbx_remesh::Collision
         safety_scale: None,
         tight: inflation.is_finite() && inflation <= 1.5,
     })
+}
+
+/// Monta o conjunto de referências a partir dos argumentos da linha de comando.
+fn reference_set(input: &RefInput) -> Result<gbx_ref::ReferenceSet> {
+    if input.source.trim().is_empty() {
+        bail!("--source é obrigatório: imagem de referência tem dono, e a origem vai para o \
+registro de auditoria junto com o SHA-256");
+    }
+    let o = gbx_ref::MaskOptions {
+        tolerance: input.tolerance,
+        background: input
+            .background
+            .as_deref()
+            .map(|s| {
+                gbx_core::Srgb::parse(s)
+                    .with_context(|| format!("cor de fundo inválida: {s}"))
+            })
+            .transpose()?,
+    };
+    let mut refs = Vec::with_capacity(input.images.len());
+    for spec in &input.images {
+        let (view, path) = spec.split_once('=').with_context(|| {
+            format!("`{spec}`: escreva `vista=arquivo.png`, por exemplo `front=ref/frente.png`")
+        })?;
+        refs.push(
+            gbx_ref::ReferenceSet::load(
+                Path::new(path),
+                view,
+                view,
+                input.source.trim(),
+                &o,
+            )
+            .map_err(|e| anyhow::anyhow!("{path}: {e}"))?,
+        );
+    }
+    gbx_ref::ReferenceSet::new(refs, input.height).map_err(|e| anyhow::anyhow!("{e}"))
 }
 
 fn stem_of(path: &Path) -> String {
@@ -598,6 +704,78 @@ fn main() -> Result<()> {
                 "approx_tokens": gbx_render::approx_tokens(&img),
                 "note": "todos os painéis na mesma escala; a régua do primeiro vale para todos",
             }));
+        }
+
+        Command::Ref { action } => {
+            let input = match action {
+                RefAction::Inspect { input, .. }
+                | RefAction::Palette { input, .. }
+                | RefAction::Hull { input, .. }
+                | RefAction::Critic { input, .. } => input,
+            };
+            let set = reference_set(input)?;
+            match action {
+                RefAction::Inspect { out, .. } => {
+                    let mut r = set.audit();
+                    if let Some(path) = out {
+                        let panels: Vec<gbx_render::Image> = set
+                            .refs
+                            .iter()
+                            .map(|x| {
+                                gbx_ref::critic::to_image(
+                                    &x.mask,
+                                    [235, 238, 242, 255],
+                                    [18, 18, 22, 255],
+                                )
+                            })
+                            .collect();
+                        let strip =
+                            gbx_render::sheet::hstack(&panels, [18, 18, 22, 255], 2);
+                        strip.save(path)?;
+                        r["mask_strip"] = serde_json::json!(path.display().to_string());
+                    }
+                    print_json(&r);
+                }
+                RefAction::Palette { colors, .. } => {
+                    let swatches = set.palette(*colors);
+                    print_json(&serde_json::json!({
+                        "colors": gbx_ref::palette::to_json(&swatches),
+                        "gbx": gbx_ref::palette::to_gbx(&swatches, "cor_"),
+                    }));
+                }
+                RefAction::Hull { out, resolution, .. } => {
+                    let (mesh, _, report) = set
+                        .visual_hull(*resolution, gbx_core::Srgb::hex(0x8899AA))
+                        .map_err(|e| anyhow::anyhow!("{e}"))?;
+                    gbx_io::write(&mesh, out)?;
+                    print_json(&serde_json::json!({
+                        "file": out.display().to_string(),
+                        "triangles": mesh.triangle_count(),
+                        "hull": report.to_json(),
+                        "warning": "ENVELOPE, não reconstrução: blockout, nunca entrega final",
+                    }));
+                }
+                RefAction::Critic { model, out, size, .. } => {
+                    let cache = cache_for(model, false, None);
+                    let (_, ev, _) = evaluate(model, &cache)?;
+                    let (report, overlays) = set
+                        .critic(&ev.mesh, *size)
+                        .map_err(|e| anyhow::anyhow!("{e}"))?;
+                    let mut r = report.to_json();
+                    if let Some(path) = out {
+                        let strip =
+                            gbx_render::sheet::hstack(&overlays, [18, 18, 22, 255], 2);
+                        strip.save(path)?;
+                        r["overlay"] = serde_json::json!(path.display().to_string());
+                    }
+                    r["provenance"] = serde_json::json!(set
+                        .refs
+                        .iter()
+                        .map(|x| x.provenance())
+                        .collect::<Vec<_>>());
+                    print_json(&r);
+                }
+            }
         }
 
         Command::Mcp {

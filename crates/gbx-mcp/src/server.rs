@@ -28,6 +28,7 @@ use std::path::{Path, PathBuf};
 use gbx_graph::Cache;
 use serde_json::{json, Value};
 
+use crate::reference;
 use crate::tools::{self, Args, Context, Output, ToolError};
 
 /// Versão do protocolo que o servidor fala.
@@ -62,6 +63,22 @@ fn model_args() -> Value {
     json!({
         "model": {"type": "string", "description": "caminho relativo de um arquivo .gbx"},
         "source": {"type": "string", "description": "texto .gbx embutido, no lugar de `model`"},
+    })
+}
+
+/// Argumentos comuns às ferramentas de referência por imagem.
+fn reference_args() -> Value {
+    json!({
+        "references": {
+            "type": "array",
+            "description": "lista de {path, view, source, label}. `source` é OBRIGATÓRIO: \
+declare de onde a imagem veio e sob que licença",
+            "items": {"type": "object"},
+        },
+        "height_m": {"type": "number", "description": "altura real do objeto em metros; \
+silhueta não tem escala, então esta medida é obrigatória"},
+        "tolerance": {"type": "number", "description": "tolerância de cor do fundo, 0 a 1"},
+        "background": {"type": "string", "description": "cor de fundo #RRGGBB, força o método por croma"},
     })
 }
 
@@ -198,6 +215,34 @@ amostras e IoU de silhueta por campo do modelo.",
         writes: false,
     },
     Tool {
+        name: "reference_inspect",
+        description: "Registra imagens de referência: extrai a máscara de cada uma, converte pixel em metro pela altura declarada, e DEVOLVE AS MÁSCARAS COMO IMAGEM para conferência. Reporta o erro de registro entre vistas e a procedência (SHA-256 e origem) de cada arquivo.",
+        schema: reference_args,
+        run: reference::inspect,
+        writes: false,
+    },
+    Tool {
+        name: "reference_palette",
+        description: "Extrai uma paleta das imagens de referência, já escrita como linhas `palette` prontas para colar num .gbx.",
+        schema: || merge(&[reference_args(), json!({"colors": n(), "prefix": s()})]),
+        run: reference::palette,
+        writes: false,
+    },
+    Tool {
+        name: "reference_hull",
+        description: "Casco visual: a interseção das silhuetas, como malha, DEVOLVIDA COMO IMAGEM. É um ENVELOPE para blockout, não reconstrução — silhueta não enxerga concavidade. Reporta quanto cada vista removeu de volume, para mostrar quais fotos realmente restringiram.",
+        schema: || merge(&[reference_args(), json!({"resolution": n(), "size": n(), "out": s()})]),
+        run: reference::hull,
+        writes: false,
+    },
+    Tool {
+        name: "reference_critic",
+        description: "Compara um modelo com as imagens de referência: IoU de silhueta POR VISTA e uma IMAGEM de sobreposição por vista, mais o erro de altura. É o passo de crítica do método, com número em vez de impressão.",
+        schema: || merge(&[reference_args(), model_args(), json!({"size": n()})]),
+        run: reference::critic,
+        writes: false,
+    },
+    Tool {
         name: "build",
         description: "Constrói e ESCREVE os artefatos: o modelo, cada nível de LOD e o proxy de \
 colisão, em glTF binário. Precisa de --allow-write.",
@@ -330,6 +375,10 @@ espaço de trabalho.",
 fn required_of(name: &str) -> &'static [&'static str] {
     match name {
         "eval" => &["source"],
+        "reference_inspect" | "reference_palette" | "reference_hull" => {
+            &["references", "height_m"]
+        }
+        "reference_critic" => &["references", "height_m"],
         "zoom" => &["part"],
         "measure" => &["part"],
         "diff" => &["before", "after"],
@@ -659,6 +708,129 @@ model standing
             let d = t["description"].as_str().unwrap().to_lowercase();
             assert!(d.contains("imagem"), "`{name}`: {d}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Grava referências sintéticas no espaço de trabalho e devolve a lista de
+    /// argumentos, com a altura real medida.
+    fn write_references(dir: &Path, src: &str) -> (Value, f64) {
+        let model = gbx_lang::parse(src).unwrap();
+        let mesh = model
+            .graph
+            .eval_main(&gbx_graph::Cache::memory_only())
+            .unwrap()
+            .mesh;
+        std::fs::create_dir_all(dir.join("ref")).unwrap();
+        let mut list = Vec::new();
+        for (view, cam) in [
+            ("front", gbx_render::Camera::FRONT),
+            ("left", gbx_render::Camera::LEFT),
+        ] {
+            let mut o = gbx_render::RenderOptions::default().size(192, 192);
+            o.camera = cam;
+            o.style = gbx_render::Style::Mask;
+            o.outline = false;
+            o.frame = mesh.used_bounds();
+            let file = format!("ref/{view}.png");
+            gbx_render::render(&mesh, &o).save(&dir.join(&file)).unwrap();
+            list.push(json!({
+                "path": file, "view": view,
+                "source": "render sintético do gbxmesh, para teste",
+                "label": view,
+            }));
+        }
+        let height = mesh.used_bounds().unwrap().size().y;
+        (json!(list), height)
+    }
+
+    #[test]
+    fn reference_tools_report_iou_registration_and_provenance() {
+        // O portão da fase 5: IoU por vista, erro de registro, e procedência
+        // obrigatória no registro de auditoria.
+        let dir = workspace("ref");
+        let srv = Server::new(&dir, false).unwrap();
+        let (refs, height) = write_references(&dir, ITER_2);
+        let base = json!({"references": refs, "height_m": height});
+
+        // Registro: máscaras, erro e procedência, com imagem para conferir.
+        let look = call(&srv, 1, "reference_inspect", base.clone());
+        assert!(image_part(&look).is_some(), "as máscaras têm de voltar como imagem");
+        let audit = ok(&look);
+        assert_eq!(audit["hash_algorithm"], json!("sha256"));
+        for r in audit["references"].as_array().unwrap() {
+            assert_eq!(r["sha256"].as_str().unwrap().len(), 64);
+            assert!(!r["source"].as_str().unwrap().is_empty());
+        }
+        let reg = &audit["registration"];
+        assert!(reg["error"].as_f64().unwrap() >= 0.0, "{reg}");
+        assert_eq!(reg["declared_height_m"].as_f64().unwrap(), height);
+
+        // Crítica: IoU por vista contra o próprio modelo, com sobreposição.
+        let mut args = base.clone();
+        args["source"] = json!(ITER_2);
+        let verdict = call(&srv, 2, "reference_critic", args);
+        assert!(image_part(&verdict).is_some(), "a sobreposição tem de voltar como imagem");
+        let d = ok(&verdict);
+        let views = d["views"].as_array().unwrap();
+        assert_eq!(views.len(), 2);
+        for v in views {
+            assert!(v["iou"].as_f64().unwrap() > 0.97, "{v}");
+            assert!(v["label"].is_string());
+        }
+        assert!(d["height_error"].as_f64().unwrap() < 0.02, "{d}");
+
+        // Um modelo errado derruba o IoU.
+        let mut args = base.clone();
+        args["source"] = json!(ITER_1);
+        let worse = ok(&call(&srv, 3, "reference_critic", args));
+        assert!(
+            worse["worst_iou"].as_f64().unwrap() < d["worst_iou"].as_f64().unwrap(),
+            "o modelo anterior devia pontuar pior"
+        );
+
+        // Casco visual: envelope, com o aviso junto.
+        let hull = call(&srv, 4, "reference_hull", {
+            let mut a = base.clone();
+            a["resolution"] = json!(32);
+            a["size"] = json!(128);
+            a
+        });
+        assert!(image_part(&hull).is_some());
+        let h = ok(&hull);
+        assert!(h["warning"].as_str().unwrap().contains("ENVELOPE"));
+        assert!(h["hull"]["is_upper_bound"] == json!(true));
+        assert!(h["hull"]["filled_voxels"].as_u64().unwrap() > 10, "{h}");
+
+        // Paleta sai pronta para colar.
+        let pal = ok(&call(&srv, 5, "reference_palette", base.clone()));
+        assert!(pal["gbx"].as_str().unwrap().contains("palette cor_1 #"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_reference_without_a_source_is_refused() {
+        // Procedência é obrigatória em todo caminho, sem exceção.
+        let dir = workspace("prov");
+        let srv = Server::new(&dir, false).unwrap();
+        let (mut refs, height) = write_references(&dir, ITER_2);
+        refs[0]["source"] = json!("");
+        let reply = call(
+            &srv,
+            1,
+            "reference_inspect",
+            json!({"references": refs, "height_m": height}),
+        );
+        assert_eq!(reply["result"]["isError"], json!(true));
+        let msg = reply["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(msg.contains("source") && msg.contains("licença"), "{msg}");
+
+        // E a altura real também é obrigatória: silhueta não tem escala.
+        let (refs, _) = write_references(&dir, ITER_2);
+        let reply = call(&srv, 2, "reference_inspect", json!({"references": refs}));
+        assert_eq!(reply["result"]["isError"], json!(true));
+        let msg = reply["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(msg.contains("height_m"), "{msg}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

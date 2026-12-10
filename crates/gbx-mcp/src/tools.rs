@@ -86,6 +86,11 @@ impl Context {
         Ok(full)
     }
 
+    /// Versão pública, para os módulos de ferramenta fora deste arquivo.
+    pub fn require_write_public(&self, tool: &str) -> Result<()> {
+        self.require_write(tool)
+    }
+
     fn require_write(&self, tool: &str) -> Result<()> {
         if self.allow_write {
             return Ok(());

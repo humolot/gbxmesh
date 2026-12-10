@@ -261,6 +261,29 @@ model standing
 model weld
 ```
 
+## Referência por imagem
+
+Não faz parte da linguagem: é um comando à parte, porque a imagem entra como
+**crítica** do modelo escrito, não como fonte de geometria.
+
+```sh
+gbxmesh ref inspect --image front=ref/frente.png --image left=ref/lado.png \
+    --height 1.72 --source "foto minha, CC0" -o out/mascaras.png
+gbxmesh ref critic  --image front=ref/frente.png --height 1.72 \
+    --source "foto minha, CC0" models/criatura.gbx -o out/critica.png
+gbxmesh ref palette --image front=ref/frente.png --height 1.72 --source "..."
+gbxmesh ref hull    --image front=ref/frente.png --image left=ref/lado.png \
+    --height 1.72 --source "..." -o out/envelope.glb
+```
+
+`--height` e `--source` são **obrigatórios**: silhueta não tem escala, e imagem
+de referência tem dono. O SHA-256 de cada arquivo vai para o registro.
+
+Isto **não é image-to-3D**: nenhum passo usa modelo treinado. O casco visual é um
+**envelope** para blockout — silhueta não enxerga concavidade, e vistas axiais
+deixam as diagonais soltas. O relatório mede quanto cada vista restringiu de
+fato.
+
 ## Comandos
 
 ```sh

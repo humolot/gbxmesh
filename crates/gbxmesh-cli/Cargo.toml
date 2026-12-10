@@ -21,6 +21,7 @@ gbx-field = { workspace = true }
 gbx-remesh = { workspace = true }
 gbx-render = { workspace = true }
 gbx-mcp = { workspace = true }
+gbx-ref = { workspace = true }
 clap = { workspace = true }
 anyhow = { workspace = true }
 serde_json = { workspace = true }

@@ -319,6 +319,7 @@ dependencies = [
  "gbx-io",
  "gbx-lang",
  "gbx-mesh",
+ "gbx-ref",
  "gbx-remesh",
  "gbx-render",
  "serde_json",
@@ -330,6 +331,19 @@ version = "0.1.0"
 dependencies = [
  "gbx-core",
  "glam",
+]
+
+[[package]]
+name = "gbx-ref"
+version = "0.1.0"
+dependencies = [
+ "gbx-core",
+ "gbx-mesh",
+ "gbx-render",
+ "gbx-voxel",
+ "png",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]
@@ -377,6 +391,7 @@ dependencies = [
  "gbx-lang",
  "gbx-mcp",
  "gbx-mesh",
+ "gbx-ref",
  "gbx-remesh",
  "gbx-render",
  "serde_json",

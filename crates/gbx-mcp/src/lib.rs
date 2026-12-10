@@ -20,6 +20,7 @@
 //! canônica.
 
 pub mod base64;
+pub mod reference;
 pub mod server;
 pub mod tools;
 

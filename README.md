@@ -4,12 +4,12 @@
 números, exportados em formato que uma engine carrega. Sem GPU obrigatória, sem
 navegador, sem Python, sem Blender.
 
-> Estado: **fases 0 a 4 de 10** — fundação de malha e exportação, grafo de
+> Estado: **fases 0 a 5 de 10** — fundação de malha e exportação, grafo de
 > operações com cache, linguagem `.gbx`, malhadores rápidos (campo de distância
 > em banda estreita e voxel), saída pronta (orçamento, LOD com desvio medido,
-> colisão, manifesto) e **visão**: renderizador CPU determinístico e servidor MCP
-> que devolve imagem. O plano completo, com portão numérico por fase, está em
-> [`GBXMESH.md`](GBXMESH.md).
+> colisão, manifesto), **visão** (renderizador CPU determinístico e servidor MCP
+> que devolve imagem) e **entrada por imagem de referência**. O plano completo,
+> com portão numérico por fase, está em [`GBXMESH.md`](GBXMESH.md).
 
 ## O que já funciona
 
@@ -119,6 +119,34 @@ os seis passos — descobrir a API, construir, **olhar**, medir, criticar, corri
 Quatro chamadas de `render` a 840 px custariam cerca de 3.800 tokens pelo mesmo
 conteúdo, e sem a escala compartilhada que torna os painéis comparáveis.
 
+**Portão da fase 5** — IoU de silhueta por vista, erro de registro reportado, e
+procedência obrigatória no registro de auditoria. Quatro referências sintéticas
+da `criatura`, com a altura real declarada em 1,7205 m:
+
+| | valor |
+| --- | --- |
+| largura derivada | 0,9217 m (medida: 0,921) |
+| profundidade derivada | 0,2827 m (medida: 0,285) |
+| erro de registro | 0,0 |
+| IoU por vista, modelo contra as próprias referências | 0,969 a 0,971 |
+| IoU do mesmo modelo com o tronco afinado | **0,907** na vista de frente |
+
+Nesse último caso o relatório diz onde está o erro: *falta* 0,086 contra *sobra*
+0,009, e a nota sai pronta — "na vista `front` falta mais do que sobra: o modelo
+está magro ou curto demais".
+
+E o casco visual mede, vista a vista, quanto cada foto realmente restringiu:
+
+```
+redução marginal por vista: [0.6238, 0.3728, 0.0, 0.0]
+nota: a vista 2 removeu menos de 1% do volume: ela não acrescentou restrição
+nota: a vista 3 removeu menos de 1% do volume: ela não acrescentou restrição
+```
+
+Frente tirou 62% do volume, lado tirou 37%, **costas e direita tiraram zero** —
+porque têm a mesma silhueta das opostas. Quatro fotos axiais não são quatro
+restrições, e o motor mede isso em vez de deixar supor.
+
 ## Convenções
 
 - **Metro**, **Y para cima**, **frente em +Z**.
@@ -145,6 +173,7 @@ conteúdo, e sem a escala compartilhada que torna os painéis comparáveis.
 | `gbx-voxel` | Grade de voxels, malhagem de fronteira, greedy meshing, conversão de campo para voxel |
 | `gbx-remesh` | Decimação QEM com orçamento por parte, desvio de superfície por BVH, cadeia de LOD, casco convexo e caixas de colisão |
 | `gbx-render` | Renderizador CPU determinístico: z-buffer, oclusão de ambiente e sombra por traçado de raio, contorno de tinta, régua e cotas desenhadas, folha de contato, turntable, diff e sobreposição |
+| `gbx-ref` | Entrada por imagem: máscara com confiança reportada, registro por altura declarada, paleta, casco visual e crítica por IoU, com SHA-256 de procedência |
 | `gbx-mcp` | Servidor MCP por stdio, com as ferramentas que devolvem imagem |
 | `gbx-lang` | A linguagem `.gbx` |
 | `gbx-io` | glTF/GLB indexado, OBJ, STL, PLY |
@@ -153,7 +182,7 @@ conteúdo, e sem a escala compartilhada que torna os painéis comparáveis.
 ## Verificação
 
 ```sh
-cargo test --workspace     # 275 testes
+cargo test --workspace     # 297 testes
 cargo clippy --workspace --all-targets
 ```
 
@@ -172,11 +201,14 @@ O renderizador é **determinístico até o byte**: dois renders da mesma entrada
 produzem o mesmo PNG. Sem isso, comparar duas revisões mediria o ruído do
 renderizador junto com a mudança do modelo.
 
-Dois defeitos desta fase só apareceram **olhando a imagem**, e nenhum teste que
+Três defeitos apareceram **olhando a imagem**, e nenhum teste que
 eu escreveria antes os teria pego: a régua partia da borda da imagem em vez dos
 pés do modelo, então a marca de 1,00 não ficava a um metro do chão; e uma régua
 de altura era desenhada mesmo em vista inclinada, onde o eixo vertical da tela
-não é a altura. Agora há teste para os dois.
+não é a altura; e a sobreposição da crítica tingia a referência com o candidato,
+o que transformava uma coincidência quase perfeita numa mancha azul uniforme —
+impossível distinguir "bateu" de "a referência não carregou". Agora há teste para
+os três.
 
 A distância ponto-triângulo tem teste por **região de Voronoi** — sete regiões,
 cada uma conferida contra busca por força bruta. Foi assim que um sinal trocado
