@@ -1,0 +1,12 @@
+[package]
+name = "gbx-mesh"
+description = "gbxmesh: malha indexada com atributos, cópia sob escrita, partes nomeadas e adjacência sob demanda."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+gbx-core = { workspace = true }
+glam = { workspace = true }

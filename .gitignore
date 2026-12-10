@@ -1,0 +1,8 @@
+target/
+out/
+.gbxcache/
+*.glb
+*.obj
+*.stl
+*.ply
+*.png

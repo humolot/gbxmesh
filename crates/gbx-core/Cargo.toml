@@ -1,0 +1,12 @@
+[package]
+name = "gbx-core"
+description = "gbxmesh: tipos de geometria, transformações, RNG determinístico, ruído e cor."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+glam = { workspace = true }
+blake3 = { workspace = true }
