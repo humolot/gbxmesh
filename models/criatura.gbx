@@ -1,0 +1,41 @@
+// Figura orgânica por campo de distância. O corpo é UMA malha fundida: tronco,
+// peito, pescoço, cabeça e membros entram no mesmo campo e `blend` os cola.
+// Esferas soltas encostadas umas nas outras dariam costura visível em cada junta.
+//
+// `blend` manda na leitura: 0,03 a 0,05 deixa pescoço e cintura visíveis; acima
+// de 0,06 tudo derrete num volume só. Aqui está em 0,035.
+meta title "Criatura"
+meta note "campo de distância, banda estreita, dual contouring com QEF"
+meta expect height 1.70 1.80
+
+palette pele  #C98B6B
+palette pano  #3B4A6B
+palette couro #4A3528
+
+field corpo res=0.012 blend=0.035
+  ellipsoid 0,1.05,0      0.17,0.26,0.12   color=pano
+  ellipsoid 0,1.30,0.01   0.19,0.18,0.13   color=pano
+  capsule   0,1.44,0  0,1.52,0      0.055  color=pele
+  ellipsoid 0,1.62,0.01   0.095,0.115,0.10 color=pele
+
+  // braço esquerdo (+X é a esquerda de quem encara +Z)
+  tapered 0.19,1.38,0     0.33,1.05,0.02   0.058 0.045  color=pano
+  tapered 0.33,1.05,0.02  0.40,0.75,0.05   0.045 0.035  color=pele
+  sphere  0.41,0.70,0.06  0.05             color=pele
+  // braço direito
+  tapered -0.19,1.38,0    -0.33,1.05,0.02  0.058 0.045  color=pano
+  tapered -0.33,1.05,0.02 -0.40,0.75,0.05  0.045 0.035  color=pele
+  sphere  -0.41,0.70,0.06 0.05             color=pele
+
+  // perna esquerda
+  tapered 0.09,0.90,0     0.11,0.48,0      0.085 0.060  color=pano
+  tapered 0.11,0.48,0     0.10,0.10,0      0.060 0.045  color=couro
+  cube    0.10,0.05,0.06  0.045,0.035,0.105 round=0.02  color=couro
+  // perna direita
+  tapered -0.09,0.90,0    -0.11,0.48,0     0.085 0.060  color=pano
+  tapered -0.11,0.48,0    -0.10,0.10,0     0.060 0.045  color=couro
+  cube    -0.10,0.05,0.06 0.045,0.035,0.105 round=0.02  color=couro
+
+  smooth 55
+
+model standing

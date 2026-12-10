@@ -11,5 +11,7 @@ authors.workspace = true
 gbx-core = { workspace = true }
 gbx-mesh = { workspace = true }
 gbx-graph = { workspace = true }
+gbx-field = { workspace = true }
+gbx-voxel = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

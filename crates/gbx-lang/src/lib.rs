@@ -46,8 +46,12 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use std::sync::Arc;
+
 use gbx_core::{Axis, ContentHash, Srgb, Xform, V2, V3};
+use gbx_field::{tape::Id as FieldId, TapeBuilder};
 use gbx_graph::{op, Graph, NodeId, Op};
+use gbx_voxel::{Anchor, VoxelGrid};
 use serde_json::{json, Value};
 
 pub mod lex;
@@ -63,6 +67,12 @@ pub enum Error {
     Graph(#[from] gbx_graph::GraphError),
     #[error("{0}")]
     Io(#[from] std::io::Error),
+    #[error("linha {line}: {source}")]
+    Voxel {
+        line: usize,
+        #[source]
+        source: gbx_voxel::Error,
+    },
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -175,6 +185,69 @@ struct Block {
     node: Option<NodeId>,
 }
 
+/// Bloco `field`: acumula formas num campo de distância.
+///
+/// A acumulação é da esquerda para a direita, como alguém desenha: a primeira
+/// forma é o começo, cada `add` funde na anterior pelo raio de `blend`, `cut`
+/// subtrai e `isect` interseciona.
+struct FieldBlock {
+    name: String,
+    builder: TapeBuilder,
+    current: Option<FieldId>,
+    blend: f64,
+    res: f64,
+    sharp: bool,
+    block: usize,
+}
+
+/// Bloco `voxel`: paleta de caracteres e camadas de arte em texto.
+struct VoxelBlock {
+    name: String,
+    cell: f64,
+    greedy: bool,
+    anchor: Anchor,
+    palette: std::collections::BTreeMap<char, Srgb>,
+    layers: Vec<Vec<String>>,
+}
+
+/// O bloco aberto no momento.
+enum Open {
+    Part(Block),
+    Field(FieldBlock),
+    Voxel(VoxelBlock),
+}
+
+impl Open {
+    fn name(&self) -> &str {
+        match self {
+            Open::Part(b) => &b.name,
+            Open::Field(f) => &f.name,
+            Open::Voxel(v) => &v.name,
+        }
+    }
+}
+
+/// Verbos que só existem dentro de um bloco `field`.
+const FIELD_VERBS: &[&str] = &[
+    "sphere", "ellipsoid", "cube", "capsule", "tapered", "cone", "torus", "below_y", "cut",
+    "isect", "shell", "offset",
+];
+
+/// Verbos que só existem dentro de um bloco `voxel`.
+const VOXEL_VERBS: &[&str] = &["pal", "layer", "row"];
+
+/// Modificadores de malha.
+///
+/// Esta lista existe para decidir quando um bloco `field` ou `voxel` termina.
+/// A regra ingênua — "qualquer verbo que não é meu fecha o bloco" — transforma
+/// todo erro de digitação dentro do bloco na mensagem errada: `spehre` viraria
+/// "o campo ficou sem forma alguma", apontando para o lugar errado. Com a lista,
+/// só um modificador de verdade fecha o bloco, e o resto é erro do bloco.
+const MODIFIER_VERBS: &[&str] = &[
+    "move", "scale", "rotate", "mirror", "material", "paint", "drop", "ground", "center",
+    "standing", "flip", "outward", "weld", "flat", "smooth", "pivot",
+];
+
 struct Builder {
     graph: Graph,
     meta: Meta,
@@ -182,7 +255,7 @@ struct Builder {
     parts: BTreeMap<String, NodeId>,
     /// Ordem de declaração, que é a ordem no `join`.
     order: Vec<String>,
-    open: Option<Block>,
+    open: Option<Open>,
 }
 
 impl Builder {
@@ -481,18 +554,186 @@ impl Builder {
     /// autor escreveu `part` e esqueceu a geometria, e um modelo com uma peça
     /// faltando em silêncio é pior que um erro de sintaxe.
     fn close_block(&mut self, at_line: usize) -> Result<()> {
-        if let Some(b) = self.open.take() {
-            let Some(node) = b.node else {
-                return Err(LexError {
-                    line: at_line,
-                    message: format!("a parte `{}` ficou sem geometria", b.name),
-                }
-                .into());
-            };
-            if !self.parts.contains_key(&b.name) {
-                self.order.push(b.name.clone());
+        let Some(open) = self.open.take() else {
+            return Ok(());
+        };
+        let fail = |message: String| -> Error {
+            LexError {
+                line: at_line,
+                message,
             }
-            self.parts.insert(b.name, node);
+            .into()
+        };
+        let (name, node) = match open {
+            Open::Part(b) => {
+                let Some(node) = b.node else {
+                    return Err(fail(format!("a parte `{}` ficou sem geometria", b.name)));
+                };
+                (b.name, node)
+            }
+            Open::Field(f) => {
+                let Some(root) = f.current else {
+                    return Err(fail(format!("o campo `{}` ficou sem forma alguma", f.name)));
+                };
+                let name = f.name;
+                let tape = f.builder.build(root);
+                let node = self.graph.source(Op::Field {
+                    tape: Arc::new(tape),
+                    res: f.res,
+                    sharp: f.sharp,
+                    block: f.block,
+                    color: None,
+                })?;
+                let node = self.graph.modify(node, Op::Name(name.clone()))?;
+                (name, node)
+            }
+            Open::Voxel(v) => {
+                if v.layers.is_empty() {
+                    return Err(fail(format!("o voxel `{}` ficou sem camada", v.name)));
+                }
+                let grid = VoxelGrid::from_layers(&v.layers, v.cell, &v.palette)
+                    .map_err(|source| Error::Voxel {
+                        line: at_line,
+                        source,
+                    })?
+                    .anchored(v.anchor);
+                let name = v.name;
+                let node = self.graph.source(Op::Voxels {
+                    grid: Arc::new(grid),
+                    greedy: v.greedy,
+                })?;
+                let node = self.graph.modify(node, Op::Name(name.clone()))?;
+                (name, node)
+            }
+        };
+        if !self.parts.contains_key(&name) {
+            self.order.push(name.clone());
+        }
+        self.parts.insert(name, node);
+        Ok(())
+    }
+
+    /// Lê uma forma de campo e a acumula no bloco.
+    fn field_line(&mut self, line: &Line, f: &mut FieldBlock) -> Result<()> {
+        let mut verb = line.verb();
+        let mut words = line.rest().to_vec();
+        // `cut` e `isect` são prefixos: `cut sphere 0,1,0 0.1`.
+        let mode = match verb.as_str() {
+            "cut" | "isect" => {
+                let m = verb.clone();
+                verb = words
+                    .first()
+                    .ok_or_else(|| line.error(format!("`{m}` precisa de uma forma")))?
+                    .to_ascii_lowercase();
+                words.remove(0);
+                m
+            }
+            _ => "add".to_string(),
+        };
+
+        let n = |i: usize| -> Result<f64> {
+            let w = words
+                .get(i)
+                .ok_or_else(|| line.error(format!("`{verb}` precisa de mais um número")))?;
+            Ok(line.number(w)?)
+        };
+        let v = |i: usize| -> Result<V3> {
+            let w = words
+                .get(i)
+                .ok_or_else(|| line.error(format!("`{verb}` precisa de um ponto x,y,z")))?;
+            Ok(line.vec3(w)?)
+        };
+
+        // Operações unárias agem sobre o acumulado, não criam forma.
+        if verb == "shell" || verb == "offset" {
+            let current = f
+                .current
+                .ok_or_else(|| line.error(format!("`{verb}` precisa de uma forma antes")))?;
+            let d = n(0)?;
+            f.current = Some(if verb == "shell" {
+                f.builder.shell(current, d)
+            } else {
+                f.builder.offset(current, d)
+            });
+            return Ok(());
+        }
+
+        self.check_pairs(line, &["color", "round"])?;
+        let shape = match verb.as_str() {
+            "sphere" => f.builder.sphere(v(0)?, n(1)?),
+            "ellipsoid" => f.builder.ellipsoid(v(0)?, v(1)?),
+            "cube" => f.builder.cube(v(0)?, v(1)?, line.num_or("round", 0.0)?),
+            "capsule" => f.builder.capsule(v(0)?, v(1)?, n(2)?),
+            "tapered" => f.builder.tapered(v(0)?, v(1)?, n(2)?, n(3)?),
+            "cone" => f.builder.cone(v(0)?, n(1)?, n(2)?, n(3)?),
+            "torus" => f.builder.torus(v(0)?, n(1)?, n(2)?),
+            "below_y" => f.builder.below_y(n(0)?),
+            other => {
+                return Err(line
+                    .error(format!(
+                        "`{other}` não é forma de campo; use {}",
+                        FIELD_VERBS.join(", ")
+                    ))
+                    .into())
+            }
+        };
+        if let Some(text) = line.pair("color") {
+            let c = self.color(line, text)?;
+            f.builder.paint(shape, c);
+        }
+        f.current = Some(match (f.current, mode.as_str()) {
+            (None, "add") => shape,
+            (None, m) => {
+                return Err(line
+                    .error(format!("`{m}` precisa de uma forma antes para operar"))
+                    .into())
+            }
+            (Some(cur), "add") if f.blend > 0.0 => f.builder.smooth_union(cur, shape, f.blend),
+            (Some(cur), "add") => f.builder.union(cur, shape),
+            (Some(cur), "cut") => f.builder.cut(cur, shape),
+            (Some(cur), _) => f.builder.intersect(cur, shape),
+        });
+        Ok(())
+    }
+
+    /// Lê uma linha de bloco `voxel`.
+    fn voxel_line(&mut self, line: &Line, v: &mut VoxelBlock) -> Result<()> {
+        let r = line.rest();
+        match line.verb().as_str() {
+            "pal" => {
+                let ch = r
+                    .first()
+                    .and_then(|s| s.chars().next())
+                    .ok_or_else(|| line.error("`pal` precisa de um caractere e uma cor"))?;
+                if r[0].chars().count() != 1 {
+                    return Err(line
+                        .error(format!("`pal {}`: use um caractere só", r[0]))
+                        .into());
+                }
+                let text = r
+                    .get(1)
+                    .ok_or_else(|| line.error("`pal` precisa de uma cor #RRGGBB"))?;
+                let c = self.color(line, text)?;
+                v.palette.insert(ch, c);
+            }
+            "layer" => v.layers.push(r.to_vec()),
+            "row" => {
+                let text = r
+                    .first()
+                    .ok_or_else(|| line.error("`row` precisa do texto da fatia"))?;
+                if v.layers.is_empty() {
+                    v.layers.push(Vec::new());
+                }
+                v.layers.last_mut().expect("acabou de ser criada").push(text.clone());
+            }
+            other => {
+                return Err(line
+                    .error(format!(
+                        "`{other}` não vale dentro de `voxel`; use {}",
+                        VOXEL_VERBS.join(", ")
+                    ))
+                    .into())
+            }
         }
         Ok(())
     }
@@ -510,7 +751,7 @@ impl Builder {
                 ))
                 .into());
         }
-        if self.parts.contains_key(name) || self.open.as_ref().is_some_and(|b| b.name == name) {
+        if self.parts.contains_key(name) || self.open.as_ref().is_some_and(|b| b.name() == name) {
             return Err(line.error(format!("parte `{name}` já existe")).into());
         }
         Ok(())
@@ -609,7 +850,56 @@ pub fn parse(src: &str) -> Result<Model> {
                     .clone();
                 b.check_name(&line, &name)?;
                 // O nó fica pendente: a próxima linha precisa ser uma primitiva.
-                b.open = Some(Block { name, node: None });
+                b.open = Some(Open::Part(Block { name, node: None }));
+            }
+
+            "field" => {
+                b.close_block(line.number)?;
+                let name = r
+                    .first()
+                    .ok_or_else(|| line.error("`field` precisa de um nome"))?
+                    .clone();
+                b.check_name(&line, &name)?;
+                b.check_pairs(&line, &["res", "blend", "sharp", "block"])?;
+                b.open = Some(Open::Field(FieldBlock {
+                    name,
+                    builder: TapeBuilder::new(),
+                    current: None,
+                    blend: line.num_or("blend", 0.0)?,
+                    res: line.num_or("res", 0.012)?,
+                    sharp: line.pair("sharp").unwrap_or("true") != "false",
+                    block: line.count_or("block", 8)?,
+                }));
+            }
+
+            "voxel" => {
+                b.close_block(line.number)?;
+                let name = r
+                    .first()
+                    .ok_or_else(|| line.error("`voxel` precisa de um nome"))?
+                    .clone();
+                b.check_name(&line, &name)?;
+                b.check_pairs(&line, &["cell", "greedy", "anchor"])?;
+                let anchor = match line.pair("anchor").unwrap_or("standing") {
+                    "standing" => Anchor::Standing,
+                    "center" => Anchor::Center,
+                    "corner" => Anchor::Corner,
+                    other => {
+                        return Err(line
+                            .error(format!(
+                                "anchor `{other}`: use standing, center ou corner"
+                            ))
+                            .into())
+                    }
+                };
+                b.open = Some(Open::Voxel(VoxelBlock {
+                    name,
+                    cell: line.num_or("cell", 0.0625)?,
+                    greedy: line.pair("greedy").unwrap_or("false") == "true",
+                    anchor,
+                    palette: std::collections::BTreeMap::new(),
+                    layers: Vec::new(),
+                }));
             }
 
             "copy" | "mirror" if r.len() >= 3 && r[1].eq_ignore_ascii_case("as") => {
@@ -628,10 +918,10 @@ pub fn parse(src: &str) -> Result<Model> {
                     source
                 };
                 let node = b.graph.modify(node, Op::Name(name.clone()))?;
-                b.open = Some(Block {
+                b.open = Some(Open::Part(Block {
                     name,
                     node: Some(node),
-                });
+                }));
             }
 
             "model" => {
@@ -657,9 +947,47 @@ pub fn parse(src: &str) -> Result<Model> {
             }
 
             _ => {
+                // Bloco de campo ou de voxel recebendo um verbo próprio: segue
+                // acumulando.
+                // Dentro de um bloco de campo ou voxel, só um modificador de
+                // malha encerra o bloco. Qualquer outro verbo é erro do bloco, e
+                // a mensagem sai de quem sabe o que era esperado ali.
+                let own = match &b.open {
+                    Some(Open::Field(_)) | Some(Open::Voxel(_)) => {
+                        !MODIFIER_VERBS.contains(&verb.as_str())
+                    }
+                    _ => false,
+                };
+                if own {
+                    match b.open.take() {
+                        Some(Open::Field(mut f)) => {
+                            b.field_line(&line, &mut f)?;
+                            b.open = Some(Open::Field(f));
+                        }
+                        Some(Open::Voxel(mut v)) => {
+                            b.voxel_line(&line, &mut v)?;
+                            b.open = Some(Open::Voxel(v));
+                        }
+                        _ => unreachable!("`own` só é verdade para campo ou voxel"),
+                    }
+                    continue;
+                }
+                // Verbo que não é do bloco: fecha o campo ou o voxel e segue
+                // tratando a linha como modificador da malha que saiu dele. É o
+                // que permite `smooth 55` depois de um bloco `field` sem
+                // precisar de palavra nova para encerrar o bloco.
+                if matches!(b.open, Some(Open::Field(_)) | Some(Open::Voxel(_))) {
+                    let name = b.open.as_ref().expect("acabou de ser testado").name().to_string();
+                    b.close_block(line.number)?;
+                    let node = b.parts[&name];
+                    b.open = Some(Open::Part(Block {
+                        name,
+                        node: Some(node),
+                    }));
+                }
                 // Dentro de um bloco: primitiva (se o bloco ainda não tem fonte)
                 // ou modificador.
-                let Some(block) = b.open.take() else {
+                let Some(Open::Part(block)) = b.open.take() else {
                     return Err(line
                         .error(format!(
                             "`{verb}` fora de uma parte; abra com `part <nome>` antes"
@@ -698,10 +1026,10 @@ segunda — abra outra `part`",
                         b.graph.modify(current, op)?
                     }
                 };
-                b.open = Some(Block {
+                b.open = Some(Open::Part(Block {
                     name: block.name,
                     node: Some(node),
-                });
+                }));
             }
         }
     }
@@ -1037,6 +1365,175 @@ part b
             r2.nodes_total
         );
         assert!(r2.cache.memory_hits > 0);
+    }
+
+    const CRIATURA: &str = r#"
+palette pele #C98B6B
+palette pano #3B4A6B
+
+field corpo res=0.03 blend=0.04
+  ellipsoid 0,1.05,0    0.17,0.26,0.12  color=pano
+  ellipsoid 0,1.30,0.01 0.19,0.18,0.13  color=pano
+  capsule   0,1.44,0 0,1.52,0    0.055  color=pele
+  ellipsoid 0,1.62,0.01 0.095,0.115,0.1 color=pele
+  smooth 55
+
+model standing
+"#;
+
+    #[test]
+    fn a_field_block_builds_one_fused_mesh() {
+        let model = parse(CRIATURA).unwrap();
+        assert_eq!(model.part_names, ["corpo"]);
+        let mesh = model.graph.eval_main(&Cache::memory_only()).unwrap().mesh;
+        let t = mesh.topology();
+        assert_eq!(t.components, 1, "o campo fundido é uma malha só: {t:?}");
+        assert_eq!(t.open_edges, 0, "{t:?}");
+        assert_eq!(t.nonmanifold_edges, 0, "{t:?}");
+        assert!(mesh.volume() > 0.0);
+        // As duas cores do campo chegam na malha.
+        let colors: std::collections::BTreeSet<_> =
+            mesh.colors().unwrap().iter().copied().collect();
+        assert_eq!(colors.len(), 2, "{colors:?}");
+        // `smooth 55` depois do bloco é modificador de malha, e fecha o campo
+        // sem precisar de palavra de encerramento.
+        assert!(mesh.normals().is_some());
+    }
+
+    #[test]
+    fn blend_changes_the_shape_but_not_the_part_count() {
+        let hard = parse(&CRIATURA.replace("blend=0.04", "blend=0")).unwrap();
+        let soft = parse(&CRIATURA.replace("blend=0.04", "blend=0.09")).unwrap();
+        let a = hard.graph.eval_main(&Cache::memory_only()).unwrap().mesh;
+        let b = soft.graph.eval_main(&Cache::memory_only()).unwrap().mesh;
+        assert_ne!(a.hash(), b.hash(), "o raio de fusão tem de mudar a malha");
+        // Fusão maior engorda o volume: é o estufamento da mistura suave.
+        assert!(b.volume() > a.volume(), "{} contra {}", b.volume(), a.volume());
+        assert_eq!(a.parts().len(), 1);
+        assert_eq!(b.parts().len(), 1);
+    }
+
+    #[test]
+    fn cut_and_unary_ops_work_in_a_field() {
+        let src = "
+field pedra res=0.04
+  sphere 0,0,0 0.5
+  cut sphere 0,0.45,0 0.25
+  offset 0.02
+";
+        let m = build(src);
+        assert!(m.triangle_count() > 0);
+        assert_eq!(m.topology().open_edges, 0);
+        // O corte abriu uma cratera, então o volume é menor que a esfera inteira
+        // dilatada por 0,02.
+        let full = 4.0 / 3.0 * std::f64::consts::PI * 0.52f64.powi(3);
+        assert!(m.volume() < full, "{} contra {full}", m.volume());
+    }
+
+    #[test]
+    fn a_voxel_block_builds_a_blocky_mesh() {
+        let src = "
+voxel boneco cell=0.1 anchor=standing
+  pal b #4A3528
+  pal c #33406B
+  layer .bb. bbbb bbbb .bb.
+  layer .cc. .cc. .cc. .cc.
+";
+        let model = parse(src).unwrap();
+        assert_eq!(model.part_names, ["boneco"]);
+        let m = model.graph.eval_main(&Cache::memory_only()).unwrap().mesh;
+        let t = m.topology();
+        assert_eq!(t.open_edges, 0, "por face é estanque: {t:?}");
+        assert!(m.volume() > 0.0);
+        let b = m.used_bounds().unwrap();
+        assert!(b.min.y.abs() < 1e-6, "anchor=standing apoia em y=0");
+        assert!((b.size().y - 0.2).abs() < 1e-6, "duas camadas de 0,1");
+    }
+
+    #[test]
+    fn row_and_layer_are_interchangeable() {
+        let one_line = "
+voxel a cell=0.1
+  pal b #FFFFFF
+  layer bb bb
+";
+        let many_lines = "
+voxel a cell=0.1
+  pal b #FFFFFF
+  layer
+  row bb
+  row bb
+";
+        assert_eq!(build(one_line).hash(), build(many_lines).hash());
+    }
+
+    #[test]
+    fn greedy_is_opt_in_and_changes_the_triangle_count() {
+        let base = "
+voxel a cell=0.1
+  pal b #FFFFFF
+  layer bbbb bbbb bbbb bbbb
+";
+        let plain = build(base);
+        let merged = build(&base.replace("voxel a cell=0.1", "voxel a cell=0.1 greedy=true"));
+        assert!(
+            merged.triangle_count() < plain.triangle_count(),
+            "{} contra {}",
+            merged.triangle_count(),
+            plain.triangle_count()
+        );
+    }
+
+    #[test]
+    fn field_and_voxel_errors_are_specific() {
+        let cases: Vec<(&str, &str)> = vec![
+            // Erro de digitação dentro do bloco aponta o bloco, não o
+            // modificador seguinte: é por isso que só modificador fecha o bloco.
+            ("field a res=0.1\n  spehre 0,0,0 1", "não é forma de campo"),
+            ("field a\n  banana 0,0,0 1", "não é forma de campo"),
+            ("field a\n  cut sphere 0,0,0 1", "precisa de uma forma antes para operar"),
+            ("field a\n  shell 0.1", "precisa de uma forma antes"),
+            ("field a\n  sphere 0,0,0", "precisa de mais um número"),
+            ("field a\n  sphere 0,0 1", "x,y,z"),
+            ("field a\nmodel ground", "ficou sem forma alguma"),
+            ("field a res=0.1\n  move 1 2 3", "ficou sem forma alguma"),
+            ("field a\n  sphere 0,0,0 1 segs=4", "parâmetro desconhecido"),
+            ("field", "precisa de um nome"),
+            ("voxel a\nmodel ground", "ficou sem camada"),
+            ("voxel a\n  pal bb #FFFFFF\n  layer b", "use um caractere só"),
+            ("voxel a\n  pal b naoecor\n  layer b", "não é #RRGGBB"),
+            ("voxel a\n  layer bb\n  banana", "não vale dentro de `voxel`"),
+            ("voxel a anchor=torto\n  layer b", "use standing, center ou corner"),
+            ("voxel a cell=0.1\n  pal b #FFF\n  layer bb b", "células"),
+            ("voxel a cell=0.1\n  pal b #FFF\n  layer bb\n  layer bb bb", "linhas"),
+            ("voxel a cell=0.1\n  layer bb", "não está na paleta"),
+        ];
+        for (src, needle) in cases {
+            let e = fails(src);
+            assert!(e.contains(needle), "esperava `{needle}` em `{e}` para:\n{src}");
+        }
+    }
+
+    #[test]
+    fn a_field_node_is_deduplicated_like_any_other() {
+        // Dois campos idênticos têm de virar o mesmo nó: a tape entra no hash.
+        let src = "
+field a res=0.05
+  sphere 0,0,0 0.3
+field b res=0.05
+  sphere 0,0,0 0.3
+";
+        let model = parse(src).unwrap();
+        let fields = model
+            .graph
+            .nodes()
+            .iter()
+            .filter(|n| n.op.kind() == "field")
+            .count();
+        assert_eq!(fields, 1, "a mesma tape é o mesmo nó");
+        // Mas são duas partes, com nomes diferentes.
+        let m = model.graph.eval_main(&Cache::memory_only()).unwrap().mesh;
+        assert_eq!(m.parts().len(), 2);
     }
 
     #[test]

@@ -9,6 +9,9 @@ seguinte. O que `.gbx` não expressa fica honestamente de fora: o modelo
 `terreno` segue em Rust (`gbxmesh demo terreno`) porque precisa de ruído por
 vértice.
 
+Há três tipos de bloco, irmãos entre si: `part` (montagem de primitivas),
+`field` (campo de distância) e `voxel` (grade de blocos).
+
 ## Estrutura
 
 ```gbx
@@ -107,6 +110,90 @@ Combinadores: `and`, `or`, `not` e parênteses. `or` liga mais fraco que `and`,
 então `a and b or c` é `(a and b) or c`. Cantos trocados em `box` e `slab` são
 normalizados, porque uma caixa vazia não pinta nada e não avisa.
 
+## Blocos `field`: corpo orgânico
+
+Um campo de distância é a forma de fazer um corpo que é **uma malha fundida**.
+Esferas e cápsulas encostadas umas nas outras deixam costura visível em cada
+junta; no campo, `blend` cola tudo num volume só.
+
+```gbx
+field corpo res=0.012 blend=0.035
+  ellipsoid 0,1.05,0      0.17,0.26,0.12   color=pano
+  capsule   0,1.44,0 0,1.52,0      0.055   color=pele
+  tapered   0.19,1.38,0 0.33,1.05,0.02  0.058 0.045  color=pele
+  cut sphere 0,1.5,0.2 0.05
+  shell 0.01
+smooth 55
+```
+
+| Parâmetro de `field` | Padrão | Efeito |
+| --- | --- | --- |
+| `res` | 0.012 | Tamanho da célula em metros |
+| `blend` | 0 | Raio de fusão. **0,03 a 0,05 deixa pescoço e cintura visíveis; acima de 0,06 tudo derrete num volume só.** Zero é união dura |
+| `sharp` | true | Posiciona o vértice por mínimos quadrados sobre as normais, preservando quina viva |
+| `block` | 8 | Células por aresta de bloco de poda. Só estratégia: não muda a malha |
+
+Formas, acumuladas da esquerda para a direita:
+
+| Forma | Escrita |
+| --- | --- |
+| esfera | `sphere x,y,z r` |
+| elipsoide | `ellipsoid x,y,z rx,ry,rz` |
+| caixa | `cube x,y,z hx,hy,hz [round=]` |
+| cápsula | `capsule ax,ay,az bx,by,bz r` |
+| cápsula que afina | `tapered ax,ay,az bx,by,bz ra rb` |
+| tronco de cone | `cone x,y,z r0 r1 h` |
+| toro | `torus x,y,z major minor` |
+| semiespaço | `below_y valor` |
+
+Prefixos e operações unárias:
+
+- `cut <forma>` subtrai; `isect <forma>` interseciona.
+- `shell <t>` troca o sólido por uma casca de espessura `2t`.
+- `offset <d>` dilata (`d > 0`) ou corrói (`d < 0`).
+
+`color=` em cada forma pinta a região dela: cada vértice recebe a cor da
+primitiva mais próxima. O bloco termina na primeira linha que é um modificador
+de malha — `smooth 55` acima já está operando sobre a malha pronta.
+
+## Blocos `voxel`: estilo blocado
+
+Não é um campo em resolução grossa. O malhador de voxel emite só as faces de
+fronteira, com as quinas exatamente nos cantos da célula; um campo em célula
+grande sairia chanfrado, nunca quadrado.
+
+```gbx
+voxel boneco cell=0.0625 anchor=standing greedy=false
+  pal b #4A3528
+  pal c #33406B
+  layer ........ ..bbbb.. ..bbbb.. ........
+  layer ........ ..cccc.. ..cccc.. ........
+```
+
+Uma camada por andar, **de baixo para cima**. Dentro da camada, uma linha por
+fatia em Z, **de trás (−Z) para a frente (+Z)**. Cada caractere é uma célula em
+X. `.` e espaço são vazio. `row <texto>` acrescenta uma fatia à última camada,
+para quem prefere uma linha por fatia.
+
+| Parâmetro | Padrão | Efeito |
+| --- | --- | --- |
+| `cell` | 0.0625 | Tamanho da célula em metros |
+| `anchor` | standing | `standing` centra em X,Z e apoia em y=0; `center`; `corner` |
+| `greedy` | false | Funde faces coplanares da mesma cor |
+
+**Sobre `greedy`:** corta os triângulos para uma fração, e **cria junta em T** —
+a malha passa a contar arestas abertas, porque um retângulo grande encosta no
+meio da aresta de um pequeno. Serve para render e exportação; não serve quando a
+malha precisa ser estanque. A contagem de topologia mostra isso em vez de
+esconder.
+
+Regras de ofício do formato, que o motor não impõe mas o resultado cobra:
+
+- Separe volumes vizinhos por **cor**, não por espaço: tronco e manga da mesma
+  cor e da mesma largura leem como um bloco único.
+- Uma célula é o menor detalhe possível. Olho, boca e fivela ocupam uma célula.
+- Grade pequena: 8 a 16 células de largura já dá um personagem.
+
 ## Reaproveitamento
 
 | Instrução | Efeito |
@@ -130,6 +217,7 @@ model weld
 ```sh
 gbxmesh build models/mascote.gbx --out out --formats glb,obj
 gbxmesh inspect models/mascote.gbx
+gbxmesh verify models/criatura.gbx          # compara malhador rápido e referência
 gbxmesh graph models/mascote.gbx -o out/mascote.gbxg
 gbxmesh cache stats --dir models/.gbxcache
 gbxmesh cache clear --dir models/.gbxcache

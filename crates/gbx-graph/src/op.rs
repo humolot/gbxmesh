@@ -5,8 +5,12 @@
 //! entra no hash e como se avalia. Nada de estado escondido, nada de closure:
 //! é isso que permite endereçar o resultado por conteúdo.
 
+use std::sync::Arc;
+
 use gbx_core::{Axis, Hasher, Srgb, Xform, V2, V3};
+use gbx_field::{MeshOptions as FieldOptions, Tape};
 use gbx_mesh::{prims, Mesh};
+use gbx_voxel::VoxelGrid;
 use serde_json::{json, Value};
 
 use crate::region::Region;
@@ -38,6 +42,19 @@ pub enum Op {
     Torus { major: f64, minor: f64, segments: usize, sides: usize, color: Srgb },
     Lathe { profile: Vec<V2>, segments: usize, color: Srgb, cap: bool },
     Tube { path: Vec<V3>, radius: Vec<f64>, sides: usize, color: Srgb },
+    /// Campo de distância malhado em banda estreita.
+    ///
+    /// A tape vem em `Arc` porque um campo é grande e o grafo deduplica nós por
+    /// conteúdo: dois nós iguais compartilham a mesma tape em vez de copiá-la.
+    Field {
+        tape: Arc<Tape>,
+        res: f64,
+        sharp: bool,
+        block: usize,
+        color: Option<Srgb>,
+    },
+    /// Grade de voxels malhada por faces de fronteira.
+    Voxels { grid: Arc<VoxelGrid>, greedy: bool },
 
     // -------------------------------------------------------- modificadores
     /// Transformação afim completa. Mover, escalar e girar colapsam aqui, então
@@ -68,7 +85,7 @@ impl Op {
         match self {
             Cube { .. } | Plane { .. } | Grid { .. } | Sphere { .. } | Icosphere { .. }
             | Cylinder { .. } | Cone { .. } | Frustum { .. } | Capsule { .. } | Torus { .. }
-            | Lathe { .. } | Tube { .. } => Arity::Source,
+            | Lathe { .. } | Tube { .. } | Field { .. } | Voxels { .. } => Arity::Source,
             Join => Arity::Variadic,
             _ => Arity::Unary,
         }
@@ -90,6 +107,8 @@ impl Op {
             Torus { .. } => "torus",
             Lathe { .. } => "lathe",
             Tube { .. } => "tube",
+            Field { .. } => "field",
+            Voxels { .. } => "voxels",
             Transform(_) => "transform",
             Name(_) => "name",
             Material(_) => "material",
@@ -177,6 +196,18 @@ impl Op {
                 h.usize(*sides);
                 col(h, color);
             }
+            Field { tape, res, sharp, block, color } => {
+                tape.hash_into(h);
+                h.f64(*res).bool(*sharp).usize(*block);
+                h.bool(color.is_some());
+                if let Some(c) = color {
+                    col(h, c);
+                }
+            }
+            Voxels { grid, greedy } => {
+                grid.hash_into(h);
+                h.bool(*greedy);
+            }
             Transform(x) => {
                 let m = x.0.matrix3;
                 for c in [m.x_axis, m.y_axis, m.z_axis] {
@@ -238,6 +269,13 @@ impl Op {
                 prims::lathe(profile, *segments, *color, *cap)
             }
             Tube { path, radius, sides, color } => prims::tube(path, radius, *sides, *color),
+            Field { tape, res, sharp, block, color } => {
+                let mut o = FieldOptions::default().res(*res).sharp(*sharp);
+                o.block = *block;
+                o.color = *color;
+                gbx_field::mesh(tape, &o).0
+            }
+            Voxels { grid, greedy } => grid.to_mesh(*greedy, "voxels"),
 
             Transform(x) => one().transformed(x),
             Name(s) => one().named(s),
@@ -304,6 +342,20 @@ impl Op {
             Tube { path, radius, sides, color } => json!({
                 "points": path.len(), "radii": radius.len(), "sides": sides, "color": col(color)
             }),
+            Field { tape, res, sharp, block, color } => json!({
+                "instructions": tape.len(),
+                "painted_primitives": tape.colors().len(),
+                "res": res,
+                "sharp": sharp,
+                "block": block,
+                "color": color.map(|c| col(&c)),
+            }),
+            Voxels { grid, greedy } => json!({
+                "dims": grid.dims(),
+                "filled": grid.filled(),
+                "cell": grid.cell_size(),
+                "greedy": greedy,
+            }),
             Transform(x) => {
                 let m = x.0.matrix3;
                 json!({
@@ -345,6 +397,8 @@ impl Op {
                 | SmoothNormals { .. }
                 | DropRegion { .. }
                 | PaintRegion { .. }
+                | Field { .. }
+                | Voxels { .. }
                 | Join
         )
     }

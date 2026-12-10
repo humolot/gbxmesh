@@ -215,11 +215,23 @@ dependencies = [
 ]
 
 [[package]]
-name = "gbx-graph"
+name = "gbx-field"
 version = "0.1.0"
 dependencies = [
  "gbx-core",
  "gbx-mesh",
+ "glam",
+ "rayon",
+]
+
+[[package]]
+name = "gbx-graph"
+version = "0.1.0"
+dependencies = [
+ "gbx-core",
+ "gbx-field",
+ "gbx-mesh",
+ "gbx-voxel",
  "rayon",
  "serde_json",
  "thiserror",
@@ -240,8 +252,10 @@ name = "gbx-lang"
 version = "0.1.0"
 dependencies = [
  "gbx-core",
+ "gbx-field",
  "gbx-graph",
  "gbx-mesh",
+ "gbx-voxel",
  "serde_json",
  "thiserror",
 ]
@@ -255,12 +269,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "gbx-voxel"
+version = "0.1.0"
+dependencies = [
+ "gbx-core",
+ "gbx-field",
+ "gbx-mesh",
+ "thiserror",
+]
+
+[[package]]
 name = "gbxmesh-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
  "gbx-core",
+ "gbx-field",
  "gbx-graph",
  "gbx-io",
  "gbx-lang",

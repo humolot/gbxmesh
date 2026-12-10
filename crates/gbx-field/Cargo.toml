@@ -1,0 +1,14 @@
+[package]
+name = "gbx-field"
+description = "gbxmesh: campos de distância compilados em tape, malhagem esparsa e dual contouring."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+gbx-core = { workspace = true }
+gbx-mesh = { workspace = true }
+glam = { workspace = true }
+rayon = { workspace = true }

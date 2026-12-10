@@ -17,6 +17,8 @@ use gbx_mesh::{prims, Mesh};
 mod demos;
 mod report;
 
+use report::TriangleCount as _;
+
 /// Nome da pasta de cache, por convenção ao lado do modelo.
 const CACHE_DIR: &str = ".gbxcache";
 
@@ -61,6 +63,21 @@ enum Command {
         no_cache: bool,
         #[arg(long)]
         cache_dir: Option<PathBuf>,
+    },
+
+    /// Compara o malhador rápido com o de referência, campo por campo.
+    ///
+    /// É o instrumento do portão da fase 2: mede tempo, triângulos, poda e IoU
+    /// de silhueta entre os dois malhadores. Sai com código 1 se algum campo
+    /// ficar abaixo do IoU mínimo.
+    Verify {
+        model: PathBuf,
+        /// IoU mínimo aceitável entre o rápido e a referência.
+        #[arg(long, default_value_t = 0.98)]
+        min_iou: f64,
+        /// Resolução da silhueta usada na comparação.
+        #[arg(long, default_value_t = 256)]
+        silhouette: usize,
     },
 
     /// Mostra o grafo de operações do modelo (formato .gbxg).
@@ -286,6 +303,83 @@ fn main() -> Result<()> {
             let r = report::with_model(report::of(&ev.mesh), &parsed, &ev, parse_millis);
             failed = exit_code(&r) != 0;
             print_json(&r);
+        }
+
+        Command::Verify {
+            model,
+            min_iou,
+            silhouette,
+        } => {
+            let parsed = gbx_lang::load(model)
+                .with_context(|| format!("falhou lendo {}", model.display()))?;
+            let fields: Vec<&gbx_graph::Node> = parsed
+                .graph
+                .nodes()
+                .iter()
+                .filter(|n| matches!(n.op, gbx_graph::Op::Field { .. }))
+                .collect();
+            if fields.is_empty() {
+                bail!("{} não tem campo de distância para comparar", model.display());
+            }
+            let mut out = Vec::new();
+            for (i, node) in fields.iter().enumerate() {
+                let gbx_graph::Op::Field {
+                    tape,
+                    res,
+                    sharp,
+                    block,
+                    color,
+                } = &node.op
+                else {
+                    unreachable!("filtrado acima")
+                };
+                let mut o = gbx_field::MeshOptions::default().res(*res).sharp(*sharp);
+                o.block = *block;
+                o.color = *color;
+
+                let t0 = Instant::now();
+                let (fast, stats) = gbx_field::mesh(tape, &o);
+                let fast_ms = t0.elapsed().as_secs_f64() * 1000.0;
+                let t1 = Instant::now();
+                let (slow, slow_stats) = gbx_field::reference(tape, &o);
+                let slow_ms = t1.elapsed().as_secs_f64() * 1000.0;
+                let iou = gbx_field::silhouette::worst_iou(&fast, &slow, *silhouette);
+                if iou < *min_iou {
+                    failed = true;
+                }
+                out.push(serde_json::json!({
+                    "field": i,
+                    "node": node.hash.short(),
+                    "instructions": tape.len(),
+                    "res": res,
+                    "sharp": sharp,
+                    "fast": {
+                        "triangles": fast.triangles_for_report(),
+                        "millis": report::round(fast_ms, 2),
+                        "samples": stats.samples,
+                        "dense_samples": stats.dense_samples,
+                        "sample_ratio": report::round(stats.sample_ratio(), 2),
+                        "blocks_kept": stats.blocks_kept,
+                        "blocks_total": stats.blocks_total,
+                        "pruned_percent": report::round(stats.pruned_fraction() * 100.0, 1),
+                        "gradient_samples": stats.gradient_samples,
+                    },
+                    "reference": {
+                        "triangles": slow.triangles_for_report(),
+                        "millis": report::round(slow_ms, 2),
+                        "samples": slow_stats.samples,
+                    },
+                    "speedup": report::round(slow_ms / fast_ms.max(1e-9), 2),
+                    "worst_iou": report::round(iou, 5),
+                    "ok": iou >= *min_iou,
+                }));
+            }
+            print_json(&serde_json::json!({
+                "model": model.display().to_string(),
+                "min_iou": min_iou,
+                "fields": out,
+                "ok": !failed,
+            }));
         }
 
         Command::Graph { model, out } => {

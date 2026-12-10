@@ -5,14 +5,17 @@ e os portões por fase; leia este arquivo antes de escrever código.
 
 ## Estado real
 
-Fases 0 e 1 de 10: `gbx-core`, `gbx-mesh`, `gbx-graph`, `gbx-lang`, `gbx-io` e
-`gbxmesh-cli`. Existe a linguagem declarativa `.gbx`, o grafo de operações com
-cache endereçado por conteúdo e o dump `.gbxg` (de mão única: nada lê `.gbxg` de
+Fases 0, 1 e 2 de 10: `gbx-core`, `gbx-mesh`, `gbx-graph`, `gbx-field`,
+`gbx-voxel`, `gbx-lang`, `gbx-io` e `gbxmesh-cli`. Existe a linguagem `.gbx` com
+blocos `part`, `field` e `voxel`, o grafo com cache endereçado por conteúdo, o
+campo de distância compilado em tape com malhagem em banda estreita, o caminho
+voxel com greedy meshing, e o dump `.gbxg` (de mão única: nada lê `.gbxg` de
 volta ainda).
 
-**Não existe ainda**: `.gbxs` (script com fórmula, laço e importação), campo de
-distância, voxel, renderizador, MCP, UV, rig, entrada por imagem. Não escreva
-código como se existissem, e não documente capacidade que o checkout não tem.
+**Não existe ainda**: `.gbxs` (script com fórmula, laço e importação),
+renderizador, MCP, decimação e LOD, UV, rig, entrada por imagem, resolução
+adaptativa do campo. Não escreva código como se existissem, e não documente
+capacidade que o checkout não tem.
 
 ## Primeiros comandos
 
@@ -63,7 +66,21 @@ cargo run --release -p gbxmesh-cli -- graph models/robot.gbx
   silencioso. Um `segs=` em vez de `seg=` aceito em silêncio deixa o modelo
   diferente do que o autor leu, e nada aponta para a causa.
 - **Mensagem de erro de sintaxe carrega o número da linha** e diz o que é aceito,
-  não só o que está errado.
+  não só o que está errado. Num bloco `field` ou `voxel`, só um modificador de
+  malha encerra o bloco: a regra ingênua ("qualquer verbo que não é meu fecha")
+  transforma todo erro de digitação dentro do bloco na mensagem errada.
+- **Toda forma nova de campo precisa ser 1-Lipschitz**, com teste numérico como
+  os de `gbx-field/src/shape.rs`. A poda por bola depende disso; uma forma
+  frouxa abre buraco na malha longe da causa. Escala não uniforme multiplica a
+  distância pelo **menor** fator de escala — subestimar é seguro, superestimar
+  não é.
+- **Saída de malhador é canônica**: função apenas do campo e da resolução, nunca
+  da decomposição em blocos nem da ordem em que o `rayon` devolve. Ordene as
+  chaves antes de numerar vértices e de emitir triângulos, senão o endereço de
+  conteúdo muda sem a geometria mudar e o cache do grafo deixa de servir.
+- **Otimização de malhagem se compara contra `reference`**, por IoU de silhueta,
+  não por teste de unidade: contagem bate, topologia fecha, volume fica perto, e
+  a forma pode estar errada.
 
 ## Procedência
 

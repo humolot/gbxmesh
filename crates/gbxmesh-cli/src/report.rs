@@ -112,3 +112,16 @@ pub fn with_model(
     report["graph"]["deduped_inserts"] = json!(model.graph.deduped());
     report
 }
+
+
+/// Atalho de contagem, para o relatório de verificação não precisar de `Mesh`
+/// importado em todo lugar.
+pub trait TriangleCount {
+    fn triangles_for_report(&self) -> usize;
+}
+
+impl TriangleCount for Mesh {
+    fn triangles_for_report(&self) -> usize {
+        self.triangle_count()
+    }
+}

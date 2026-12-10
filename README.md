@@ -4,8 +4,9 @@
 números, exportados em formato que uma engine carrega. Sem GPU obrigatória, sem
 navegador, sem Python, sem Blender.
 
-> Estado: **fases 0 e 1 de 10** — fundação de malha e exportação, mais o grafo
-> de operações com cache e a linguagem `.gbx`. O plano completo, com portão
+> Estado: **fases 0, 1 e 2 de 10** — fundação de malha e exportação, grafo de
+> operações com cache, linguagem `.gbx`, e os malhadores rápidos: campo de
+> distância em banda estreita e caminho voxel. O plano completo, com portão
 > numérico por fase, está em [`GBXMESH.md`](GBXMESH.md).
 
 ## O que já funciona
@@ -14,6 +15,7 @@ navegador, sem Python, sem Blender.
 cargo run --release -p gbxmesh-cli -- build models/mascote.gbx --out out --formats glb,obj
 cargo run --release -p gbxmesh-cli -- inspect models/torre.gbx
 cargo run --release -p gbxmesh-cli -- graph models/robot.gbx -o out/robot.gbxg
+cargo run --release -p gbxmesh-cli -- verify models/criatura.gbx
 cargo run --release -p gbxmesh-cli -- cache stats --dir models/.gbxcache
 cargo run --release -p gbxmesh-cli -- prim capsule --radius 0.2 --height 0.6 -o out/membro.glb
 ```
@@ -32,15 +34,17 @@ triângulo de cada artefato.
 Nesta máquina, binário `--release`. `aval` é o tempo de avaliação do grafo;
 `recalc` é quantos nós foram realmente calculados, o resto veio do cache.
 
-| Modelo | Tris | Partes | Nós | GLB | B/tri | aval frio | aval quente | recalc quente |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `cube` | 12 | 1 | 4 | 2,1 KB | 175,0 | 1,31 ms | 1,61 ms | 4/4 |
-| `robot` | 2.360 | 7 | 34 | 73 KB | 32,4 | 9,40 ms | **3,12 ms** | 29/34 |
-| `torre` | 2.448 | 11 | 46 | 83 KB | 35,5 | 10,82 ms | **2,94 ms** | 40/46 |
-| `mascote` | 6.220 | 13 | 44 | 177 KB | 29,8 | 15,42 ms | **3,20 ms** | 34/44 |
-| `denso` | 170.568 | 6 | 17 | 3,97 MB | 24,4 | 114,58 ms | **16,24 ms** | 13/17 |
+| Modelo | Tris | Partes | Nós | GLB | B/tri | aval frio | aval quente |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `cube` | 12 | 1 | 4 | 2,1 KB | 175,0 | 1,47 ms | 1,30 ms |
+| `boneco` (voxel) | 504 | 1 | 3 | 39 KB | 80,4 | 8,65 ms | **1,32 ms** |
+| `robot` | 2.360 | 7 | 34 | 73 KB | 32,4 | 11,12 ms | **2,57 ms** |
+| `torre` | 2.448 | 11 | 46 | 83 KB | 35,5 | 10,27 ms | **2,85 ms** |
+| `mascote` | 6.220 | 13 | 44 | 177 KB | 29,8 | 12,22 ms | **3,34 ms** |
+| `criatura` (campo) | 35.984 | 1 | 5 | 688 KB | 20,1 | 205,80 ms | **4,17 ms** |
+| `denso` | 170.568 | 6 | 17 | 3,97 MB | 24,4 | 111,05 ms | **16,81 ms** |
 
-Binário: **1,3 MB**. Dependências diretas: 10 crates.
+Binário: **1,4 MB**. Dependências diretas: 11 crates.
 
 **Portão da fase 0** — no máximo 4 MB para cerca de 100 mil triângulos: uma grade
 de 230² dá 105.800 triângulos em **2,44 MB**. A linha de base que isto substitui
@@ -50,10 +54,29 @@ bytes normalizados.
 
 **Portão da fase 1** — rebuild depois de trocar uma peça em no máximo 100 ms:
 editar a coluna do `denso` e reconstruir custa **26,9 ms** de avaliação, com 3 de
-17 nós vindos do disco. Build quente sem edição: **16,2 ms**, 7,1× mais rápido
-que o frio. O `denso` também mostra a deduplicação por conteúdo: suas quatro
-esferas idênticas são **um** nó, e as três inserções repetidas aparecem no
-relatório como `deduped_inserts: 3`.
+17 nós vindos do disco. O `denso` também mostra a deduplicação por conteúdo: suas
+quatro esferas idênticas são **um** nó, e as três inserções repetidas aparecem no
+relatório como `deduped_inserts: 3`. Onde o cache mais rende é no campo de
+distância: a `criatura` cai de 205,80 ms para **4,17 ms**, 49× mais rápido.
+
+**Portão da fase 2** — figura orgânica em no máximo 0,5 s, até 200 mil
+triângulos, e IoU de silhueta de pelo menos 0,98 contra o malhador de referência.
+`gbxmesh verify models/criatura.gbx`, com 31 instruções de campo a 1,2 cm:
+
+| | triângulos | tempo | amostras de campo |
+| --- | ---: | ---: | ---: |
+| rápido | 35.984 | **155,2 ms** | 296.517 |
+| referência (grade densa) | 35.984 | 1.180,0 ms | 3.536.808 |
+
+**7,6× mais rápido**, com **93,8% dos blocos podados** e **10,5× menos
+amostras**. A 0,8 cm a vantagem cresce: 379 ms contra 3.559 ms, **9,4×**, com
+95,3% podados e 80.920 triângulos.
+
+O IoU é **1,0**, e vale dizer por quê: os dois malhadores produzem exatamente os
+mesmos 35.984 triângulos. O rápido não é uma aproximação do lento — é o mesmo
+resultado com as regiões provadamente vazias nunca amostradas. O arnês de IoU
+existe para as fases em que isso **deixa** de valer (decimação, resolução
+adaptativa, ajuste por referência).
 
 ## Convenções
 
@@ -77,6 +100,8 @@ relatório como `deduped_inserts: 3`.
 | `gbx-core` | Vetor, transformação afim, caixa envolvente, RNG PCG64 com fluxo nomeado, ruído, cor, hash de conteúdo |
 | `gbx-mesh` | Malha indexada com atributos por vértice, cópia sob escrita, partes nomeadas, adjacência sob demanda, soldagem, primitivas |
 | `gbx-graph` | Grafo de operações hash-consed, regiões como dado, avaliação paralela por nível, cache de memória e disco |
+| `gbx-field` | Campo de distância compilado em tape, poda por bola de Lipschitz, dual contouring com QEF, silhueta e IoU |
+| `gbx-voxel` | Grade de voxels, malhagem de fronteira, greedy meshing, conversão de campo para voxel |
 | `gbx-lang` | A linguagem `.gbx` |
 | `gbx-io` | glTF/GLB indexado, OBJ, STL, PLY |
 | `gbxmesh-cli` | A linha de comando |
@@ -84,7 +109,7 @@ relatório como `deduped_inserts: 3`.
 ## Verificação
 
 ```sh
-cargo test --workspace     # 132 testes
+cargo test --workspace     # 176 testes
 cargo clippy --workspace --all-targets
 ```
 
@@ -98,6 +123,13 @@ O cache de disco tem teste de regressão próprio por um motivo: a chave de um n
 é o hash da sua operação com as entradas, e **não** o hash da malha resultante.
 Validar um pelo outro fazia o cache gravar certo e recusar tudo na leitura — zero
 acertos, sempre, sem nenhum sintoma além de lentidão.
+
+Toda forma de campo tem teste numérico de **1-Lipschitz**, porque é dessa
+propriedade que a poda depende: se `|f(m)| > R` num bloco de raio `R`, nenhum
+ponto do bloco está na superfície. Uma forma que viole isso abre buraco na malha,
+e o buraco aparece longe da causa. É por isso que o elipsoide aqui é uma esfera
+com escala não uniforme corrigida pelo menor fator, e não a aproximação analítica
+conhecida — que excede 1-Lipschitz em formas alongadas.
 
 ## Licença
 

@@ -10,6 +10,8 @@ authors.workspace = true
 [dependencies]
 gbx-core = { workspace = true }
 gbx-mesh = { workspace = true }
+gbx-field = { workspace = true }
+gbx-voxel = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 rayon = { workspace = true }
