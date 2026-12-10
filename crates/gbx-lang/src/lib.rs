@@ -164,6 +164,16 @@ pub struct Model {
     pub source_hash: ContentHash,
     /// Nomes das partes, na ordem de declaração.
     pub part_names: Vec<String>,
+    /// O rig, quando o modelo declara um.
+    pub rig: Option<Rig>,
+}
+
+/// Esqueleto, parâmetros de pesagem e animações de um modelo.
+#[derive(Clone, Debug)]
+pub struct Rig {
+    pub skeleton: gbx_rig::Skeleton,
+    pub bind: gbx_rig::BindOptions,
+    pub clips: Vec<gbx_rig::Clip>,
 }
 
 impl Model {
@@ -230,6 +240,24 @@ enum Open {
     Voxel(VoxelBlock),
     Scatter(ScatterBlock),
     Terrain(TerrainBlock),
+    Skeleton(SkeletonBlock),
+    Clip(ClipBlock),
+}
+
+/// Bloco `skeleton`: acumula ossos.
+struct SkeletonBlock {
+    name: String,
+    skel: gbx_rig::Skeleton,
+}
+
+/// Animação antes de virar índices: nome, e por quadro o tempo e os giros por
+/// nome de osso.
+type ClipCru = (String, Vec<(f64, Vec<(String, V3)>)>);
+
+/// Bloco `clip`: acumula quadros de animação.
+struct ClipBlock {
+    name: String,
+    frames: Vec<(f64, Vec<(String, V3)>)>,
 }
 
 /// Bloco `terrain`: acumula a receita do campo de altura.
@@ -267,6 +295,8 @@ impl Open {
             Open::Voxel(v) => &v.name,
             Open::Scatter(s) => &s.name,
             Open::Terrain(t) => &t.name,
+            Open::Skeleton(s) => &s.name,
+            Open::Clip(c) => &c.name,
         }
     }
 }
@@ -300,6 +330,9 @@ struct Builder {
     /// Ordem de declaração, que é a ordem no `join`.
     order: Vec<String>,
     open: Option<Open>,
+    skeletons: BTreeMap<String, gbx_rig::Skeleton>,
+    clips: Vec<ClipCru>,
+    rig: Option<(String, gbx_rig::BindOptions)>,
 }
 
 impl Builder {
@@ -644,6 +677,26 @@ impl Builder {
             }
             .into()
         };
+        // Esqueleto e animação não são peças: eles não entram na lista de
+        // partes, e fechá-los é só guardá-los no modelo.
+        match open {
+            Open::Skeleton(s) => {
+                if s.skel.is_empty() {
+                    return Err(fail(format!("o esqueleto `{}` ficou sem osso", s.name)));
+                }
+                self.skeletons.insert(s.name, s.skel);
+                return Ok(());
+            }
+            Open::Clip(c) => {
+                if c.frames.is_empty() {
+                    return Err(fail(format!("a animação `{}` ficou sem quadro", c.name)));
+                }
+                self.clips.push((c.name, c.frames));
+                return Ok(());
+            }
+            outro => self.open = Some(outro),
+        }
+        let open = self.open.take().expect("acabou de ser devolvido");
         let exported = match &open {
             Open::Part(b) => b.exported,
             _ => true,
@@ -702,6 +755,9 @@ impl Builder {
                 })?;
                 let node = self.graph.modify(node, Op::Name(name.clone()))?;
                 (name, node)
+            }
+            Open::Skeleton(_) | Open::Clip(_) => {
+                unreachable!("esqueleto e animação saem antes, no ramo acima")
             }
             Open::Scatter(s) => {
                 let name = s.name;
@@ -884,6 +940,9 @@ pub fn parse(src: &str) -> Result<Model> {
         parts: BTreeMap::new(),
         order: Vec::new(),
         open: None,
+        skeletons: BTreeMap::new(),
+        clips: Vec::new(),
+        rig: None,
     };
     // Operações finais sobre o modelo inteiro, na ordem em que aparecem.
     let mut model_ops: Vec<Op> = Vec::new();
@@ -1041,6 +1100,69 @@ pub fn parse(src: &str) -> Result<Model> {
                     target,
                     options: ScatterOptions::default(),
                 }));
+            }
+
+            "skeleton" => {
+                b.close_block(line.number)?;
+                let name = r
+                    .first()
+                    .ok_or_else(|| line.error("`skeleton` precisa de um nome"))?
+                    .clone();
+                b.check_pairs(&line, &["humanoid"])?;
+                let skel = match line.pair("humanoid") {
+                    None => gbx_rig::Skeleton::default(),
+                    Some(h) => gbx_rig::humanoid(line.number(h)?),
+                };
+                b.open = Some(Open::Skeleton(SkeletonBlock { name, skel }));
+            }
+
+            "clip" => {
+                b.close_block(line.number)?;
+                let name = r
+                    .first()
+                    .ok_or_else(|| line.error("`clip` precisa de um nome"))?
+                    .clone();
+                b.open = Some(Open::Clip(ClipBlock {
+                    name,
+                    frames: Vec::new(),
+                }));
+            }
+
+            // `rig <esqueleto>`: calcula os pesos sobre a malha final.
+            //
+            // Não é operação do grafo porque não transforma malha: é dado AO
+            // LADO dela. Pôr no grafo faria o cache guardar uma malha idêntica
+            // só porque o `falloff` mudou.
+            "rig" => {
+                b.close_block(line.number)?;
+                let nome = r
+                    .first()
+                    .ok_or_else(|| line.error("`rig` precisa do nome de um esqueleto"))?
+                    .clone();
+                b.check_pairs(
+                    &line,
+                    &["influences", "falloff", "reach", "sight", "smooth", "self"],
+                )?;
+                let o = gbx_rig::BindOptions {
+                    influences: line.count_or("influences", 4)?.clamp(1, 4),
+                    falloff: line.num_or("falloff", 4.0)?,
+                    reach: line.num_or("reach", 0.0)?,
+                    line_of_sight: line.pair("sight").unwrap_or("true") != "false",
+                    smooth: line.count_or("smooth", 1)?.min(8),
+                    smooth_self: line.num_or("self", 0.6)?.clamp(0.0, 1.0),
+                    rigid: Vec::new(),
+                };
+                b.rig = Some((nome, o));
+            }
+
+            "rigid" if r.len() >= 2 => {
+                b.close_block(line.number)?;
+                let Some((_, o)) = b.rig.as_mut() else {
+                    return Err(line
+                        .error("`rigid` precisa vir depois de `rig <esqueleto>`")
+                        .into());
+                };
+                o.rigid.push((r[0].clone(), r[1].clone()));
             }
 
             "terrain" => {
@@ -1211,6 +1333,13 @@ barato: `lod 8000 3000 1000`",
                     // errado.
                     Some(Open::Scatter(_)) => SCATTER_VERBS.contains(&verb.as_str()),
                     Some(Open::Terrain(_)) => TERRAIN_VERBS.contains(&verb.as_str()),
+                    // Esqueleto e animação aceitam só os verbos deles: dentro
+                    // de um `clip`, qualquer palavra é nome de osso, e aí um
+                    // erro de digitação viraria "osso desconhecido" na hora
+                    // certa em vez de "modificador desconhecido" no lugar
+                    // errado.
+                    Some(Open::Skeleton(_)) => verb == "joint",
+                    Some(Open::Clip(_)) => true,
                     _ => false,
                 };
                 if own {
@@ -1231,6 +1360,14 @@ barato: `lod 8000 3000 1000`",
                             terrain_line(&line, &mut tb, &b.meta.palette)?;
                             b.open = Some(Open::Terrain(tb));
                         }
+                        Some(Open::Skeleton(mut sb)) => {
+                            joint_line(&line, &mut sb)?;
+                            b.open = Some(Open::Skeleton(sb));
+                        }
+                        Some(Open::Clip(mut cb)) => {
+                            clip_line(&line, &mut cb)?;
+                            b.open = Some(Open::Clip(cb));
+                        }
                         _ => unreachable!("`own` só vale para campo, voxel, scatter ou terreno"),
                     }
                     continue;
@@ -1245,6 +1382,8 @@ barato: `lod 8000 3000 1000`",
                         | Some(Open::Voxel(_))
                         | Some(Open::Scatter(_))
                         | Some(Open::Terrain(_))
+                        | Some(Open::Skeleton(_))
+                        | Some(Open::Clip(_))
                 ) {
                     let name = b.open.as_ref().expect("acabou de ser testado").name().to_string();
                     b.close_block(line.number)?;
@@ -1328,11 +1467,56 @@ segunda — abra outra `part`",
         b.graph.set_output("collision", node)?;
     }
 
+    // Monta o rig: o esqueleto por nome, os pesos e as animações traduzidas
+    // de nome de osso para índice.
+    let rig = match b.rig.take() {
+        None => None,
+        Some((nome, bind)) => {
+            let skeleton = b.skeletons.get(&nome).cloned().ok_or_else(|| {
+                LexError {
+                    line: src.lines().count().max(1),
+                    message: format!("`rig {nome}`: esqueleto desconhecido"),
+                }
+            })?;
+            for (parte, osso) in &bind.rigid {
+                if skeleton.index_of(osso).is_none() {
+                    return Err(LexError {
+                        line: src.lines().count().max(1),
+                        message: format!("`rigid {parte} {osso}`: osso desconhecido"),
+                    }
+                    .into());
+                }
+            }
+            let mut clips = Vec::with_capacity(b.clips.len());
+            for (nome_clip, quadros) in &b.clips {
+                let mut c = gbx_rig::Clip::new(nome_clip);
+                for (t, giros) in quadros {
+                    let mut pose = gbx_rig::Pose::rest(skeleton.len());
+                    for (osso, giro) in giros {
+                        let i = skeleton.index_of(osso).ok_or_else(|| LexError {
+                            line: src.lines().count().max(1),
+                            message: format!("`clip {nome_clip}`: osso desconhecido `{osso}`"),
+                        })?;
+                        pose.set(i, *giro);
+                    }
+                    c = c.at(*t, pose);
+                }
+                clips.push(c);
+            }
+            Some(Rig {
+                skeleton,
+                bind,
+                clips,
+            })
+        }
+    };
+
     Ok(Model {
         graph: b.graph,
         meta: b.meta,
         source_hash: ContentHash::of(src.as_bytes()),
         part_names: b.order,
+        rig,
     })
 }
 
@@ -1732,6 +1916,80 @@ size, yaw, sink, slope, tilt ou area"
                 .into())
         }
     }
+    Ok(())
+}
+
+/// Uma linha `joint` dentro de um bloco `skeleton`.
+///
+/// `joint <nome> <cabeça> <ponta> [<pai>]`. O pai vem por último e é opcional
+/// — o primeiro osso não tem, e exigir `none` ali seria ruído.
+fn joint_line(line: &Line, sb: &mut SkeletonBlock) -> Result<()> {
+    let w = line.rest().to_vec();
+    let nome = w
+        .first()
+        .ok_or_else(|| line.error("`joint` precisa de um nome"))?;
+    if sb.skel.index_of(nome).is_some() {
+        return Err(line.error(format!("osso repetido: `{nome}`")).into());
+    }
+    let cabeca = line.vec3(
+        w.get(1)
+            .ok_or_else(|| line.error("`joint` precisa da cabeça `x,y,z`"))?,
+    )?;
+    let ponta = line.vec3(
+        w.get(2)
+            .ok_or_else(|| line.error("`joint` precisa da ponta `x,y,z`"))?,
+    )?;
+    let pai = match w.get(3) {
+        None => None,
+        Some(p) => Some(sb.skel.index_of(p).ok_or_else(|| {
+            line.error(format!(
+                "osso pai desconhecido: `{p}`. Declare o pai ANTES do filho"
+            ))
+        })?),
+    };
+    if pai.is_none() && !sb.skel.is_empty() {
+        return Err(line
+            .error(format!(
+                "`{nome}` ficaria sem pai, e o esqueleto já tem raiz: dois \
+esqueletos soltos no mesmo bloco"
+            ))
+            .into());
+    }
+    sb.skel.add(nome, pai, cabeca, ponta);
+    Ok(())
+}
+
+/// Uma linha dentro de um bloco `clip`: `frame <t>` ou `<osso> x,y,z`.
+fn clip_line(line: &Line, cb: &mut ClipBlock) -> Result<()> {
+    let verb = line.verb();
+    let w = line.rest().to_vec();
+    if verb == "frame" {
+        let t = line.number(
+            w.first()
+                .ok_or_else(|| line.error("`frame` precisa de um tempo em segundos"))?,
+        )?;
+        if let Some((anterior, _)) = cb.frames.last() {
+            if t <= *anterior {
+                return Err(line
+                    .error(format!(
+                        "o tempo tem de crescer: {t} vem depois de {anterior}"
+                    ))
+                    .into());
+            }
+        }
+        cb.frames.push((t, Vec::new()));
+        return Ok(());
+    }
+    let Some((_, ossos)) = cb.frames.last_mut() else {
+        return Err(line
+            .error("abra um `frame <tempo>` antes de girar um osso")
+            .into());
+    };
+    let giro = line.vec3(
+        w.first()
+            .ok_or_else(|| line.error(format!("`{verb}` precisa de um giro `x,y,z` em graus")))?,
+    )?;
+    ossos.push((line.head(), giro));
     Ok(())
 }
 
@@ -2329,4 +2587,5 @@ collision hull
         assert_eq!(a.hash(), b.hash());
     }
 }
+
 

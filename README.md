@@ -4,12 +4,12 @@
 números, exportados em formato que uma engine carrega. Sem GPU obrigatória, sem
 navegador, sem Python, sem Blender.
 
-> Estado: **fases 0 a 6 de 10** — fundação de malha e exportação, grafo de
+> Estado: **fases 0 a 7 de 10** — fundação de malha e exportação, grafo de
 > operações com cache, linguagem `.gbx`, malhadores rápidos (campo de distância
 > em banda estreita e voxel), saída pronta (orçamento, LOD com desvio medido,
 > colisão, manifesto), **visão** (renderizador CPU determinístico e servidor MCP
-> que devolve imagem), entrada por imagem de referência e **UV com baking**. O
-> plano completo, com portão numérico por fase, está em [`GBXMESH.md`](GBXMESH.md).
+> que devolve imagem), entrada por imagem de referência, UV com baking, terreno com
+> erosão e **rig com skinning**. O plano completo, com portão numérico por fase, está em [`GBXMESH.md`](GBXMESH.md).
 
 ## O que já funciona
 
@@ -231,6 +231,7 @@ pera, orelha de ponta escura, bochecha elétrica, cauda em raio. O personagem da
 Nintendo tem dono; o vocabulário visual, não.
 
 | `gbx-terrain` | Campo de altura por camadas: ruído, domo, queda, platô, degrau e **erosão hidráulica**; máscaras com borda macia; cor por altura e por inclinação |
+| `gbx-rig` | Esqueleto, pesos por distância ao osso com linha de visada, pose na CPU e exportação de skin e animação em glTF |
 | `gbx-uv` | Desdobramento: segmentação em charts, parametrização conforme por mínimos quadrados esparsos, empacotamento, distorção, sobreposição e densidade de texel |
 | `gbx-bake` | Baking no atlas: albedo, oclusão de ambiente por raio, curvatura, mapa de normal e projeção de referência, com alargamento de borda |
 | `gbx-ref` | Entrada por imagem: máscara com confiança reportada, registro por altura declarada, paleta, casco visual e crítica por IoU, com SHA-256 de procedência |
@@ -242,7 +243,7 @@ Nintendo tem dono; o vocabulário visual, não.
 ## Verificação
 
 ```sh
-cargo test --workspace     # 387 testes
+cargo test --workspace     # 399 testes
 cargo clippy --workspace --all-targets
 ```
 

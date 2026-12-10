@@ -113,6 +113,7 @@ pub fn build(
             match r.get("kind").and_then(|k| k.as_str()) {
                 Some("budget") => v["budget"] = r.clone(),
                 Some("terrain") => v["terrain"] = r.clone(),
+                Some("skin") => v["rig"] = r.clone(),
                 Some("scatter") => v["scatter"]
                     .as_array_mut()
                     .map(|a| a.push(r.clone()))

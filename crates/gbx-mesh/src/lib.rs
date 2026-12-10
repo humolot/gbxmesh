@@ -341,6 +341,22 @@ impl Mesh {
         d
     }
 
+    /// Substitui as posições, mantendo índices, cor e UV.
+    ///
+    /// Existe para a deformação por pesos: o skinning move vértice e não mexe
+    /// em mais nada. As normais viram as do novo formato — recalculá-las é
+    /// obrigação de quem chama, porque só ele sabe se quer plano ou suave.
+    pub fn with_positions(mut self, pos: &[V3]) -> Mesh {
+        if pos.len() != self.vertex_count() {
+            return self;
+        }
+        let d = self.edit();
+        for (slot, p) in d.pos.iter_mut().zip(pos) {
+            *slot = [p.x as f32, p.y as f32, p.z as f32];
+        }
+        self
+    }
+
     /// Garante um fluxo de cor, preenchendo com o cinza padrão se faltar.
     fn ensure_color(&mut self) {
         let n = self.vertex_count();
@@ -477,7 +493,18 @@ impl Mesh {
 
     /// Submalha com os triângulos listados, em ordem, compactando os vértices.
     pub fn subset_tris(&self, tris: &[usize]) -> Mesh {
+        self.subset_tris_mapped(tris).0
+    }
+
+    /// `subset_tris` devolvendo também, para cada vértice novo, o índice do
+    /// vértice original.
+    ///
+    /// Existe para o skinning: os pesos são por vértice da malha inteira, e o
+    /// exportador recorta a malha por parte. Sem o mapa, o peso do vértice 7
+    /// da perna acabaria no vértice 7 da cabeça.
+    pub fn subset_tris_mapped(&self, tris: &[usize]) -> (Mesh, Vec<u32>) {
         let mut remap = vec![u32::MAX; self.vertex_count()];
+        let mut origem: Vec<u32> = Vec::new();
         let mut pos = Vec::new();
         let mut normal = self.0.normal.as_ref().map(|_| Vec::new());
         let mut uv0 = self.0.uv0.as_ref().map(|_| Vec::new());
@@ -491,6 +518,7 @@ impl Mesh {
                 let i = i as usize;
                 if remap[i] == u32::MAX {
                     remap[i] = pos.len() as u32;
+                    origem.push(i as u32);
                     pos.push(self.0.pos[i]);
                     if let (Some(dst), Some(src)) = (normal.as_mut(), &self.0.normal) {
                         dst.push(src[i]);
@@ -520,7 +548,7 @@ impl Mesh {
                 })
             })
             .collect();
-        Mesh::new(pos, idx, normal, uv0, color, parts)
+        (Mesh::new(pos, idx, normal, uv0, color, parts), origem)
     }
 
     /// Só os triângulos de uma parte, como malha própria.

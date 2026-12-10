@@ -114,6 +114,12 @@ impl Xform {
             .then(Xform::translate(pivot))
     }
 
+    /// A partir de um quatérnio. Serve à animação, que fala em quatérnio.
+    #[inline]
+    pub fn from_quat(q: glam::DQuat) -> Xform {
+        Xform(DAffine3::from_quat(q))
+    }
+
     /// Espelhamento no plano perpendicular ao eixo. Inverte o sentido das faces.
     #[inline]
     pub fn mirror(axis: Axis) -> Xform {

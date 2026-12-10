@@ -137,6 +137,27 @@ cargo run --release -p gbxmesh-cli -- graph models/robot.gbx
   de densidade entre charts é consequência da normalização e tem de ser pequena;
   a dispersão dentro de um chart é inerente ao mapa conforme. Reportar as duas
   somadas esconde qual é qual.
+- **Campo de peso descontínuo RASGA a malha ao posar.** Visibilidade binária
+  liga e desliga de um vértice para o vizinho; a fenda aparece só na pose e
+  parece defeito de geometria quando é defeito de peso. Suavize os pesos, e
+  faça vértices COINCIDENTES concordarem — a malha tem duplicado em toda quina
+  viva, e dois duplicados com ossos diferentes abrem ao longo de cada quina.
+- **Raio que parte ao longo da NORMAL separa vértices coincidentes.** Numa
+  quina viva as normais diferem, os raios vão para lados diferentes, e a
+  resposta de visibilidade diverge. Parta em direção ao alvo.
+- **Vértice órfão preso 100% a um osso rasga contra o vizinho** que tem peso
+  repartido. Órfão precisa de peso suave tanto quanto os outros; o que ele não
+  tem é a garantia de que o osso está do lado certo da carne.
+- **A dose de suavização depende da densidade da malha.** Num cubo de oito
+  vértices cada um tem três vizinhos, e duas passadas levam o cotovelo até o
+  ombro. Teste rig em malha densa, não em caixa.
+- **Peso de skin é f32 porque o glTF é f32.** A pose de repouso é identidade
+  até a precisão de f32, não exata: quatro f32 que somam um em f32 somam
+  1 ± 1e-7 em f64. Exigir exatidão é exigir outro formato.
+- **O lexer minuscula o verbo, e às vezes o verbo é um NOME.** Dentro de um
+  `clip` a primeira palavra é osso: `orelha_L` virava `orelha_l`.
+- **Pesos são calculados sobre a malha FINAL**, depois do orçamento, e a solda
+  é desligada: pesos são por vértice, e soldar troca a lista por baixo deles.
 - **Parâmetro clássico vem com escala embutida.** O algoritmo de erosão por
   gotícula pressupõe mapa de altura em [0,1] com célula unitária. Em metros,
   com célula de 42 cm e morro de 16 m, o declive por célula passa de 2 — cem

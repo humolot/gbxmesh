@@ -54,6 +54,39 @@ pub struct GlbOptions {
     pub metallic: f64,
     /// Fator de rugosidade do material padrão.
     pub roughness: f64,
+    /// Esqueleto, pesos e animações. Com isto preenchido, a malha sai como
+    /// **skin** e a solda é DESLIGADA: os pesos são por vértice, e soldar
+    /// mudaria a lista deles por baixo.
+    pub skin: Option<SkinData>,
+}
+
+/// O rig, em dado puro.
+///
+/// `gbx-io` não conhece `gbx-rig` de propósito: o exportador só precisa das
+/// listas, e manter a dependência de um lado só deixa os dois testáveis
+/// sozinhos.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SkinData {
+    pub joint_names: Vec<String>,
+    pub parents: Vec<Option<usize>>,
+    /// Translação local de cada osso, do pai para ele.
+    pub translations: Vec<[f32; 3]>,
+    /// Matriz de bind inversa, 16 floats em ordem de COLUNA, como o glTF pede.
+    pub inverse_bind: Vec<[f32; 16]>,
+    /// Quatro ossos e quatro pesos por vértice da malha inteira.
+    pub joints: Vec<[u16; 4]>,
+    pub weights: Vec<[f32; 4]>,
+    pub clips: Vec<Clip>,
+}
+
+/// Uma animação: tempos e, por osso, um quatérnio por tempo.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Clip {
+    pub name: String,
+    pub times: Vec<f32>,
+    /// `rotations[osso][quadro]` em `[x, y, z, w]`. Osso sem trilha fica
+    /// vazio e não vira canal.
+    pub rotations: Vec<Vec<[f32; 4]>>,
 }
 
 impl Default for GlbOptions {
@@ -63,6 +96,7 @@ impl Default for GlbOptions {
             include_uv: true,
             include_color: true,
             generator: format!("gbxmesh {}", env!("CARGO_PKG_VERSION")),
+            skin: None,
             metallic: 0.0,
             roughness: 0.85,
         }
@@ -162,10 +196,23 @@ pub fn pack_glb(doc: &Value, binary: Vec<u8>) -> Vec<u8> {
 
 /// Exporta a malha como GLB.
 pub fn to_glb(mesh: &Mesh, o: &GlbOptions) -> Result<Vec<u8>> {
-    let welded = match o.weld_tolerance {
-        Some(tol) => mesh.welded(tol),
-        None => mesh.clone(),
+    // Com skin, NÃO solda: os pesos são indexados por vértice da malha que
+    // entrou, e soldar trocaria a lista por baixo deles. Quem quiser malha
+    // soldada solda ANTES de calcular os pesos.
+    let welded = match (o.weld_tolerance, &o.skin) {
+        (_, Some(_)) => mesh.clone(),
+        (Some(tol), None) => mesh.welded(tol),
+        (None, None) => mesh.clone(),
     };
+    if let Some(s) = &o.skin {
+        if s.joints.len() != welded.vertex_count() {
+            return Err(crate::Error::Invalid(format!(
+                "o rig tem pesos para {} vértices e a malha tem {}",
+                s.joints.len(),
+                welded.vertex_count()
+            )));
+        }
+    }
 
     let mut blob = Blob::default();
     let mut accessors: Vec<Value> = Vec::new();
@@ -187,7 +234,7 @@ pub fn to_glb(mesh: &Mesh, o: &GlbOptions) -> Result<Vec<u8>> {
             continue;
         }
         let tris: Vec<usize> = (part.tris.start..part.tris.end).collect();
-        let sub = welded.subset_tris(&tris);
+        let (sub, origem) = welded.subset_tris_mapped(&tris);
         if sub.is_empty() {
             continue;
         }
@@ -258,6 +305,26 @@ pub fn to_glb(mesh: &Mesh, o: &GlbOptions) -> Result<Vec<u8>> {
             None,
         ));
 
+        // JOINTS_0 e WEIGHTS_0, remapeados pelo índice original do vértice.
+        if let Some(s) = &o.skin {
+            let mut jb = Vec::with_capacity(origem.len() * 8);
+            let mut wb = Vec::with_capacity(origem.len() * 16);
+            for v in &origem {
+                let j = s.joints[*v as usize];
+                let w = s.weights[*v as usize];
+                for k in 0..4 {
+                    jb.extend_from_slice(&j[k].to_le_bytes());
+                    wb.extend_from_slice(&w[k].to_le_bytes());
+                }
+            }
+            let view = blob.view(&jb, Some(TARGET_ARRAY_BUFFER));
+            attributes.insert("JOINTS_0".into(), json!(accessors.len()));
+            accessors.push(accessor(view, COMP_U16, n, "VEC4", false, None));
+            let view = blob.view(&wb, Some(TARGET_ARRAY_BUFFER));
+            attributes.insert("WEIGHTS_0".into(), json!(accessors.len()));
+            accessors.push(accessor(view, COMP_F32, n, "VEC4", false, None));
+        }
+
         let material = match &part.material {
             None => 0,
             Some(slot) => *material_index.entry(slot.clone()).or_insert_with(|| {
@@ -285,6 +352,9 @@ pub fn to_glb(mesh: &Mesh, o: &GlbOptions) -> Result<Vec<u8>> {
         let mut node = Map::new();
         node.insert("name".into(), json!(part.name));
         node.insert("mesh".into(), json!(meshes.len() - 1));
+        if o.skin.is_some() {
+            node.insert("skin".into(), json!(0));
+        }
         if let Some(p) = part.pivot {
             // O pivô vira a origem do nó: a engine gira a peça em torno dele.
             node.insert("extras".into(), json!({"pivot": [p.x, p.y, p.z]}));
@@ -295,10 +365,114 @@ pub fn to_glb(mesh: &Mesh, o: &GlbOptions) -> Result<Vec<u8>> {
         nodes.push(Value::Object(node));
     }
 
-    let doc = json!({
+    // Nós de osso. Entram DEPOIS dos nós de malha, então os índices dos nós
+    // de malha já emitidos continuam valendo.
+    let raizes_malha: Vec<usize> = (0..nodes.len()).collect();
+    let mut skins: Vec<Value> = Vec::new();
+    let mut animations: Vec<Value> = Vec::new();
+    let mut raizes = raizes_malha.clone();
+    if let Some(s) = &o.skin {
+        let base = nodes.len();
+        let mut filhos: Vec<Vec<usize>> = vec![Vec::new(); s.joint_names.len()];
+        for (i, pai) in s.parents.iter().enumerate() {
+            if let Some(p) = pai {
+                filhos[*p].push(base + i);
+            }
+        }
+        for (i, nome) in s.joint_names.iter().enumerate() {
+            let mut n = Map::new();
+            n.insert("name".into(), json!(nome));
+            let tr = s.translations[i];
+            n.insert("translation".into(), json!([tr[0], tr[1], tr[2]]));
+            if !filhos[i].is_empty() {
+                n.insert("children".into(), json!(filhos[i]));
+            }
+            nodes.push(Value::Object(n));
+        }
+        for (i, pai) in s.parents.iter().enumerate() {
+            if pai.is_none() {
+                raizes.push(base + i);
+            }
+        }
+
+        let mut ibm = Vec::with_capacity(s.inverse_bind.len() * 64);
+        for m in &s.inverse_bind {
+            for v in m {
+                ibm.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        let view = blob.view(&ibm, None);
+        let acc = accessors.len();
+        accessors.push(accessor(
+            view,
+            COMP_F32,
+            s.inverse_bind.len(),
+            "MAT4",
+            false,
+            None,
+        ));
+        let raiz_osso = s.parents.iter().position(|p| p.is_none()).unwrap_or(0);
+        skins.push(json!({
+            "name": "skin",
+            "joints": (base..base + s.joint_names.len()).collect::<Vec<_>>(),
+            "inverseBindMatrices": acc,
+            "skeleton": base + raiz_osso,
+        }));
+
+        for clip in &s.clips {
+            if clip.times.is_empty() {
+                continue;
+            }
+            let mut tb = Vec::with_capacity(clip.times.len() * 4);
+            for v in &clip.times {
+                tb.extend_from_slice(&v.to_le_bytes());
+            }
+            let view = blob.view(&tb, None);
+            let t_acc = accessors.len();
+            let (lo, hi) = (clip.times[0], clip.times[clip.times.len() - 1]);
+            accessors.push(accessor(
+                view,
+                COMP_F32,
+                clip.times.len(),
+                "SCALAR",
+                false,
+                Some(([lo, 0.0, 0.0], [hi, 0.0, 0.0])),
+            ));
+            let mut canais: Vec<Value> = Vec::new();
+            let mut amostradores: Vec<Value> = Vec::new();
+            for (ji, quadros) in clip.rotations.iter().enumerate() {
+                if quadros.len() != clip.times.len() {
+                    continue;
+                }
+                let mut rb = Vec::with_capacity(quadros.len() * 16);
+                for q in quadros {
+                    for v in q {
+                        rb.extend_from_slice(&v.to_le_bytes());
+                    }
+                }
+                let view = blob.view(&rb, None);
+                let r_acc = accessors.len();
+                accessors.push(accessor(view, COMP_F32, quadros.len(), "VEC4", false, None));
+                canais.push(json!({
+                    "sampler": amostradores.len(),
+                    "target": {"node": base + ji, "path": "rotation"},
+                }));
+                amostradores.push(json!({
+                    "input": t_acc, "output": r_acc, "interpolation": "LINEAR",
+                }));
+            }
+            if !canais.is_empty() {
+                animations.push(json!({
+                    "name": clip.name, "channels": canais, "samplers": amostradores,
+                }));
+            }
+        }
+    }
+
+    let mut doc = json!({
         "asset": {"version": "2.0", "generator": o.generator},
         "scene": 0,
-        "scenes": [{"nodes": (0..nodes.len()).collect::<Vec<_>>()}],
+        "scenes": [{"nodes": raizes}],
         "nodes": nodes,
         "meshes": meshes,
         "materials": materials,
@@ -306,6 +480,12 @@ pub fn to_glb(mesh: &Mesh, o: &GlbOptions) -> Result<Vec<u8>> {
         "bufferViews": blob.views,
         "buffers": [{"byteLength": blob.data.len()}],
     });
+    if !skins.is_empty() {
+        doc["skins"] = json!(skins);
+    }
+    if !animations.is_empty() {
+        doc["animations"] = json!(animations);
+    }
     Ok(pack_glb(&doc, blob.data))
 }
 
@@ -346,4 +526,249 @@ pub fn unpack_glb(raw: &[u8]) -> Result<(Value, Vec<u8>)> {
         at = end + (4 - end % 4) % 4;
     }
     Ok((doc.ok_or_else(|| bad("GLB sem chunk JSON"))?, bin))
+}
+
+#[cfg(test)]
+mod skin_tests {
+    use super::*;
+    use gbx_core::Srgb;
+    use gbx_mesh::prims;
+
+    fn dados(n: usize, ossos: usize) -> SkinData {
+        SkinData {
+            joint_names: (0..ossos).map(|i| format!("osso{i}")).collect(),
+            parents: (0..ossos).map(|i| i.checked_sub(1)).collect(),
+            translations: (0..ossos).map(|_| [0.0, 0.5, 0.0]).collect(),
+            inverse_bind: (0..ossos)
+                .map(|i| {
+                    let mut m = [0.0f32; 16];
+                    m[0] = 1.0;
+                    m[5] = 1.0;
+                    m[10] = 1.0;
+                    m[15] = 1.0;
+                    m[13] = -0.5 * i as f32;
+                    m
+                })
+                .collect(),
+            joints: (0..n).map(|_| [0, 1, 0, 0]).collect(),
+            weights: (0..n).map(|_| [0.6, 0.4, 0.0, 0.0]).collect(),
+            clips: vec![Clip {
+                name: "acena".into(),
+                times: vec![0.0, 0.5, 1.0],
+                rotations: vec![
+                    Vec::new(),
+                    vec![[0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.3, 0.954], [0.0, 0.0, 0.0, 1.0]],
+                ],
+            }],
+        }
+    }
+
+    /// O GLB com skin tem de trazer as quatro coisas que uma engine procura:
+    /// `skins`, os atributos por vértice, as matrizes de bind e os nós de osso.
+    #[test]
+    fn a_skinned_glb_carries_skin_joints_weights_and_bind_matrices() {
+        let m = prims::cube(1.0, 2.0, 1.0, Srgb::WHITE).named("corpo");
+        let o = GlbOptions {
+            skin: Some(dados(m.vertex_count(), 3)),
+            ..Default::default()
+        };
+        let glb = to_glb(&m, &o).unwrap();
+        let (doc, _) = unpack_glb(&glb).unwrap();
+
+        let skins = doc["skins"].as_array().expect("sem skins");
+        assert_eq!(skins.len(), 1);
+        assert_eq!(skins[0]["joints"].as_array().unwrap().len(), 3);
+        assert!(skins[0]["inverseBindMatrices"].is_number());
+        assert!(skins[0]["skeleton"].is_number());
+
+        let prim = &doc["meshes"][0]["primitives"][0];
+        assert!(prim["attributes"]["JOINTS_0"].is_number(), "{prim}");
+        assert!(prim["attributes"]["WEIGHTS_0"].is_number(), "{prim}");
+        assert_eq!(doc["nodes"][0]["skin"], json!(0));
+
+        // Os nós de osso existem, com nome e translação, e o encadeamento
+        // pai-filho está lá.
+        let nodes = doc["nodes"].as_array().unwrap();
+        assert_eq!(nodes.len(), 1 + 3, "um nó de malha e três de osso");
+        assert_eq!(nodes[1]["name"], json!("osso0"));
+        assert!(nodes[1]["children"].is_array());
+        assert!(nodes[3]["children"].is_null(), "a ponta não tem filho");
+
+        // A cena lista a malha e a RAIZ do esqueleto, não os ossos do meio.
+        let cena = doc["scenes"][0]["nodes"].as_array().unwrap();
+        assert_eq!(cena.len(), 2, "{cena:?}");
+    }
+
+    /// Animação: um canal por osso que se mexe, nenhum pelos parados.
+    #[test]
+    fn the_animation_only_has_channels_for_joints_that_move() {
+        let m = prims::cube(1.0, 2.0, 1.0, Srgb::WHITE).named("corpo");
+        let o = GlbOptions {
+            skin: Some(dados(m.vertex_count(), 3)),
+            ..Default::default()
+        };
+        let (doc, _) = unpack_glb(&to_glb(&m, &o).unwrap()).unwrap();
+        let anim = &doc["animations"][0];
+        assert_eq!(anim["name"], json!("acena"));
+        assert_eq!(anim["channels"].as_array().unwrap().len(), 1);
+        assert_eq!(anim["channels"][0]["target"]["path"], json!("rotation"));
+        // Alvo é o nó de osso 1, que vem depois do único nó de malha.
+        assert_eq!(anim["channels"][0]["target"]["node"], json!(2));
+    }
+
+    /// Com skin, a SOLDA é desligada: os pesos são por vértice, e soldar
+    /// trocaria a lista por baixo deles.
+    #[test]
+    fn welding_is_off_when_there_is_a_skin() {
+        let m = prims::cube(1.0, 1.0, 1.0, Srgb::WHITE).named("c");
+        let n = m.vertex_count();
+        let o = GlbOptions {
+            weld_tolerance: Some(0.5),
+            skin: Some(dados(n, 2)),
+            ..Default::default()
+        };
+        let (doc, _) = unpack_glb(&to_glb(&m, &o).unwrap()).unwrap();
+        let acc = doc["accessors"][0]["count"].as_u64().unwrap() as usize;
+        assert_eq!(acc, n, "a malha foi soldada apesar do skin");
+    }
+
+    /// Pesos para outro número de vértices é erro, não aviso: exportar assim
+    /// daria um personagem com a perna amarrada na orelha.
+    #[test]
+    fn a_mismatched_weight_count_is_refused() {
+        let m = prims::cube(1.0, 1.0, 1.0, Srgb::WHITE).named("c");
+        let o = GlbOptions {
+            skin: Some(dados(m.vertex_count() + 3, 2)),
+            ..Default::default()
+        };
+        assert!(to_glb(&m, &o).is_err());
+    }
+}
+
+#[cfg(test)]
+mod skin_binary {
+    use super::*;
+    use gbx_core::Srgb;
+    use gbx_mesh::prims;
+
+    /// Lê um acessor de volta do buffer. Testar o JSON não basta: o que a
+    /// engine consome são os BYTES, e um deslocamento errado passa despercebido
+    /// numa conferência de estrutura.
+    fn read_f32(doc: &Value, bin: &[u8], acc: usize, comps: usize) -> Vec<f32> {
+        let a = &doc["accessors"][acc];
+        let v = &doc["bufferViews"][a["bufferView"].as_u64().unwrap() as usize];
+        let off = v["byteOffset"].as_u64().unwrap_or(0) as usize
+            + a["byteOffset"].as_u64().unwrap_or(0) as usize;
+        let n = a["count"].as_u64().unwrap() as usize * comps;
+        (0..n)
+            .map(|i| {
+                let k = off + i * 4;
+                f32::from_le_bytes([bin[k], bin[k + 1], bin[k + 2], bin[k + 3]])
+            })
+            .collect()
+    }
+    fn read_u16(doc: &Value, bin: &[u8], acc: usize, comps: usize) -> Vec<u16> {
+        let a = &doc["accessors"][acc];
+        let v = &doc["bufferViews"][a["bufferView"].as_u64().unwrap() as usize];
+        let off = v["byteOffset"].as_u64().unwrap_or(0) as usize
+            + a["byteOffset"].as_u64().unwrap_or(0) as usize;
+        let n = a["count"].as_u64().unwrap() as usize * comps;
+        (0..n)
+            .map(|i| {
+                let k = off + i * 2;
+                u16::from_le_bytes([bin[k], bin[k + 1]])
+            })
+            .collect()
+    }
+
+    /// As três coisas que uma engine recusa: peso que não soma um, índice de
+    /// osso fora da faixa, e quatérnio não normalizado.
+    #[test]
+    fn the_exported_bytes_satisfy_what_an_engine_requires() {
+        let m = prims::sphere(0.5, 24, 12, Srgb::WHITE).named("corpo");
+        let n = m.vertex_count();
+        let ossos: usize = 3;
+        let mut d = SkinData {
+            joint_names: (0..ossos).map(|i| format!("o{i}")).collect(),
+            parents: (0..ossos).map(|i| i.checked_sub(1)).collect(),
+            translations: vec![[0.0, 0.4, 0.0]; ossos],
+            inverse_bind: (0..ossos)
+                .map(|i| {
+                    let mut mm = [0.0f32; 16];
+                    mm[0] = 1.0;
+                    mm[5] = 1.0;
+                    mm[10] = 1.0;
+                    mm[15] = 1.0;
+                    mm[13] = -0.4 * i as f32;
+                    mm
+                })
+                .collect(),
+            joints: Vec::new(),
+            weights: Vec::new(),
+            clips: Vec::new(),
+        };
+        for i in 0..n {
+            let a = (i % 3) as u16;
+            let b = ((i + 1) % 3) as u16;
+            d.joints.push([a, b, 0, 0]);
+            // Pesos que NÃO somam exatamente um em f32, de propósito.
+            d.weights.push([0.3333333, 0.3333333, 0.3333333, 0.0]);
+        }
+        let s = 0.70710677f32;
+        d.clips.push(Clip {
+            name: "gira".into(),
+            times: vec![0.0, 1.0],
+            rotations: vec![Vec::new(), vec![[0.0, 0.0, 0.0, 1.0], [0.0, 0.0, s, s]], Vec::new()],
+        });
+
+        let o = GlbOptions {
+            skin: Some(d),
+            ..Default::default()
+        };
+        let (doc, bin) = unpack_glb(&to_glb(&m, &o).unwrap()).unwrap();
+
+        let at = &doc["meshes"][0]["primitives"][0]["attributes"];
+        let w = read_f32(&doc, &bin, at["WEIGHTS_0"].as_u64().unwrap() as usize, 4);
+        let j = read_u16(&doc, &bin, at["JOINTS_0"].as_u64().unwrap() as usize, 4);
+        // O exportado tem só os vértices REFERENCIADOS por triângulo, que
+        // podem ser menos que os da malha: a esfera tem vértice de costura que
+        // nenhuma face usa. Conta pelo acessor, não pela malha.
+        assert!(w.len() % 4 == 0 && !w.is_empty());
+        assert!(w.len() <= n * 4);
+        assert_eq!(w.len(), j.len());
+        let vertices = w.len() / 4;
+        let mut pior = 0.0f32;
+        for k in 0..vertices {
+            let soma: f32 = w[k * 4..k * 4 + 4].iter().sum();
+            pior = pior.max((soma - 1.0).abs());
+            for x in &j[k * 4..k * 4 + 4] {
+                assert!((*x as usize) < ossos, "osso {x} fora da faixa");
+            }
+        }
+        assert!(pior < 1e-5, "peso não soma um: desvio {pior:e}");
+
+        // Matrizes de bind: uma por osso.
+        let ibm = read_f32(
+            &doc,
+            &bin,
+            doc["skins"][0]["inverseBindMatrices"].as_u64().unwrap() as usize,
+            16,
+        );
+        assert_eq!(ibm.len(), ossos * 16);
+        // Ordem de COLUNA: a translação mora nos índices 12, 13 e 14.
+        assert!((ibm[16 + 13] - -0.4).abs() < 1e-6, "{:?}", &ibm[16..32]);
+
+        // Quatérnios normalizados.
+        let anim = &doc["animations"][0];
+        let saida = anim["samplers"][0]["output"].as_u64().unwrap() as usize;
+        let q = read_f32(&doc, &bin, saida, 4);
+        for k in 0..q.len() / 4 {
+            let n2: f32 = q[k * 4..k * 4 + 4].iter().map(|v| v * v).sum();
+            assert!((n2.sqrt() - 1.0).abs() < 1e-5, "quatérnio {k} não normalizado");
+        }
+        // E os tempos saem em ordem crescente, que é o que o amostrador exige.
+        let entrada = anim["samplers"][0]["input"].as_u64().unwrap() as usize;
+        let t = read_f32(&doc, &bin, entrada, 1);
+        assert!(t.windows(2).all(|p| p[1] > p[0]), "{t:?}");
+    }
 }

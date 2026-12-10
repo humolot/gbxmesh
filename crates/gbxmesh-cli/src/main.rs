@@ -97,6 +97,12 @@ enum Command {
         /// uma cena grande ele vira ruído, porque cada folha ganha borda.
         #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
         outline: bool,
+        /// Renderiza o modelo POSADO: `--pose <animação>@<segundo>`.
+        ///
+        /// Um rig que não pode ser olhado é um rig que ninguém sabe se está
+        /// certo. A engine faz isto na GPU; aqui é na CPU, para ver.
+        #[arg(long)]
+        pose: Option<String>,
     },
 
     /// Folha de contato: várias vistas numa tira, na mesma escala.
@@ -394,17 +400,98 @@ cylinder, cone, frustum, capsule, torus, vase"
     Ok(if *ground { m.on_ground() } else { m })
 }
 
-fn write_all(mesh: &Mesh, out: &Path, stem: &str, formats: &[Format]) -> Result<Vec<(String, usize)>> {
+fn write_all(
+    mesh: &Mesh,
+    out: &Path,
+    stem: &str,
+    formats: &[Format],
+    skin: Option<&gbx_io::gltf::SkinData>,
+) -> Result<Vec<(String, usize)>> {
     std::fs::create_dir_all(out).with_context(|| format!("não consegui criar {}", out.display()))?;
     let mut artifacts = Vec::new();
     for f in formats {
         let path = out.join(format!("{stem}.{}", f.extension()));
-        gbx_io::write(mesh, &path)
-            .with_context(|| format!("falhou escrevendo {}", path.display()))?;
+        match (f, skin) {
+            // Só o glTF carrega skin. OBJ e STL não têm onde pôr, e exportar
+            // o personagem em pose de bind sem avisar seria mentira por
+            // omissão — o relatório diz quais formatos ficaram sem.
+            (Format::Glb, Some(s)) => {
+                let o = gbx_io::gltf::GlbOptions {
+                    skin: Some(s.clone()),
+                    ..Default::default()
+                };
+                gbx_io::write_glb(mesh, &path, &o)
+            }
+            _ => gbx_io::write(mesh, &path),
+        }
+        .with_context(|| format!("falhou escrevendo {}", path.display()))?;
         let bytes = std::fs::metadata(&path)?.len() as usize;
         artifacts.push((path.display().to_string(), bytes));
     }
     Ok(artifacts)
+}
+
+/// Aplica uma pose do modelo na malha, para olhar o rig.
+///
+/// `<animação>@<segundo>`; sem o `@`, o primeiro quadro. A interpolação entre
+/// quadros é linear no ÂNGULO, igual à que o glTF declara — se fosse diferente
+/// o render mostraria uma coisa e a engine outra.
+fn pose_model(model: &gbx_lang::Model, mesh: &Mesh, spec: &str) -> Result<Mesh> {
+    let rig = model
+        .rig
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("este modelo não tem `rig`"))?;
+    let (nome, tempo) = match spec.split_once('@') {
+        None => (spec, None),
+        Some((n, t)) => (n, Some(t.parse::<f64>().map_err(|_| {
+            anyhow::anyhow!("`{t}` não é um tempo em segundos")
+        })?)),
+    };
+    let clip = rig
+        .clips
+        .iter()
+        .find(|c| c.name == nome)
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "animação desconhecida: `{nome}`. O modelo tem: {}",
+                rig.clips
+                    .iter()
+                    .map(|c| c.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })?;
+    if clip.frames.is_empty() {
+        bail!("a animação `{nome}` não tem quadro");
+    }
+    let t = tempo.unwrap_or(clip.frames[0].0);
+    // Interpola entre os dois quadros que cercam o tempo.
+    let pose = {
+        let mut antes = &clip.frames[0];
+        let mut depois = &clip.frames[clip.frames.len() - 1];
+        for par in clip.frames.windows(2) {
+            if par[0].0 <= t && t <= par[1].0 {
+                antes = &par[0];
+                depois = &par[1];
+                break;
+            }
+        }
+        let span = depois.0 - antes.0;
+        let f = if span.abs() < 1e-12 {
+            0.0
+        } else {
+            ((t - antes.0) / span).clamp(0.0, 1.0)
+        };
+        let mut p = gbx_rig::Pose::rest(rig.skeleton.len());
+        for i in 0..rig.skeleton.len() {
+            let a = antes.1.euler.get(i).copied().unwrap_or_default();
+            let b = depois.1.euler.get(i).copied().unwrap_or_default();
+            p.set(i, a + (b - a) * f);
+        }
+        p
+    };
+    let (skin, _) = gbx_rig::bind(mesh, &rig.skeleton, &rig.bind);
+    Ok(gbx_rig::pose_mesh(mesh, &rig.skeleton, &skin, &pose).with_smooth_normals(50.0))
 }
 
 /// Relatório de colisão reconstruído a partir do proxy já avaliado.
@@ -513,7 +600,21 @@ fn main() -> Result<()> {
             let cache = cache_for(model, *no_cache, cache_dir.as_deref());
             let (parsed, ev, parse_millis) = evaluate(model, &cache)?;
             let stem = stem_of(model);
-            let artifacts = write_all(&ev.mesh, out, &stem, &formats)?;
+            // Rig: os pesos são calculados sobre a malha FINAL, depois de
+            // orçamento e solda. Calcular antes amarraria peso a vértice que
+            // a decimação vai apagar.
+            let rig = parsed.rig.as_ref().map(|r| {
+                let (skin, relatorio) = gbx_rig::bind(&ev.mesh, &r.skeleton, &r.bind);
+                let dados = gbx_rig::skin_data(&r.skeleton, &skin, &r.clips);
+                (dados, relatorio, skin)
+            });
+            let artifacts = write_all(
+                &ev.mesh,
+                out,
+                &stem,
+                &formats,
+                rig.as_ref().map(|(d, _, _)| d),
+            )?;
 
             // Saídas nomeadas além de `model`: níveis de detalhe e colisão. Cada
             // uma é um nó do grafo, então passa pelo mesmo cache.
@@ -548,7 +649,34 @@ fn main() -> Result<()> {
                     mesh: sub.mesh,
                 });
             }
-            let man = manifest::build(&stem, &parsed, &entries, &ev.reports);
+            // O relatório do rig entra junto dos outros: quantos vértices
+            // ficaram órfãos, quantos têm peso vazando entre membros.
+            let mut reports = ev.reports.clone();
+            if let Some((dados, relatorio, _)) = &rig {
+                let mut v = relatorio.to_json();
+                v["clips"] = serde_json::json!(dados
+                    .clips
+                    .iter()
+                    .map(|c| serde_json::json!({
+                        "name": c.name,
+                        "frames": c.times.len(),
+                        "channels": c.rotations.iter().filter(|r| !r.is_empty()).count(),
+                        "seconds": c.times.last().copied().unwrap_or(0.0),
+                    }))
+                    .collect::<Vec<_>>());
+                v["skeleton"] = parsed
+                    .rig
+                    .as_ref()
+                    .map(|r| r.skeleton.to_json())
+                    .unwrap_or(serde_json::Value::Null);
+                v["formats_without_skin"] = serde_json::json!(formats
+                    .iter()
+                    .filter(|f| **f != Format::Glb)
+                    .map(|f| f.extension())
+                    .collect::<Vec<_>>());
+                reports.push(v);
+            }
+            let man = manifest::build(&stem, &parsed, &entries, &reports);
             let (man_path, man_bytes) = manifest::write(out, &stem, &man)?;
 
             let mut all: Vec<(String, usize)> = entries
@@ -670,9 +798,14 @@ fn main() -> Result<()> {
             fast,
             zoom,
             outline,
+            pose,
         } => {
             let cache = cache_for(model, false, None);
-            let (_, ev, _) = evaluate(model, &cache)?;
+            let (parsed, ev, _) = evaluate(model, &cache)?;
+            let mesh = match pose {
+                None => ev.mesh.clone(),
+                Some(spec) => pose_model(&parsed, &ev.mesh, spec.as_str())?,
+            };
             let mut o = gbx_render::RenderOptions::default().size(*size, *size);
             o.zoom = zoom.clamp(0.1, 10.0);
             o.outline = *outline;
@@ -685,7 +818,7 @@ fn main() -> Result<()> {
             if *fast {
                 o = o.fast();
             }
-            let img = gbx_render::render(&ev.mesh, &o);
+            let img = gbx_render::render(&mesh, &o);
             let bytes = img.save(out).with_context(|| format!("falhou escrevendo {}", out.display()))?;
             print_json(&serde_json::json!({
                 "file": out.display().to_string(),
@@ -949,7 +1082,7 @@ fn main() -> Result<()> {
                     let names: Vec<&str> = demos::CATALOG.iter().map(|(n, _)| *n).collect();
                     format!("modelo desconhecido: {name}\ndisponíveis: {}", names.join(", "))
                 })?;
-                let artifacts = write_all(&mesh, out, name, &formats)?;
+                let artifacts = write_all(&mesh, out, name, &formats, None)?;
                 print_json(&report::with_artifacts(report::of(&mesh), &artifacts));
             }
         }

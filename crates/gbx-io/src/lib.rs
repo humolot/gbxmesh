@@ -89,6 +89,15 @@ pub fn encode(m: &gbx_mesh::Mesh, format: Format) -> Result<Vec<u8>> {
     })
 }
 
+/// Escreve um GLB com opções próprias. É por aqui que o skin entra.
+pub fn write_glb(m: &gbx_mesh::Mesh, path: &Path, o: &GlbOptions) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(path, gltf::to_glb(m, o)?)?;
+    Ok(())
+}
+
 /// Escreve escolhendo o formato pela extensão, criando as pastas do caminho.
 pub fn write(m: &gbx_mesh::Mesh, path: &Path) -> Result<()> {
     let format = Format::from_path(path).ok_or_else(|| {

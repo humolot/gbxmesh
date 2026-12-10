@@ -111,6 +111,15 @@ impl Line {
     }
 
     /// A primeira palavra, em minúsculas: o verbo da instrução.
+    /// A primeira palavra COMO FOI ESCRITA.
+    ///
+    /// `verb` minuscula, e isso é certo para palavra-chave. Dentro de um
+    /// `clip` a primeira palavra é NOME DE OSSO, e minusculá-la fazia
+    /// `orelha_L` virar `orelha_l` e o esqueleto não reconhecer.
+    pub fn head(&self) -> String {
+        self.words.first().cloned().unwrap_or_default()
+    }
+
     pub fn verb(&self) -> String {
         self.words
             .first()

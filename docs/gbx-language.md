@@ -376,6 +376,66 @@ calar seria o defeito.
 
 As duas abrem um bloco: as linhas seguintes modificam a nova parte.
 
+## Esqueleto, pesos e animação
+
+Hierarquia rígida com `pivot` basta para braço de robô: cada peça inteira gira
+em torno de um ponto. Não serve para criatura — num cotovelo rígido a malha
+abre uma fenda, e nenhum ajuste de pivô fecha. Skinning liga cada **vértice** a
+vários ossos com peso, e o cotovelo dobra porque os vértices perto dele são
+puxados pelos dois lados.
+
+```gbx
+skeleton ossos
+  joint raiz     0,0.115,0   0,0.210,0
+  joint tronco   0,0.210,0   0,0.300,0   raiz
+  joint cabeca   0,0.300,0   0,0.360,0   tronco
+
+rig ossos influences=4 falloff=4.5 smooth=1
+rigid olho_L cabeca
+
+clip acena
+  frame 0.0
+    cabeca 0,0,0
+  frame 0.6
+    cabeca 0,0,12
+```
+
+| Instrução | Efeito |
+| --- | --- |
+| `skeleton <nome> [humanoid=<altura>]` | Abre o bloco. Com `humanoid=`, já vem com os nomes do Humanoid da Unity |
+| `joint <nome> <cabeça> <ponta> [<pai>]` | Um osso. O pai tem de estar declarado **antes** |
+| `rig <esqueleto> influences= falloff= reach= sight= smooth= self=` | Calcula os pesos sobre a malha final |
+| `rigid <parte> <osso>` | Peça que não deforma: segue um osso inteira |
+| `clip <nome>` + `frame <t>` + `<osso> x,y,z` | Animação, em graus de Euler |
+
+```sh
+gbxmesh render models/faisca.gbx -o out/pose.png --pose acena@1.0
+```
+
+**A ponta do osso não é enfeite.** Os pesos saem da distância ao SEGMENTO
+cabeça-ponta; medir ao ponto faria o antebraço inteiro ser puxado pelo cotovelo
+e o pulso ficar sem dono.
+
+**Linha de visada:** só por distância, o peito recebe peso do braço colado e o
+braço passa a arrastar o peito. O teste é se o caminho do vértice até o osso
+fica DENTRO da carne. Não é difusão de calor — dedo colado em dedo ainda vaza,
+e o relatório conta isso em `cross_limb`.
+
+**`smooth` existe porque a visibilidade é binária.** Ela liga e desliga de um
+vértice para o vizinho, o campo de peso fica descontínuo, e campo descontínuo
+RASGA a malha ao posar — uma fenda que aparece só na pose e parece defeito de
+geometria. Uma passada fecha. Mais que isso amolece a peça, e em malha grossa
+chega a fazer o ombro acompanhar a mão.
+
+**A pose de bind é só translação**, então girar um osso gira em torno da cabeça
+dele. O preço é não haver "roll" de osso.
+
+**O que não foi verificado:** o portão desta fase diz "abrindo em Unity, Godot e
+Blender sem ajuste manual", e nenhum dos três existe nesta máquina. O que foi
+verificado é a estrutura e os BYTES do glTF: `skins`, `JOINTS_0`, `WEIGHTS_0`,
+`inverseBindMatrices`, `animations`, pesos somando um, índices de osso na faixa
+e quatérnios normalizados.
+
 ## Orçamento, níveis de detalhe e colisão
 
 ```gbx

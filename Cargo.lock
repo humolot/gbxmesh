@@ -319,6 +319,7 @@ dependencies = [
  "gbx-graph",
  "gbx-mesh",
  "gbx-remesh",
+ "gbx-rig",
  "gbx-terrain",
  "gbx-voxel",
  "serde_json",
@@ -387,6 +388,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "gbx-rig"
+version = "0.1.0"
+dependencies = [
+ "gbx-core",
+ "gbx-io",
+ "gbx-mesh",
+ "gbx-remesh",
+ "glam",
+ "rayon",
+ "serde_json",
+]
+
+[[package]]
 name = "gbx-terrain"
 version = "0.1.0"
 dependencies = [
@@ -433,6 +447,7 @@ dependencies = [
  "gbx-ref",
  "gbx-remesh",
  "gbx-render",
+ "gbx-rig",
  "gbx-uv",
  "serde_json",
 ]
