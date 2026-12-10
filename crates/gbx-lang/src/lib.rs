@@ -461,6 +461,30 @@ impl Builder {
                     cap: line.pair("cap").unwrap_or("true") != "false",
                 }
             }
+            "roof" => {
+                self.check_pairs(
+                    line,
+                    &[
+                        "w", "d", "h", "curve", "lift", "flare", "tip", "thickness", "along", "rings",
+                        "color",
+                    ],
+                )?;
+                Op::Roof {
+                    options: Box::new(gbx_mesh::prims::RoofOptions {
+                        width: line.num_or("w", 1.0)?,
+                        depth: line.num_or("d", 1.0)?,
+                        height: line.num_or("h", 0.6)?,
+                        curve: line.num_or("curve", 2.0)?,
+                        lift: line.num_or("lift", 0.12)?,
+                        flare: line.num_or("flare", 0.10)?,
+                        tip: line.num_or("tip", 4.0)?,
+                        thickness: line.num_or("thickness", 0.03)?,
+                        along: line.count_or("along", 6)?,
+                        rings: line.count_or("rings", 5)?,
+                    }),
+                    color,
+                }
+            }
             "tube" => {
                 self.check_pairs(line, &["r", "sides", "color"])?;
                 let mut path: Vec<V3> = Vec::new();
@@ -1468,11 +1492,14 @@ fn terrain_line(
             mask: mask_from(1)?,
         }),
         "noise" => {
-            let desconhecidos = line.unknown_pairs(&["amp", "freq", "oct", "gain", "lac"]);
+            let desconhecidos = line.unknown_pairs(&[
+                "amp", "freq", "oct", "gain", "lac", "damp", "ridge", "warp", "warpfreq",
+            ]);
             if !desconhecidos.is_empty() {
                 return Err(line
                     .error(format!(
-                        "parâmetro desconhecido em `noise`: {}; use amp, freq, oct, gain, lac",
+                        "parâmetro desconhecido em `noise`: {}; use amp, freq, oct, gain, \
+lac, damp, ridge, warp, warpfreq",
                         desconhecidos.join(", ")
                     ))
                     .into());
@@ -1482,11 +1509,18 @@ fn terrain_line(
                 .frequency(line.num_or("freq", 0.05)?)
                 .gain(line.num_or("gain", 0.5)?)
                 .lacunarity(line.num_or("lac", 2.0)?);
-            // `ridged` é palavra solta, não par: ou está lá ou não está.
-            let ridged = w.iter().any(|s| s.eq_ignore_ascii_case("ridged"));
+            // `ridged` e `eroded` são palavras soltas, não pares: ou estão lá
+            // ou não estão.
+            let kind = if w.iter().any(|s| s.eq_ignore_ascii_case("eroded")) {
+                gbx_terrain::NoiseKind::Eroded
+            } else if w.iter().any(|s| s.eq_ignore_ascii_case("ridged")) {
+                gbx_terrain::NoiseKind::Ridged
+            } else {
+                gbx_terrain::NoiseKind::Hills
+            };
             let resto: Vec<String> = w
                 .iter()
-                .filter(|s| !s.eq_ignore_ascii_case("ridged"))
+                .filter(|s| !s.eq_ignore_ascii_case("ridged") && !s.eq_ignore_ascii_case("eroded"))
                 .cloned()
                 .collect();
             let mask = if resto.is_empty() {
@@ -1497,7 +1531,7 @@ fn terrain_line(
             tb.spec.layers.push(Layer::Noise {
                 amp: line.num_or("amp", 1.0)?,
                 fbm,
-                ridged,
+                kind,
                 mask,
             });
         }

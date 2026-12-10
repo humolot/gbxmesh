@@ -25,7 +25,8 @@ palette grama_e  #6AA033
 palette areia    #EADFB4
 palette trilha   #C9B183
 palette pedra    #D8D4C8
-palette agua     #8FD8E8
+palette agua     #6FC9E0
+palette fundo    #BFA87C
 palette mar      #1E93B0
 palette rocha_e  #A89B7C
 
@@ -57,6 +58,12 @@ terrain ilha w=92 d=92 res=0.62 seed=7 color=grama
   flatten auto disc -16,-9 6.6 2.6
   flatten auto disc 13,17 6.0 2.4
 
+  // Bacia, não mancha azul. Lago pintado no plano é um adesivo: a borda não
+  // tem profundidade e a água não tem onde estar. Escavando, a superfície
+  // fica ABAIXO da margem e o olho lê água.
+  add -1.05 disc -16,-9 5.3 2.2
+  add -0.95 disc 13,17 4.8 2.0
+
   clip disc 0,0 42 0
   skirt -4.6
 
@@ -70,15 +77,35 @@ terrain ilha w=92 d=92 res=0.62 seed=7 color=grama
   tint trilha where disc 12.1,6.9 1.6 0.5 or disc 13.9,8.0 1.6 0.5 or disc 15.6,9.0 1.6 0.5 or disc 17.3,10.0 1.6 0.5 or disc 19.1,11.0 1.6 0.5 or disc 20.8,12.0 1.6 0.5 or disc 22.5,13.0 1.6 0.5
   tint trilha where disc -12.1,6.9 1.6 0.5 or disc -13.9,8.0 1.6 0.5 or disc -15.6,9.0 1.6 0.5 or disc -17.3,10.0 1.6 0.5 or disc -19.1,11.0 1.6 0.5 or disc -20.8,12.0 1.6 0.5 or disc -22.5,13.0 1.6 0.5
   tint trilha where disc 0,-13.2 1.6 0.5 or disc 0,-15.2 1.6 0.5 or disc 0,-17.2 1.6 0.5 or disc 0,-19.2 1.6 0.5 or disc 0,-21.2 1.6 0.5 or disc 0,-23.2 1.6 0.5 or disc 0,-25.2 1.6 0.5
-  tint pedra where ring -16,-9 4.7 6.0 0.5
-  tint agua  where disc -16,-9 4.7 0.4
-  tint pedra where ring 13,17 4.2 5.4 0.5
-  tint agua  where disc 13,17 4.2 0.4
+  tint pedra where ring -16,-9 4.9 6.2 0.5
+  tint fundo where disc -16,-9 4.9 0.5
+  tint pedra where ring 13,17 4.4 5.6 0.5
+  tint fundo where disc 13,17 4.4 0.5
 
 part mar
   cylinder r=52 h=0.8 seg=84 color=mar
   move 0 -2.1 0
   flat
+
+// Superfície dos lagos. `sink` NEGATIVO levanta: o raio pousa no fundo da
+// bacia e a lâmina fica meio metro acima dele, abaixo da margem.
+//
+// O renderizador não tem transparência, então a água é opaca; o que dá a
+// leitura é a geometria, e por isso ela funciona em qualquer motor.
+prop agua_grande
+  cylinder r=4.6 h=0.14 seg=30 color=agua
+  flat
+prop agua_pequena
+  cylinder r=4.1 h=0.14 seg=28 color=agua
+  flat
+
+place lago_oeste from agua_grande on ilha
+  at -16,-9 0
+  sink -0.62
+
+place lago_leste from agua_pequena on ilha
+  at 13,17 0
+  sink -0.56
 
 // ------------------------------------------------------------- vegetação
 //
@@ -272,12 +299,13 @@ prop tp_corpo
 prop tp_faixa
   cube w=15.6 h=0.45 d=11.6 color=branco
   move 0 5.45 0
+// Telhado com BEIRAL VIRADO. O `lathe` de quatro lados dava a pirâmide de
+// perfil côncavo, mas superfície de revolução tem o mesmo perfil em toda
+// volta — e o beiral virado é justamente a diferença entre a quina e o meio
+// do lado.
 prop tp_teto
-  lathe 1,0 0.87,0.24 0.62,0.48 0.30,0.63 0,0.74 seg=4 color=telha
-  rotate y 45
-  scale 12.6 4.7 10.0
+  roof w=17.8 d=14.2 h=3.5 curve=1.55 lift=0.62 flare=0.10 tip=3.4 along=12 rings=7 color=telha
   move 0 5.6 0
-  flat
 prop tp_cume
   cylinder r=0.26 h=1.4 seg=8 color=ouro
   move 0 9.5 0
@@ -292,47 +320,32 @@ prop pg_c1
   cube w=6.0 h=2.4 d=6.0 color=madeira
   move 0 2.1 0
 prop pg_t1
-  lathe 1,0 0.86,0.26 0.58,0.52 0,0.78 seg=4 color=telha
-  rotate y 45
-  scale 6.22 1.45 6.22
+  roof w=8.8 d=8.8 h=1.15 curve=1.5 lift=0.34 flare=0.11 tip=3.2 along=9 rings=6 color=telha
   move 0 3.3 0
-  flat
 prop pg_c2
   cube w=5.2 h=2.1 d=5.2 color=madeira
   move 0 4.95 0
 prop pg_t2
-  lathe 1,0 0.86,0.26 0.58,0.52 0,0.78 seg=4 color=telha
-  rotate y 45
-  scale 5.52 1.32 5.52
+  roof w=7.8 d=7.8 h=1.05 curve=1.5 lift=0.31 flare=0.11 tip=3.2 along=9 rings=6 color=telha
   move 0 6.0 0
-  flat
 prop pg_c3
   cube w=4.4 h=1.9 d=4.4 color=madeira
   move 0 7.55 0
 prop pg_t3
-  lathe 1,0 0.86,0.26 0.58,0.52 0,0.78 seg=4 color=telha
-  rotate y 45
-  scale 4.81 1.24 4.81
+  roof w=6.8 d=6.8 h=0.98 curve=1.5 lift=0.29 flare=0.11 tip=3.2 along=9 rings=6 color=telha
   move 0 8.5 0
-  flat
 prop pg_c4
   cube w=3.6 h=1.7 d=3.6 color=madeira
   move 0 9.95 0
 prop pg_t4
-  lathe 1,0 0.86,0.26 0.58,0.52 0,0.78 seg=4 color=telha
-  rotate y 45
-  scale 4.10 1.16 4.10
+  roof w=5.8 d=5.8 h=0.92 curve=1.5 lift=0.27 flare=0.11 tip=3.2 along=9 rings=6 color=telha
   move 0 10.8 0
-  flat
 prop pg_c5
   cube w=2.8 h=1.5 d=2.8 color=madeira
   move 0 12.05 0
 prop pg_t5
-  lathe 1,0 0.86,0.26 0.58,0.52 0,0.78 seg=4 color=telha
-  rotate y 45
-  scale 3.39 1.10 3.39
+  roof w=4.8 d=4.8 h=0.86 curve=1.5 lift=0.25 flare=0.11 tip=3.2 along=9 rings=6 color=telha
   move 0 12.8 0
-  flat
 prop pg_agulha
   cylinder r=0.14 h=2.6 seg=8 color=ouro
   move 0 14.6 0
@@ -350,11 +363,8 @@ prop cs_corpo
   cube w=5.6 h=2.3 d=4.4 color=madeira
   move 0 1.65 0
 prop cs_teto
-  lathe 1,0 0.84,0.30 0.52,0.56 0,0.78 seg=4 color=teto_esc
-  rotate y 45
-  scale 5.1 2.0 4.3
+  roof w=7.2 d=6.1 h=1.55 curve=1.6 lift=0.20 flare=0.08 tip=3.6 along=7 rings=5 color=teto_esc
   move 0 2.8 0
-  flat
 prop casa from cs_base cs_corpo cs_teto
 
 // Torii: o portal. Dois pilares e duas travessas, e a de cima mais larga.

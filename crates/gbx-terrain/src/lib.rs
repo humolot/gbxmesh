@@ -26,6 +26,18 @@ use serde_json::{json, Value};
 
 pub use mask::Mask;
 
+/// Como o ruído entra na altura.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoiseKind {
+    /// fBm comum: colina redonda, isótropa.
+    Hills,
+    /// Cristas: `1 - |ruído|`, com o detalhe concentrado na crista.
+    Ridged,
+    /// fBm amortecido pela própria inclinação: crista limpa, encosta lisa.
+    /// Aparência de terreno gasto — sem simular nada, e sem rio.
+    Eroded,
+}
+
 /// Uma camada da pilha de altura.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Layer {
@@ -37,8 +49,8 @@ pub enum Layer {
     Noise {
         amp: f64,
         fbm: Fbm,
-        /// Cristas em vez de colinas: `1 - |ruído|`, para serra e rocha.
-        ridged: bool,
+        /// Qual das três formas de somar ruído.
+        kind: NoiseKind,
         mask: Mask,
     },
     /// Multiplica a altura acumulada. Com fator 0 e máscara "fora do disco",
@@ -159,7 +171,7 @@ impl Terrain {
                 Layer::Noise {
                     amp,
                     fbm,
-                    ridged,
+                    kind,
                     mask,
                 } => {
                     h.str("noise").f64(*amp);
@@ -167,7 +179,11 @@ impl Terrain {
                         .f64(fbm.lacunarity)
                         .f64(fbm.gain)
                         .f64(fbm.frequency)
-                        .usize(*ridged as usize);
+                        .f64(fbm.damping)
+                        .f64(fbm.ridge_weight)
+                        .f64(fbm.warp_amount)
+                        .f64(fbm.warp_frequency)
+                        .usize(*kind as usize);
                     mask.hash_into(h);
                 }
                 Layer::Scale { factor, mask } => {
@@ -233,17 +249,17 @@ impl Terrain {
                 Layer::Noise {
                     amp,
                     fbm,
-                    ridged,
+                    kind,
                     mask,
                 } => {
                     let w = mask.weight(p);
                     if w > 0.0 {
                         // Centrado em zero: ruído que só soma levanta o terreno
                         // inteiro, e aí a amplitude vira um nível disfarçado.
-                        let n = if *ridged {
-                            fbm.ridged2(p.x, p.y, self.seed)
-                        } else {
-                            fbm.at2(p.x, p.y, self.seed)
+                        let n = match kind {
+                            NoiseKind::Hills => fbm.warped2(p.x, p.y, self.seed),
+                            NoiseKind::Ridged => fbm.warped_ridged2(p.x, p.y, self.seed),
+                            NoiseKind::Eroded => fbm.warped_eroded2(p.x, p.y, self.seed),
                         };
                         h += amp * (n * 2.0 - 1.0) * w;
                     }
@@ -524,7 +540,7 @@ mod tests {
                 Layer::Noise {
                     amp: 1.2,
                     fbm: Fbm::default().octaves(4).frequency(0.05),
-                    ridged: false,
+                    kind: NoiseKind::Hills,
                     mask: Mask::All,
                 },
                 Layer::Scale {
@@ -617,7 +633,7 @@ mod tests {
         t.layers.push(Layer::Noise {
             amp: 1.6,
             fbm: Fbm::default().octaves(3).frequency(0.06),
-            ridged: true,
+            kind: NoiseKind::Ridged,
             mask: Mask::All,
         });
         let rocha = Srgb::hex(0x9C9689);
@@ -680,7 +696,7 @@ mod plateau_auto {
                 Layer::Noise {
                     amp: 1.0,
                     fbm: Fbm::default().octaves(3).frequency(0.06),
-                    ridged: false,
+                    kind: NoiseKind::Hills,
                     mask: Mask::All,
                 },
             ],
@@ -773,7 +789,7 @@ mod skirt_tests {
                 Layer::Noise {
                     amp: 0.8,
                     fbm: Fbm::default().octaves(3).frequency(0.08),
-                    ridged: false,
+                    kind: NoiseKind::Hills,
                     mask: Mask::All,
                 },
             ],

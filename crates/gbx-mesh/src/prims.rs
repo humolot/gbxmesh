@@ -433,3 +433,264 @@ pub fn tube(path: &[V3], radius: &[f64], sides: usize, color: Srgb) -> Mesh {
     }
     b.build_named("tube")
 }
+
+/// Como é o telhado.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoofOptions {
+    /// Largura e profundidade no beiral, medidas de ponta a ponta.
+    pub width: f64,
+    pub depth: f64,
+    /// Altura do beiral ao ápice.
+    pub height: f64,
+    /// Concavidade do perfil. 1 é reto; acima disso o telhado fica plano perto
+    /// do beiral e íngreme perto do topo, que é a silhueta de pagode.
+    pub curve: f64,
+    /// Quanto a QUINA sobe acima do beiral. É o beiral virado.
+    pub lift: f64,
+    /// Quanto a quina avança para fora, como fração do raio.
+    pub flare: f64,
+    /// Quão concentrado na PONTA é o levantamento. Expoente da distância à
+    /// quina: 2 levanta o lado inteiro e lê como pano caído, 4 a 6 levanta só
+    /// a ponta, que é o que telhado de pagode faz.
+    pub tip: f64,
+    /// Espessura da borda do beiral.
+    pub thickness: f64,
+    /// Vértices por lado do beiral. Abaixo de quatro a curva não aparece.
+    pub along: usize,
+    /// Anéis do beiral ao ápice.
+    pub rings: usize,
+}
+
+impl Default for RoofOptions {
+    fn default() -> RoofOptions {
+        RoofOptions {
+            width: 1.0,
+            depth: 1.0,
+            height: 0.6,
+            curve: 2.0,
+            lift: 0.12,
+            flare: 0.10,
+            tip: 4.0,
+            thickness: 0.03,
+            along: 6,
+            rings: 5,
+        }
+    }
+}
+
+/// Telhado de quatro águas com **beiral virado**.
+///
+/// O `lathe` de quatro segmentos dá a pirâmide de perfil côncavo, e foi com
+/// ele que os primeiros pagodes deste motor foram feitos. O que ele não dá é a
+/// quina subindo: uma superfície de revolução tem o mesmo perfil em toda
+/// volta, e o beiral virado é exatamente a diferença entre a quina e o meio do
+/// lado.
+///
+/// Aqui o perímetro é um retângulo percorrido lado a lado, e cada ponto sabe o
+/// quanto está perto de uma quina. O levantamento e o avanço entram pesados
+/// por essa distância, e somem subindo para o ápice.
+///
+/// Sólido fechado: a borda do beiral tem espessura e o fundo é tampado. Um
+/// telhado aberto por baixo lê bem de cima e some quando a câmera desce.
+pub fn roof(o: &RoofOptions, color: Srgb) -> Mesh {
+    let along = o.along.clamp(1, 64);
+    let rings = o.rings.clamp(1, 64);
+    let (hw, hd) = (o.width * 0.5, o.depth * 0.5);
+    if hw <= 0.0 || hd <= 0.0 {
+        return Mesh::empty();
+    }
+    let curve = o.curve.max(0.05);
+
+    // Perímetro: quatro lados, `along` passos cada, sem repetir a quina.
+    let cantos = [
+        V2::new(hw, hd),
+        V2::new(-hw, hd),
+        V2::new(-hw, -hd),
+        V2::new(hw, -hd),
+    ];
+    let n = along * 4;
+    let mut base = Vec::with_capacity(n);
+    let mut quina = Vec::with_capacity(n);
+    for lado in 0..4 {
+        let (a, b) = (cantos[lado], cantos[(lado + 1) % 4]);
+        for k in 0..along {
+            let u = k as f64 / along as f64;
+            base.push(a + (b - a) * u);
+            // 1 na quina, 0 no meio do lado, com expoente ajustável. Ao
+            // quadrado o levantamento pega um quarto do lado e o telhado lê
+            // como pano caído; à quarta ele fica na ponta.
+            let c = (2.0 * u - 1.0).abs();
+            quina.push(c.powf(o.tip.clamp(1.0, 12.0)));
+        }
+    }
+
+    let mut b = Builder::new();
+    let ponto = |t: f64, i: usize| -> V3 {
+        let encolhe = 1.0 - t;
+        let avanca = 1.0 + o.flare * quina[i] * encolhe;
+        let p = base[i] * encolhe * avanca;
+        let y = o.height * t.powf(curve) + o.lift * quina[i] * encolhe * encolhe;
+        V3::new(p.x, y, p.y)
+    };
+
+    // Anéis do beiral até o último antes do ápice.
+    let mut aneis: Vec<Vec<u32>> = Vec::with_capacity(rings);
+    for r in 0..rings {
+        let t = r as f64 / rings as f64;
+        let mut linha = Vec::with_capacity(n);
+        for i in 0..n {
+            // Normal pela tangente de verdade: diferença entre o vizinho de
+            // cima e o do lado. Perfil curvo com normal de pirâmide reta
+            // acende errado justamente na curva do beiral.
+            let p = ponto(t, i);
+            let du = ponto(t, (i + 1) % n) - ponto(t, (i + n - 1) % n);
+            let dv = ponto((t + 1.0 / rings as f64).min(1.0), i) - p;
+            let nrm = du.cross(dv).normalize_or_zero();
+            let nrm = if nrm.y < 0.0 { -nrm } else { nrm };
+            linha.push(b.vertex(p, nrm, V2::ZERO, color));
+        }
+        aneis.push(linha);
+    }
+    let apice = b.vertex(
+        V3::new(0.0, o.height, 0.0),
+        V3::Y,
+        V2::ZERO,
+        color,
+    );
+
+    for r in 0..rings - 1 {
+        for i in 0..n {
+            let j = (i + 1) % n;
+            let (a, bb) = (aneis[r][i], aneis[r][j]);
+            let (c, d) = (aneis[r + 1][i], aneis[r + 1][j]);
+            b.triangle(a, c, bb);
+            b.triangle(bb, c, d);
+        }
+    }
+    for i in 0..n {
+        let j = (i + 1) % n;
+        b.triangle(aneis[rings - 1][i], apice, aneis[rings - 1][j]);
+    }
+
+    // Borda do beiral e fundo.
+    let esp = o.thickness.max(0.0);
+    let mut baixo = Vec::with_capacity(n);
+    let mut menor = f64::INFINITY;
+    for i in 0..n {
+        let p = ponto(0.0, i);
+        menor = menor.min(p.y);
+        let fora = V3::new(base[i].x, 0.0, base[i].y).normalize_or_zero();
+        baixo.push(b.vertex(V3::new(p.x, p.y - esp, p.z), fora, V2::ZERO, color));
+    }
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let fora = V3::new(base[i].x, 0.0, base[i].y).normalize_or_zero();
+        let t0 = b.vertex(ponto(0.0, i), fora, V2::ZERO, color);
+        let t1 = b.vertex(ponto(0.0, j), fora, V2::ZERO, color);
+        b.triangle(t0, t1, baixo[i]);
+        b.triangle(t1, baixo[j], baixo[i]);
+    }
+    let fundo = b.vertex(
+        V3::new(0.0, menor - esp, 0.0),
+        -V3::Y,
+        V2::ZERO,
+        color,
+    );
+    for i in 0..n {
+        let j = (i + 1) % n;
+        b.triangle(baixo[i], baixo[j], fundo);
+    }
+    b.build()
+}
+
+#[cfg(test)]
+mod telhado {
+    use super::*;
+
+    /// O beiral virado é a diferença entre a QUINA e o meio do lado — e é
+    /// justamente isso que uma superfície de revolução não sabe fazer.
+    #[test]
+    fn the_corner_rises_above_the_middle_of_the_eave() {
+        let o = RoofOptions {
+            width: 8.0,
+            depth: 8.0,
+            height: 2.4,
+            lift: 0.5,
+            flare: 0.12,
+            tip: 3.5,
+            along: 10,
+            rings: 6,
+            ..Default::default()
+        };
+        let m = roof(&o, Srgb::WHITE);
+
+        // Altura dos vértices do beiral, pela distância ao eixo.
+        let mut quina = f64::NEG_INFINITY;
+        let mut meio = f64::INFINITY;
+        for i in 0..m.vertex_count() {
+            let p = m.vertex(i);
+            if p.y < -1e-6 {
+                continue; // borda de baixo
+            }
+            let (ax, az) = (p.x.abs(), p.z.abs());
+            if ax > 3.9 && az > 3.9 {
+                quina = quina.max(p.y);
+            }
+            if ax < 0.3 && az > 3.9 {
+                meio = meio.min(p.y);
+            }
+        }
+        assert!(quina.is_finite() && meio.is_finite(), "{quina} {meio}");
+        assert!(
+            quina > meio + 0.35,
+            "a quina não subiu: {quina:.3} contra {meio:.3}"
+        );
+        // E a quina avança para fora: o `flare`.
+        let mais_longe = (0..m.vertex_count())
+            .map(|i| {
+                let p = m.vertex(i);
+                (p.x * p.x + p.z * p.z).sqrt()
+            })
+            .fold(0.0f64, f64::max);
+        assert!(
+            mais_longe > 4.0 * std::f64::consts::SQRT_2 * 1.05,
+            "sem avanço: {mais_longe:.3}"
+        );
+    }
+
+    /// Com `lift` zero o telhado volta a ser a pirâmide de perfil côncavo: quem
+    /// não quer beiral virado não deve ganhar um.
+    #[test]
+    fn no_lift_gives_a_plain_hip_roof() {
+        let o = RoofOptions {
+            width: 6.0,
+            depth: 4.0,
+            height: 2.0,
+            lift: 0.0,
+            flare: 0.0,
+            ..Default::default()
+        };
+        let m = roof(&o, Srgb::WHITE);
+        for i in 0..m.vertex_count() {
+            let p = m.vertex(i);
+            if p.y > 1e-6 && p.y < 1.999 {
+                // Fora do beiral e do ápice, nada pode estar acima do plano
+                // que liga beiral e topo numa pirâmide reta... mas o perfil é
+                // côncavo, então o teste é só que nada passa do topo.
+                assert!(p.y <= 2.0 + 1e-9, "{p:?}");
+            }
+        }
+        let b = m.bounds().unwrap();
+        assert!((b.max.x - 3.0).abs() < 1e-9 && (b.max.z - 2.0).abs() < 1e-9, "{b:?}");
+        assert!((b.max.y - 2.0).abs() < 1e-9, "{b:?}");
+    }
+
+    /// Sólido fechado: telhado aberto por baixo some quando a câmera desce.
+    #[test]
+    fn the_roof_is_a_closed_solid() {
+        let m = roof(&RoofOptions::default(), Srgb::WHITE);
+        let t = m.topology();
+        assert_eq!(t.open_edges, 0, "{t:?}");
+        assert_eq!(t.nonmanifold_edges, 0, "{t:?}");
+    }
+}

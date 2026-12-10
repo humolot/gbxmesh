@@ -46,6 +46,8 @@ pub enum Op {
     Capsule { r: f64, h: f64, segments: usize, rings: usize, color: Srgb },
     Torus { major: f64, minor: f64, segments: usize, sides: usize, color: Srgb },
     Lathe { profile: Vec<V2>, segments: usize, color: Srgb, cap: bool },
+    /// Telhado de quatro águas com beiral virado.
+    Roof { options: Box<prims::RoofOptions>, color: Srgb },
     Tube { path: Vec<V3>, radius: Vec<f64>, sides: usize, color: Srgb },
     /// Campo de distância malhado em banda estreita.
     ///
@@ -108,7 +110,8 @@ impl Op {
         match self {
             Cube { .. } | Plane { .. } | Grid { .. } | Sphere { .. } | Icosphere { .. }
             | Cylinder { .. } | Cone { .. } | Frustum { .. } | Capsule { .. } | Torus { .. }
-            | Lathe { .. } | Tube { .. } | Field { .. } | Voxels { .. } | Terrain { .. } => {
+            | Lathe { .. } | Tube { .. } | Roof { .. } | Field { .. } | Voxels { .. }
+            | Terrain { .. } => {
                 Arity::Source
             }
             Join => Arity::Variadic,
@@ -153,6 +156,7 @@ impl Op {
             Decimate { .. } => "decimate",
             Collide { .. } => "collide",
             Join => "join",
+            Roof { .. } => "roof",
             Terrain { .. } => "terrain",
             Scatter { .. } => "scatter",
         }
@@ -273,6 +277,22 @@ impl Op {
                     Collision::Boxes => "boxes",
                     Collision::Auto => "auto",
                 });
+            }
+            Roof { options, color } => {
+                let o = options.as_ref();
+                h.f64(o.width)
+                    .f64(o.depth)
+                    .f64(o.height)
+                    .f64(o.curve)
+                    .f64(o.lift)
+                    .f64(o.flare)
+                    .f64(o.tip)
+                    .f64(o.thickness)
+                    .usize(o.along)
+                    .usize(o.rings)
+                    .f64(color.r)
+                    .f64(color.g)
+                    .f64(color.b);
             }
             Terrain { spec } => spec.hash_into(h),
             Scatter { options, name } => {
@@ -402,6 +422,7 @@ impl Op {
             Torus { major, minor, segments, sides, color } => {
                 prims::torus(*major, *minor, *segments, *sides, *color)
             }
+            Roof { options, color } => prims::roof(options, *color),
             Lathe { profile, segments, color, cap } => {
                 prims::lathe(profile, *segments, *color, *cap)
             }
@@ -525,6 +546,11 @@ impl Op {
                 json!({"budget": budget, "crease_degrees": crease_degrees})
             }
             Collide { kind } => json!({"kind": format!("{kind:?}").to_lowercase()}),
+            Roof { options, color } => json!({
+                "size": [options.width, options.depth, options.height],
+                "curve": options.curve, "lift": options.lift, "flare": options.flare,
+                "color": col(color),
+            }),
             Terrain { spec } => spec.to_json(),
             Scatter { options, name } => json!({
                 "name": name,
