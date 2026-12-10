@@ -118,6 +118,43 @@ impl Bvh {
         self.tris.is_empty()
     }
 
+    /// Verdadeiro se algo bloqueia o raio antes de `max_distance`.
+    ///
+    /// É a consulta que sombra e oclusão de ambiente usam: não interessa o quê
+    /// nem onde bate, só se bate — então a travessia para no primeiro acerto.
+    pub fn occluded(&self, origin: V3, dir: V3, max_distance: f64) -> bool {
+        if self.nodes.is_empty() {
+            return false;
+        }
+        let d = dir.normalize_or_zero();
+        if d == V3::ZERO {
+            return false;
+        }
+        // Divisão por componente nula dá infinito, que é o que o teste de fatia
+        // espera: o raio nunca sai daquele par de planos.
+        let inv = V3::new(1.0 / d.x, 1.0 / d.y, 1.0 / d.z);
+        let mut stack = vec![0u32];
+        while let Some(n) = stack.pop() {
+            let node = &self.nodes[n as usize];
+            if !ray_hits_box(&node.bounds, origin, inv, max_distance) {
+                continue;
+            }
+            if node.start != usize::MAX {
+                for t in &self.tris[node.start..node.start + node.count] {
+                    if let Some(hit) = ray_triangle(t, origin, d) {
+                        if hit < max_distance {
+                            return true;
+                        }
+                    }
+                }
+            } else {
+                stack.push(node.children[0]);
+                stack.push(node.children[1]);
+            }
+        }
+        false
+    }
+
     /// Distância do ponto à superfície mais próxima.
     pub fn distance(&self, p: V3) -> f64 {
         if self.nodes.is_empty() {
@@ -150,6 +187,47 @@ impl Bvh {
         }
         best.sqrt()
     }
+}
+
+/// Interseção raio-triângulo de Möller-Trumbore.
+///
+/// Devolve a distância ao longo do raio, ou `None`. O teste de paralelismo usa
+/// tolerância relativa ao determinante: absoluta deixaria passar raio rasante em
+/// triângulo grande, que é a origem clássica de ponto preto no sombreamento.
+#[inline]
+fn ray_triangle(t: &[V3; 3], origin: V3, dir: V3) -> Option<f64> {
+    let e1 = t[1] - t[0];
+    let e2 = t[2] - t[0];
+    let p = dir.cross(e2);
+    let det = e1.dot(p);
+    if det.abs() < 1e-14 {
+        return None;
+    }
+    let inv = 1.0 / det;
+    let s = origin - t[0];
+    let u = s.dot(p) * inv;
+    if u < -1e-9 || u > 1.0 + 1e-9 {
+        return None;
+    }
+    let q = s.cross(e1);
+    let v = dir.dot(q) * inv;
+    if v < -1e-9 || u + v > 1.0 + 1e-9 {
+        return None;
+    }
+    let dist = e2.dot(q) * inv;
+    (dist > 0.0).then_some(dist)
+}
+
+/// Verdadeiro quando o raio cruza a caixa antes de `max`.
+#[inline]
+fn ray_hits_box(b: &Aabb, origin: V3, inv_dir: V3, max: f64) -> bool {
+    let t0 = (b.min - origin) * inv_dir;
+    let t1 = (b.max - origin) * inv_dir;
+    let lo = t0.min(t1);
+    let hi = t0.max(t1);
+    let enter = lo.x.max(lo.y).max(lo.z).max(0.0);
+    let exit = hi.x.min(hi.y).min(hi.z).min(max);
+    enter <= exit
 }
 
 const LEAF_MAX: usize = 8;
@@ -366,6 +444,53 @@ mod tests {
         let bvh = Bvh::build(&Mesh::empty());
         assert!(bvh.is_empty());
         assert_eq!(bvh.distance(V3::ZERO), f64::INFINITY);
+    }
+
+    #[test]
+    fn occlusion_sees_what_is_in_the_way() {
+        let m = prims::cube(1.0, 1.0, 1.0, Srgb::WHITE);
+        let bvh = Bvh::build(&m);
+        // Raio de longe apontando para o cubo: bloqueado.
+        assert!(bvh.occluded(V3::new(0.0, 0.0, 5.0), -V3::Z, 10.0));
+        // Apontando para o outro lado: livre.
+        assert!(!bvh.occluded(V3::new(0.0, 0.0, 5.0), V3::Z, 10.0));
+        // Curto demais para alcançar: livre.
+        assert!(!bvh.occluded(V3::new(0.0, 0.0, 5.0), -V3::Z, 4.0));
+        // Passando ao lado: livre.
+        assert!(!bvh.occluded(V3::new(3.0, 0.0, 5.0), -V3::Z, 10.0));
+        // Direção nula não é oclusão nem pânico.
+        assert!(!bvh.occluded(V3::ZERO, V3::ZERO, 1.0));
+        assert!(!Bvh::build(&Mesh::empty()).occluded(V3::ZERO, V3::Z, 1.0));
+    }
+
+    #[test]
+    fn occlusion_is_axis_safe() {
+        // Raio exatamente paralelo a um eixo divide por zero no teste de fatia;
+        // o resultado tem de ser infinito, não NaN.
+        let m = prims::cube(2.0, 2.0, 2.0, Srgb::WHITE);
+        let bvh = Bvh::build(&m);
+        for dir in [V3::X, -V3::X, V3::Y, -V3::Y, V3::Z, -V3::Z] {
+            assert!(
+                bvh.occluded(dir * 5.0, -dir, 10.0),
+                "direção {dir:?} devia bater no cubo"
+            );
+        }
+    }
+
+    #[test]
+    fn a_sphere_occludes_its_own_inside() {
+        // De dentro para fora, qualquer direção bate na casca: é o que faz a
+        // oclusão de ambiente funcionar numa concavidade.
+        let m = prims::sphere(1.0, 32, 16, Srgb::WHITE);
+        let bvh = Bvh::build(&m);
+        let mut r = Rng::stream(5, "occ");
+        for _ in 0..200 {
+            let dir = V3::new(r.gauss(), r.gauss(), r.gauss()).normalize_or_zero();
+            if dir == V3::ZERO {
+                continue;
+            }
+            assert!(bvh.occluded(V3::ZERO, dir, 5.0), "direção {dir:?}");
+        }
     }
 
     #[test]

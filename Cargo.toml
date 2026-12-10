@@ -17,10 +17,14 @@ gbx-graph = { path = "crates/gbx-graph" }
 gbx-field = { path = "crates/gbx-field" }
 gbx-voxel = { path = "crates/gbx-voxel" }
 gbx-remesh = { path = "crates/gbx-remesh" }
+gbx-render = { path = "crates/gbx-render" }
+gbx-mcp = { path = "crates/gbx-mcp" }
 gbx-lang  = { path = "crates/gbx-lang" }
 
 glam = { version = "0.29", default-features = false, features = ["std"] }
 rayon = "1"
+png = "0.17"
+font8x8 = { version = "0.3", default-features = false }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 blake3 = { version = "1", default-features = false, features = ["std", "pure"] }
 thiserror = "2"

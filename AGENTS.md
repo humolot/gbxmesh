@@ -5,17 +5,20 @@ e os portões por fase; leia este arquivo antes de escrever código.
 
 ## Estado real
 
-Fases 0 a 3 de 10: `gbx-core`, `gbx-mesh`, `gbx-graph`, `gbx-field`,
-`gbx-voxel`, `gbx-remesh`, `gbx-lang`, `gbx-io` e `gbxmesh-cli`. Existe a
+Fases 0 a 4 de 10: `gbx-core`, `gbx-mesh`, `gbx-graph`, `gbx-field`,
+`gbx-voxel`, `gbx-remesh`, `gbx-render`, `gbx-mcp`, `gbx-lang`, `gbx-io` e
+`gbxmesh-cli`. Existe a
 linguagem `.gbx` com blocos `part`, `field` e `voxel`, o grafo com cache
 endereçado por conteúdo, o campo de distância compilado em tape com malhagem em
 banda estreita, o caminho voxel com greedy meshing, decimação QEM com orçamento
-por parte, cadeia de LOD com desvio medido, proxy de colisão, manifesto de saída
-e o dump `.gbxg` (de mão única: nada lê `.gbxg` de volta ainda).
+por parte, cadeia de LOD com desvio medido, proxy de colisão, manifesto de saída,
+renderizador CPU determinístico, servidor MCP por stdio com ferramentas que
+devolvem imagem, e o dump `.gbxg` (de mão única: nada lê `.gbxg` de volta ainda).
 
-**Não existe ainda**: `.gbxs` (script com fórmula, laço e importação),
-renderizador, MCP, UV, rig, entrada por imagem, resolução adaptativa do campo,
-decomposição convexa aproximada (V-HACD), pacote nativo de engine. Não escreva
+**Não existe ainda**: `.gbxs` (script com fórmula, laço e importação), caminho de
+render em GPU, transporte MCP por HTTP/SSE, visualizador com recarga automática,
+UV, rig, entrada por imagem, resolução adaptativa do campo, decomposição convexa
+aproximada (V-HACD), pacote nativo de engine. Não escreva
 código como se existissem, e não documente capacidade que o checkout não tem.
 
 ## Primeiros comandos
@@ -98,6 +101,18 @@ cargo run --release -p gbxmesh-cli -- graph models/robot.gbx
   provada, não um fator escolhido a dedo.
 - **Distância ponto-geometria tem teste por região**, conferida contra força
   bruta. Cada ramo dessas rotinas devolve valor plausível quando está errado.
+- **Render é determinístico até o byte.** Nada de amostragem aleatória em tempo
+  de execução: a oclusão usa direções derivadas de semente fixa. Ruído de
+  renderizador contamina toda comparação entre revisões.
+- **Anotação na imagem tem de ser verdadeira ou não existir.** Régua de altura
+  parte da base do modelo e só aparece em vista sem inclinação; numa vista
+  inclinada ela mediria outra coisa. Escala, cota e rótulo errados são piores
+  que ausentes, porque parecem medição.
+- **Olhe a imagem.** Os dois defeitos de anotação desta fase passariam por
+  qualquer teste de unidade. Depois de mexer no renderizador, abra o PNG.
+- **Ferramenta de MCP que produz imagem devolve imagem**, não caminho de
+  arquivo: o agente não consegue abrir arquivo. E reporta o custo aproximado em
+  token junto, porque esse é o limite real de quem consome.
 
 ## Procedência
 

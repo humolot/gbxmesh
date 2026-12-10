@@ -1,0 +1,16 @@
+[package]
+name = "gbx-render"
+description = "gbxmesh: renderizador CPU determinístico — os olhos do agente."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+gbx-core = { workspace = true }
+gbx-mesh = { workspace = true }
+gbx-remesh = { workspace = true }
+png = { workspace = true }
+font8x8 = { workspace = true }
+rayon = { workspace = true }

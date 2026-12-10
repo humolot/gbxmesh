@@ -1,0 +1,19 @@
+[package]
+name = "gbx-mcp"
+description = "gbxmesh: servidor MCP local — as ferramentas que devolvem imagem."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+gbx-core = { workspace = true }
+gbx-mesh = { workspace = true }
+gbx-graph = { workspace = true }
+gbx-field = { workspace = true }
+gbx-lang = { workspace = true }
+gbx-remesh = { workspace = true }
+gbx-render = { workspace = true }
+gbx-io = { workspace = true }
+serde_json = { workspace = true }

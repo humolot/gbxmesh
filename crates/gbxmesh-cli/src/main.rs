@@ -66,6 +66,56 @@ enum Command {
         cache_dir: Option<PathBuf>,
     },
 
+    /// Renderiza uma vista do modelo.
+    Render {
+        model: PathBuf,
+        #[arg(short, long)]
+        out: PathBuf,
+        /// front, left, back, right, three_quarter, top, game, ou `yaw,pitch`.
+        #[arg(long, default_value = "front")]
+        view: String,
+        /// studio, toon ou mask.
+        #[arg(long, default_value = "studio")]
+        style: String,
+        #[arg(long, default_value_t = 512)]
+        size: usize,
+        /// Unidade da régua em metros.
+        #[arg(long)]
+        ruler: Option<f64>,
+        /// Escreve as cotas da caixa envolvente.
+        #[arg(long)]
+        dimensions: bool,
+        /// Desliga sombra, oclusão e contorno.
+        #[arg(long)]
+        fast: bool,
+    },
+
+    /// Folha de contato: várias vistas numa tira, na mesma escala.
+    Sheet {
+        model: PathBuf,
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Vistas separadas por vírgula.
+        #[arg(long, default_value = "front,left,back,three_quarter")]
+        views: String,
+        #[arg(long, default_value_t = 320)]
+        size: usize,
+        #[arg(long, default_value = "studio")]
+        style: String,
+        #[arg(long)]
+        fast: bool,
+    },
+
+    /// Serve o protocolo MCP sobre entrada e saída padrão.
+    Mcp {
+        /// Pasta que o servidor pode ler.
+        #[arg(long, default_value = ".")]
+        workspace: PathBuf,
+        /// Permite a ferramenta `build`, que escreve em disco.
+        #[arg(long)]
+        allow_write: bool,
+    },
+
     /// Compara o malhador rápido com o de referência, campo por campo.
     ///
     /// É o instrumento do portão da fase 2: mede tempo, triângulos, poda e IoU
@@ -465,6 +515,98 @@ fn main() -> Result<()> {
                 "fields": out,
                 "ok": !failed,
             }));
+        }
+
+        Command::Render {
+            model,
+            out,
+            view,
+            style,
+            size,
+            ruler,
+            dimensions,
+            fast,
+        } => {
+            let cache = cache_for(model, false, None);
+            let (_, ev, _) = evaluate(model, &cache)?;
+            let mut o = gbx_render::RenderOptions::default().size(*size, *size);
+            o.camera = gbx_render::Camera::parse(view)
+                .with_context(|| format!("vista desconhecida: {view}"))?;
+            o.style = gbx_render::Style::parse(style)
+                .with_context(|| format!("estilo desconhecido: {style} (studio, toon ou mask)"))?;
+            o.ruler = *ruler;
+            o.dimensions = *dimensions;
+            if *fast {
+                o = o.fast();
+            }
+            let img = gbx_render::render(&ev.mesh, &o);
+            let bytes = img.save(out).with_context(|| format!("falhou escrevendo {}", out.display()))?;
+            print_json(&serde_json::json!({
+                "file": out.display().to_string(),
+                "view": o.camera.name(),
+                "style": style,
+                "width": img.width(),
+                "height": img.height(),
+                "bytes": bytes,
+                "approx_tokens": gbx_render::approx_tokens(&img),
+                "triangles": ev.mesh.triangle_count(),
+            }));
+        }
+
+        Command::Sheet {
+            model,
+            out,
+            views,
+            size,
+            style,
+            fast,
+        } => {
+            let cache = cache_for(model, false, None);
+            let (_, ev, _) = evaluate(model, &cache)?;
+            let cams: Vec<gbx_render::Camera> = views
+                .split(',')
+                .map(|v| {
+                    gbx_render::Camera::parse(v.trim())
+                        .with_context(|| format!("vista desconhecida: {v}"))
+                })
+                .collect::<Result<_>>()?;
+            let mut o = gbx_render::RenderOptions::default().size(*size, *size);
+            o.style = gbx_render::Style::parse(style)
+                .with_context(|| format!("estilo desconhecido: {style}"))?;
+            o.dimensions = true;
+            if let Some(b) = ev.mesh.used_bounds() {
+                // Régua com unidade redonda para a altura do modelo.
+                let extent = b.size().y.max(b.extent());
+                o.ruler = Some(
+                    [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0]
+                        .into_iter()
+                        .find(|u| extent / u <= 12.0)
+                        .unwrap_or(10.0),
+                );
+            }
+            if *fast {
+                o = o.fast();
+            }
+            let img = gbx_render::sheet(&ev.mesh, &cams, &o);
+            let bytes = img.save(out).with_context(|| format!("falhou escrevendo {}", out.display()))?;
+            print_json(&serde_json::json!({
+                "file": out.display().to_string(),
+                "views": cams.iter().map(|c| c.name()).collect::<Vec<_>>(),
+                "width": img.width(),
+                "height": img.height(),
+                "bytes": bytes,
+                "approx_tokens": gbx_render::approx_tokens(&img),
+                "note": "todos os painéis na mesma escala; a régua do primeiro vale para todos",
+            }));
+        }
+
+        Command::Mcp {
+            workspace,
+            allow_write,
+        } => {
+            let srv = gbx_mcp::Server::new(workspace, *allow_write)
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            srv.serve(std::io::stdin().lock(), std::io::stdout().lock())?;
         }
 
         Command::Graph { model, out } => {

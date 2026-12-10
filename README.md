@@ -4,11 +4,12 @@
 números, exportados em formato que uma engine carrega. Sem GPU obrigatória, sem
 navegador, sem Python, sem Blender.
 
-> Estado: **fases 0 a 3 de 10** — fundação de malha e exportação, grafo de
+> Estado: **fases 0 a 4 de 10** — fundação de malha e exportação, grafo de
 > operações com cache, linguagem `.gbx`, malhadores rápidos (campo de distância
-> em banda estreita e voxel) e a saída pronta: orçamento de triângulos, níveis de
-> detalhe com desvio medido, proxy de colisão e manifesto. O plano completo, com
-> portão numérico por fase, está em [`GBXMESH.md`](GBXMESH.md).
+> em banda estreita e voxel), saída pronta (orçamento, LOD com desvio medido,
+> colisão, manifesto) e **visão**: renderizador CPU determinístico e servidor MCP
+> que devolve imagem. O plano completo, com portão numérico por fase, está em
+> [`GBXMESH.md`](GBXMESH.md).
 
 ## O que já funciona
 
@@ -16,6 +17,9 @@ navegador, sem Python, sem Blender.
 cargo run --release -p gbxmesh-cli -- build models/mascote.gbx --out out --formats glb,obj
 cargo run --release -p gbxmesh-cli -- inspect models/torre.gbx
 cargo run --release -p gbxmesh-cli -- graph models/robot.gbx -o out/robot.gbxg
+cargo run --release -p gbxmesh-cli -- sheet models/criatura.gbx -o out/criatura.png
+cargo run --release -p gbxmesh-cli -- render models/criatura.gbx -o out/frente.png --view front
+cargo run --release -p gbxmesh-cli -- mcp --workspace . --allow-write
 cargo run --release -p gbxmesh-cli -- verify models/criatura.gbx
 cargo run --release -p gbxmesh-cli -- cache stats --dir models/.gbxcache
 cargo run --release -p gbxmesh-cli -- prim capsule --radius 0.2 --height 0.6 -o out/membro.glb
@@ -100,6 +104,21 @@ O desvio é uma **cota inferior da distância de Hausdorff**, por amostragem de
 área nos dois sentidos — amostrar mais pontos só pode aumentar o valor. Chamá-lo
 de "Hausdorff" sem qualificar seria impreciso.
 
+**Portão da fase 4** — um agente conclui o loop do método **só por MCP**, vendo
+os renders, com a folha em no máximo 1.500 tokens e sem nenhuma dependência de
+navegador. O teste `an_agent_completes_the_method_loop_over_mcp_alone` percorre
+os seis passos — descobrir a API, construir, **olhar**, medir, criticar, corrigir
+— e exige que `sheet` e `diff` voltem com conteúdo de imagem de verdade.
+
+| folha de contato | pixels | tokens |
+| --- | ---: | ---: |
+| painel de 256 px | 1030 × 256 | **352** |
+| painel de 320 px (padrão) | 1286 × 320 | **549** |
+| painel de 512 px | 2054 × 512 | **1403** |
+
+Quatro chamadas de `render` a 840 px custariam cerca de 3.800 tokens pelo mesmo
+conteúdo, e sem a escala compartilhada que torna os painéis comparáveis.
+
 ## Convenções
 
 - **Metro**, **Y para cima**, **frente em +Z**.
@@ -125,6 +144,8 @@ de "Hausdorff" sem qualificar seria impreciso.
 | `gbx-field` | Campo de distância compilado em tape, poda por bola de Lipschitz, dual contouring com QEF, silhueta e IoU |
 | `gbx-voxel` | Grade de voxels, malhagem de fronteira, greedy meshing, conversão de campo para voxel |
 | `gbx-remesh` | Decimação QEM com orçamento por parte, desvio de superfície por BVH, cadeia de LOD, casco convexo e caixas de colisão |
+| `gbx-render` | Renderizador CPU determinístico: z-buffer, oclusão de ambiente e sombra por traçado de raio, contorno de tinta, régua e cotas desenhadas, folha de contato, turntable, diff e sobreposição |
+| `gbx-mcp` | Servidor MCP por stdio, com as ferramentas que devolvem imagem |
 | `gbx-lang` | A linguagem `.gbx` |
 | `gbx-io` | glTF/GLB indexado, OBJ, STL, PLY |
 | `gbxmesh-cli` | A linha de comando |
@@ -132,7 +153,7 @@ de "Hausdorff" sem qualificar seria impreciso.
 ## Verificação
 
 ```sh
-cargo test --workspace     # 223 testes
+cargo test --workspace     # 275 testes
 cargo clippy --workspace --all-targets
 ```
 
@@ -146,6 +167,16 @@ O cache de disco tem teste de regressão próprio por um motivo: a chave de um n
 é o hash da sua operação com as entradas, e **não** o hash da malha resultante.
 Validar um pelo outro fazia o cache gravar certo e recusar tudo na leitura — zero
 acertos, sempre, sem nenhum sintoma além de lentidão.
+
+O renderizador é **determinístico até o byte**: dois renders da mesma entrada
+produzem o mesmo PNG. Sem isso, comparar duas revisões mediria o ruído do
+renderizador junto com a mudança do modelo.
+
+Dois defeitos desta fase só apareceram **olhando a imagem**, e nenhum teste que
+eu escreveria antes os teria pego: a régua partia da borda da imagem em vez dos
+pés do modelo, então a marca de 1,00 não ficava a um metro do chão; e uma régua
+de altura era desenhada mesmo em vista inclinada, onde o eixo vertical da tela
+não é a altura. Agora há teste para os dois.
 
 A distância ponto-triângulo tem teste por **região de Voronoi** — sete regiões,
 cada uma conferida contra busca por força bruta. Foi assim que um sinal trocado
