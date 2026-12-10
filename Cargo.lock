@@ -293,6 +293,7 @@ dependencies = [
  "gbx-field",
  "gbx-mesh",
  "gbx-remesh",
+ "gbx-terrain",
  "gbx-voxel",
  "rayon",
  "serde_json",
@@ -318,6 +319,7 @@ dependencies = [
  "gbx-graph",
  "gbx-mesh",
  "gbx-remesh",
+ "gbx-terrain",
  "gbx-voxel",
  "serde_json",
  "thiserror",
@@ -382,6 +384,16 @@ dependencies = [
  "gbx-remesh",
  "png",
  "rayon",
+]
+
+[[package]]
+name = "gbx-terrain"
+version = "0.1.0"
+dependencies = [
+ "gbx-core",
+ "gbx-mesh",
+ "rayon",
+ "serde_json",
 ]
 
 [[package]]

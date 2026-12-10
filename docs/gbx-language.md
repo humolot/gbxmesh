@@ -194,6 +194,62 @@ Regras de ofício do formato, que o motor não impõe mas o resultado cobra:
 - Uma célula é o menor detalhe possível. Olho, boca e fivela ocupam uma célula.
 - Grade pequena: 8 a 16 células de largura já dá um personagem.
 
+## Blocos `terrain`: relevo
+
+A primeira ilha deste motor era um disco perfeitamente plano, e isso não era
+estilo — era falta de ferramenta. A altura de cada ponto é uma **pilha de
+camadas** aplicadas em ordem.
+
+```gbx
+terrain ilha w=92 d=92 res=0.62 seed=7 color=grama
+  add 1.4 disc 0,0 40.5 4          // patamar largo
+  add 4.0 disc 0,0 32 25           // morro central
+  noise amp=1.25 freq=0.030 oct=4
+  noise amp=0.48 freq=0.092 oct=3 ridged
+  scale 0 not disc 0,0 41.5 3.2    // cai a zero na borda
+  flatten auto disc 0,2 15 7       // platô do templo
+  clip disc 0,0 42 0
+  skirt -4.6
+  tint areia below 0.30
+  tint rocha slope 34 90
+```
+
+| Camada | Efeito |
+| --- | --- |
+| `add <h> <máscara>` | Soma altura. Com disco de borda macia, **o peso é o perfil do morro** |
+| `noise amp= freq= oct= gain= lac= [ridged] <máscara>` | Soma ruído fractal, centrado em zero |
+| `scale <f> <máscara>` | Multiplica o acumulado. Com fator 0 é a queda que leva a borda ao mar |
+| `flatten <h>\|auto <máscara>` | Platô. `auto` mede a cota que já existe no centro |
+| `terrace <degrau>` | Corta a altura em patamares |
+| `clip <máscara>` | Célula com peso abaixo de meio é descartada |
+| `skirt <h>` | Parede vertical da borda recortada até essa altura |
+| `tint <cor> [below h] [above h] [slope a b] [where <máscara>]` | Regra de cor; valem em ordem, a última que casa vence |
+
+**`flatten auto` existe porque altura absoluta não funciona.** Quem põe um
+templo num morro não sabe de cabeça a cota do morro — ela sai do ruído e muda
+quando a semente muda. Escrever um número ali produz uma cratera quando o
+chute erra para baixo.
+
+### Máscaras não são regiões
+
+| Forma | Escrita |
+| --- | --- |
+| tudo | `all` |
+| disco | `disc x,z raio macio` |
+| anel | `ring x,z interno externo macio` |
+| retângulo | `rect x0,z0 x1,z1 macio` |
+
+Com `not`, `and`, `or`; `or` liga mais fraco que `and`.
+
+Uma **região** responde sim ou não; uma **máscara** responde quanto, de 0 a 1.
+Para terreno isso é a diferença entre um platô e um degrau: achatar o chão sob
+um templo com teste binário cria uma parede vertical na borda do círculo. Por
+isso o `macio` é obrigatório em toda forma — deixá-lo opcional convidaria a
+esquecê-lo justo onde ele importa.
+
+**O que um campo de altura não faz:** caverna, arco, balanço. Ele é uma função
+de (x,z), e dizer isso é melhor que descobrir depois.
+
 ## Peças compostas e espalhamento
 
 `.gbx` não tem laço, e um mundo tem trezentas árvores. Escrever trezentas
@@ -206,6 +262,7 @@ motor não sabia povoar uma superfície.
 | `prop <nome> from a b c` | O mesmo, juntando partes já escritas numa peça composta |
 | `group <nome> from a b c` | Junta partes numa só, e esta **entra** no modelo |
 | `scatter <nome> from <peça> on <alvo>` | Abre um bloco de espalhamento |
+| `place <nome> from <peça> on <alvo>` | O mesmo bloco, com os pontos escolhidos à mão (`at x,z [giro]`) |
 
 Árvore é tronco mais copa, e `part` começa por **uma** primitiva — por isso a
 peça composta existe. O espalhamento recebe um nó, não uma lista.
@@ -241,6 +298,11 @@ scatter mata from pinheiro on ilha
 | `slope` | 90 | Inclinação máxima do chão que aceita a peça, em graus |
 | `tilt` | 0 | Inclinação aleatória da peça, em graus |
 | `area` | tudo | Recorte, testado no ponto onde a peça **pousou** |
+| `at x,z [giro]` | — | Ponto escolhido. Uma linha por ponto; com eles, não há sorteio |
+
+Num terreno com relevo, `place` não é conveniência: a cota sai do ruído e muda
+com a semente, então escrever a altura de um templo à mão é um número que para
+de valer na primeira mexida.
 
 Cada cópia é **pousada por raio vertical** no alvo e herda dali a altura e a
 inclinação do chão — por isso a entrada são duas malhas e não uma lista de

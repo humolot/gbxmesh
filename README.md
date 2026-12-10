@@ -206,7 +206,7 @@ diferente — e cada um descobriu um defeito de verdade, listado em `AGENTS.md`.
 | `faisca.gbx` — criatura elétrica | corpo fundido por campo, cauda em degraus, cor por região | 26.000 | 0,61 MB |
 | `bau.gbx` — baú de tesouro aberto | hard-surface, caixa oca, tampa em meio-cilindro, ferragem curva por casca | 48.000 | 1,37 MB |
 | `corujo.gbx` — coruja feiticeira | campo macio com chapéu de primitivas duras, perfil por `lathe` | 24.000 | 0,59 MB |
-| `ilha.gbx` — ilha do templo | **mundo**: terreno pintado por região, 308 peças de vegetação por espalhamento, templo e pagodes | 70.000 | 2,21 MB |
+| `ilha.gbx` — ilha do templo | **mundo**: terreno com relevo por camadas, 308 peças de vegetação espalhadas, construções pousadas por raio | 70.000 | 2,19 MB |
 
 ```sh
 gbxmesh build models/bau.gbx --out out/galeria --formats glb,obj
@@ -214,16 +214,22 @@ gbxmesh sheet models/corujo.gbx -o out/corujo.png --size 520
 gbxmesh render models/faisca.gbx -o out/zoom.png --view 28,-12 --zoom 2.6
 ```
 
-A **ilha** é o teste que achou mais defeito: ela precisou de uma operação que o
-motor não tinha. `.gbx` não tem laço, e um mundo tem trezentas árvores — a
-resposta foi `scatter`, que pousa cada cópia na superfície por raio e herda
-dali a altura e a inclinação. Trezentas linhas de `copy` teriam escondido o
-buraco em vez de tapá-lo.
+A **ilha** é o teste que achou mais defeito: ela precisou de duas operações que
+o motor não tinha. `.gbx` não tem laço, e um mundo tem trezentas árvores — daí
+`scatter`, que pousa cada cópia na superfície por raio. E a primeira ilha era
+um disco perfeitamente plano, o que não era estilo e sim falta de ferramenta —
+daí `terrain`, que monta o campo de altura por camadas.
+
+As duas juntas trazem uma consequência: com relevo, a cota de cada ponto sai do
+ruído e muda quando a semente muda. Escrever a altura de um templo à mão é um
+número que para de valer na primeira mexida, então toda construção é pousada
+com `place`, pelo mesmo raio do espalhamento.
 
 A Faísca é **original**, inspirada no gênero de monstrinho de bolso: corpo em
 pera, orelha de ponta escura, bochecha elétrica, cauda em raio. O personagem da
 Nintendo tem dono; o vocabulário visual, não.
 
+| `gbx-terrain` | Campo de altura por camadas: ruído, domo, queda, platô, degrau; máscaras com borda macia; cor por altura e por inclinação |
 | `gbx-uv` | Desdobramento: segmentação em charts, parametrização conforme por mínimos quadrados esparsos, empacotamento, distorção, sobreposição e densidade de texel |
 | `gbx-bake` | Baking no atlas: albedo, oclusão de ambiente por raio, curvatura, mapa de normal e projeção de referência, com alargamento de borda |
 | `gbx-ref` | Entrada por imagem: máscara com confiança reportada, registro por altura declarada, paleta, casco visual e crítica por IoU, com SHA-256 de procedência |
@@ -235,7 +241,7 @@ Nintendo tem dono; o vocabulário visual, não.
 ## Verificação
 
 ```sh
-cargo test --workspace     # 362 testes
+cargo test --workspace     # 376 testes
 cargo clippy --workspace --all-targets
 ```
 

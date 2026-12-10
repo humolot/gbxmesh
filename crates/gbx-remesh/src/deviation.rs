@@ -311,13 +311,21 @@ fn ray_triangle(t: &[V3; 3], origin: V3, dir: V3) -> Option<f64> {
     }
     let inv = 1.0 / det;
     let s = origin - t[0];
+    // Folga de 1e-7 nas coordenadas baricêntricas, não 1e-9.
+    //
+    // Elas são adimensionais, mas saem de diferenças entre coordenadas de
+    // dezenas de metros: o cancelamento come os últimos dígitos. Com folga de
+    // 1e-9 um raio que desce EXATAMENTE sobre a aresta compartilhada de dois
+    // triângulos era recusado pelos dois, e o templo da ilha, pedido em x=0,
+    // não pousava em lugar nenhum.
+    const EDGE: f64 = 1e-7;
     let u = s.dot(p) * inv;
-    if u < -1e-9 || u > 1.0 + 1e-9 {
+    if u < -EDGE || u > 1.0 + EDGE {
         return None;
     }
     let q = s.cross(e1);
     let v = dir.dot(q) * inv;
-    if v < -1e-9 || u + v > 1.0 + 1e-9 {
+    if v < -EDGE || u + v > 1.0 + EDGE {
         return None;
     }
     let dist = e2.dot(q) * inv;

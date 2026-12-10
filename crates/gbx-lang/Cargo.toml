@@ -14,5 +14,6 @@ gbx-graph = { workspace = true }
 gbx-field = { workspace = true }
 gbx-voxel = { workspace = true }
 gbx-remesh = { workspace = true }
+gbx-terrain = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

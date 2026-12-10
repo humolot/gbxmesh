@@ -112,6 +112,7 @@ pub fn build(
         for r in reports {
             match r.get("kind").and_then(|k| k.as_str()) {
                 Some("budget") => v["budget"] = r.clone(),
+                Some("terrain") => v["terrain"] = r.clone(),
                 Some("scatter") => v["scatter"]
                     .as_array_mut()
                     .map(|a| a.push(r.clone()))

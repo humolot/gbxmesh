@@ -17,6 +17,7 @@ gbx-graph = { path = "crates/gbx-graph" }
 gbx-field = { path = "crates/gbx-field" }
 gbx-voxel = { path = "crates/gbx-voxel" }
 gbx-remesh = { path = "crates/gbx-remesh" }
+gbx-terrain = { path = "crates/gbx-terrain" }
 gbx-render = { path = "crates/gbx-render" }
 gbx-uv = { path = "crates/gbx-uv" }
 gbx-ref = { path = "crates/gbx-ref" }

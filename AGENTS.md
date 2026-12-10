@@ -137,6 +137,27 @@ cargo run --release -p gbxmesh-cli -- graph models/robot.gbx
   de densidade entre charts é consequência da normalização e tem de ser pequena;
   a dispersão dentro de um chart é inerente ao mapa conforme. Reportar as duas
   somadas esconde qual é qual.
+- **Raio que desce em cima da linha da grade escapa entre os dois triângulos.**
+  As coordenadas baricêntricas são adimensionais, mas saem de diferenças entre
+  coordenadas de dezenas de metros, e o cancelamento come os últimos dígitos.
+  Com folga de 1e-9 o templo da ilha, pedido em `at 0,2`, não pousava em lugar
+  nenhum — e número redondo cai em linha de grade com frequência
+  desconfortável.
+- **Normal e ENROLAMENTO têm de concordar.** A saia do terreno tinha a normal
+  para fora e o enrolamento para dentro: o render usa a normal, então saía
+  perfeito, e o descarte de face num motor de jogo apagaria a borda da ilha
+  inteira. `consistently_oriented` no relatório de topologia é o teste.
+- **Altura absoluta não funciona em terreno procedural.** A cota sai do ruído e
+  muda com a semente. Platô com número escrito à mão vira cratera quando o
+  chute erra para baixo; `flatten auto` mede a cota que encontrou.
+- **Máscara é peso, região é predicado.** Recorte binário em terreno cria
+  parede vertical na borda do círculo. A borda macia é o motivo de a máscara
+  existir, e por isso ela é obrigatória em toda forma.
+- **Vértice que nenhum triângulo usa não é geometria, é lixo com coordenada.**
+  Ele não aparece, mas entra na caixa envolvente: a ilha recortada em raio 18
+  media 40 de lado.
+- **Busca linear por aresta de borda é custo quadrático.** Guarde o índice da
+  grade, não procure o id do vértice numa lista.
 - **Relatório calculado e não entregue é relatório que não existe.** O motor
   media quantas árvores plantou e qual orçamento atingiu, e `Op::eval` devolvia
   só a malha — os dois relatórios morriam ali, e a seção `budget` do manifesto

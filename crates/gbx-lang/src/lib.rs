@@ -229,7 +229,21 @@ enum Open {
     Field(FieldBlock),
     Voxel(VoxelBlock),
     Scatter(ScatterBlock),
+    Terrain(TerrainBlock),
 }
+
+/// Bloco `terrain`: acumula a receita do campo de altura.
+struct TerrainBlock {
+    name: String,
+    spec: gbx_terrain::Terrain,
+}
+
+/// Verbos do bloco `terrain`. `tint` e não `paint` de propósito: `paint` é
+/// modificador de malha, e dois significados para a mesma palavra dentro e
+/// fora do bloco seria armadilha.
+const TERRAIN_VERBS: &[&str] = &[
+    "add", "noise", "scale", "flatten", "terrace", "clip", "skirt", "tint",
+];
 
 /// Bloco `scatter`: acumula os parâmetros do espalhamento.
 struct ScatterBlock {
@@ -242,7 +256,7 @@ struct ScatterBlock {
 /// Verbos que pertencem ao bloco `scatter`. Qualquer outro encerra o bloco,
 /// como em `field` e `voxel`.
 const SCATTER_VERBS: &[&str] = &[
-    "count", "seed", "spacing", "size", "yaw", "sink", "slope", "tilt", "area",
+    "count", "seed", "spacing", "size", "yaw", "sink", "slope", "tilt", "area", "at",
 ];
 
 impl Open {
@@ -252,6 +266,7 @@ impl Open {
             Open::Field(f) => &f.name,
             Open::Voxel(v) => &v.name,
             Open::Scatter(s) => &s.name,
+            Open::Terrain(t) => &t.name,
         }
     }
 }
@@ -650,6 +665,20 @@ impl Builder {
                 let node = self.graph.modify(node, Op::Name(name.clone()))?;
                 (name, node)
             }
+            Open::Terrain(t) => {
+                if t.spec.layers.is_empty() {
+                    return Err(fail(format!(
+                        "o terreno `{}` ficou sem camada alguma: ele seria um plano",
+                        t.name
+                    )));
+                }
+                let name = t.name;
+                let node = self.graph.source(Op::Terrain {
+                    spec: Arc::new(t.spec),
+                })?;
+                let node = self.graph.modify(node, Op::Name(name.clone()))?;
+                (name, node)
+            }
             Open::Scatter(s) => {
                 let name = s.name;
                 let node = self.graph.add(
@@ -958,7 +987,9 @@ pub fn parse(src: &str) -> Result<Model> {
                 }));
             }
 
-            "scatter" => {
+            // `place` é `scatter` com pontos escolhidos: mesmo bloco, mesmo
+            // pouso por raio, sem sorteio.
+            "place" | "scatter" => {
                 b.close_block(line.number)?;
                 // `scatter <nome> from <peça> on <alvo>`
                 if r.len() < 5
@@ -967,7 +998,7 @@ pub fn parse(src: &str) -> Result<Model> {
                 {
                     return Err(line
                         .error(
-                            "escreva `scatter <nome> from <peça> on <alvo>`, e os parâmetros nas linhas seguintes",
+                            format!("escreva `{verb} <nome> from <peça> on <alvo>`, e os parâmetros nas linhas seguintes"),
                         )
                         .into());
                 }
@@ -985,6 +1016,31 @@ pub fn parse(src: &str) -> Result<Model> {
                     prop,
                     target,
                     options: ScatterOptions::default(),
+                }));
+            }
+
+            "terrain" => {
+                b.close_block(line.number)?;
+                let name = r
+                    .first()
+                    .ok_or_else(|| line.error("`terrain` precisa de um nome"))?
+                    .clone();
+                b.check_name(&line, &name)?;
+                b.check_pairs(&line, &["w", "d", "res", "seed", "color"])?;
+                let base = match line.pair("color") {
+                    None => Srgb::hex(0x9AA0A6),
+                    Some(c) => b.color(&line, c)?,
+                };
+                b.open = Some(Open::Terrain(TerrainBlock {
+                    name,
+                    spec: gbx_terrain::Terrain {
+                        width: line.num_or("w", 20.0)?,
+                        depth: line.num_or("d", 20.0)?,
+                        res: line.num_or("res", 0.5)?,
+                        seed: line.num_or("seed", 1.0)? as i64,
+                        base,
+                        ..Default::default()
+                    },
                 }));
             }
 
@@ -1130,6 +1186,7 @@ barato: `lod 8000 3000 1000`",
                     // desconhecido", e a mensagem apontaria para o lugar
                     // errado.
                     Some(Open::Scatter(_)) => SCATTER_VERBS.contains(&verb.as_str()),
+                    Some(Open::Terrain(_)) => TERRAIN_VERBS.contains(&verb.as_str()),
                     _ => false,
                 };
                 if own {
@@ -1146,7 +1203,11 @@ barato: `lod 8000 3000 1000`",
                             scatter_line(&line, &mut s)?;
                             b.open = Some(Open::Scatter(s));
                         }
-                        _ => unreachable!("`own` só é verdade para campo, voxel ou scatter"),
+                        Some(Open::Terrain(mut tb)) => {
+                            terrain_line(&line, &mut tb, &b.meta.palette)?;
+                            b.open = Some(Open::Terrain(tb));
+                        }
+                        _ => unreachable!("`own` só vale para campo, voxel, scatter ou terreno"),
                     }
                     continue;
                 }
@@ -1156,7 +1217,10 @@ barato: `lod 8000 3000 1000`",
                 // precisar de palavra nova para encerrar o bloco.
                 if matches!(
                     b.open,
-                    Some(Open::Field(_)) | Some(Open::Voxel(_)) | Some(Open::Scatter(_))
+                    Some(Open::Field(_))
+                        | Some(Open::Voxel(_))
+                        | Some(Open::Scatter(_))
+                        | Some(Open::Terrain(_))
                 ) {
                     let name = b.open.as_ref().expect("acabou de ser testado").name().to_string();
                     b.close_block(line.number)?;
@@ -1254,6 +1318,270 @@ pub fn load(path: &Path) -> Result<Model> {
     parse(&src)
 }
 
+/// Uma máscara 2D, da palavra em diante.
+///
+/// Gramática igual à das regiões: `or` liga mais fraco que `and`, e `not` vale
+/// para o termo seguinte. A diferença é o `macio`, obrigatório em toda forma —
+/// é ele que faz do recorte uma rampa em vez de um degrau, e deixá-lo opcional
+/// convidaria a esquecê-lo justo onde ele importa.
+fn mask_parse(line: &Line, words: &[String]) -> Result<gbx_terrain::Mask> {
+    let mut i = 0usize;
+    let m = mask_or(line, words, &mut i)?;
+    if i < words.len() {
+        return Err(line
+            .error(format!("sobrou `{}` depois da máscara", words[i]))
+            .into());
+    }
+    Ok(m)
+}
+
+fn mask_or(line: &Line, w: &[String], i: &mut usize) -> Result<gbx_terrain::Mask> {
+    let mut parts = vec![mask_and(line, w, i)?];
+    while w.get(*i).map(|s| s.eq_ignore_ascii_case("or")) == Some(true) {
+        *i += 1;
+        parts.push(mask_and(line, w, i)?);
+    }
+    Ok(if parts.len() == 1 {
+        parts.pop().expect("acabou de ser testado")
+    } else {
+        gbx_terrain::Mask::Or(parts)
+    })
+}
+
+fn mask_and(line: &Line, w: &[String], i: &mut usize) -> Result<gbx_terrain::Mask> {
+    let mut parts = vec![mask_unary(line, w, i)?];
+    while w.get(*i).map(|s| s.eq_ignore_ascii_case("and")) == Some(true) {
+        *i += 1;
+        parts.push(mask_unary(line, w, i)?);
+    }
+    Ok(if parts.len() == 1 {
+        parts.pop().expect("acabou de ser testado")
+    } else {
+        gbx_terrain::Mask::And(parts)
+    })
+}
+
+fn mask_unary(line: &Line, w: &[String], i: &mut usize) -> Result<gbx_terrain::Mask> {
+    if w.get(*i).map(|s| s.eq_ignore_ascii_case("not")) == Some(true) {
+        *i += 1;
+        return Ok(gbx_terrain::Mask::Not(Box::new(mask_unary(line, w, i)?)));
+    }
+    mask_atom(line, w, i)
+}
+
+fn mask_atom(line: &Line, w: &[String], i: &mut usize) -> Result<gbx_terrain::Mask> {
+    use gbx_terrain::Mask;
+    let head = w
+        .get(*i)
+        .ok_or_else(|| line.error("faltou a máscara: use all, disc, ring ou rect"))?
+        .to_ascii_lowercase();
+    *i += 1;
+    let num = |i: &mut usize| -> Result<f64> {
+        let s = w
+            .get(*i)
+            .ok_or_else(|| line.error(format!("`{head}` precisa de mais um número")))?;
+        *i += 1;
+        Ok(line.number(s)?)
+    };
+    let ponto = |i: &mut usize| -> Result<V2> {
+        let s = w
+            .get(*i)
+            .ok_or_else(|| line.error(format!("`{head}` precisa de um ponto `x,z`")))?;
+        *i += 1;
+        let (a, b) = s
+            .split_once(',')
+            .ok_or_else(|| line.error(format!("`{s}` não é um ponto `x,z`")))?;
+        Ok(V2::new(line.number(a)?, line.number(b)?))
+    };
+    match head.as_str() {
+        "all" => Ok(Mask::All),
+        "disc" => {
+            let center = ponto(i)?;
+            let radius = num(i)?;
+            let soft = num(i)?;
+            Ok(Mask::Disc {
+                center,
+                radius,
+                soft,
+            })
+        }
+        "ring" => {
+            let center = ponto(i)?;
+            let inner = num(i)?;
+            let outer = num(i)?;
+            let soft = num(i)?;
+            if outer < inner {
+                return Err(line
+                    .error(format!("anel invertido: interno {inner}, externo {outer}"))
+                    .into());
+            }
+            Ok(Mask::Ring {
+                center,
+                inner,
+                outer,
+                soft,
+            })
+        }
+        "rect" => {
+            let a = ponto(i)?;
+            let b = ponto(i)?;
+            let soft = num(i)?;
+            Ok(Mask::Rect {
+                min: V2::new(a.x.min(b.x), a.y.min(b.y)),
+                max: V2::new(a.x.max(b.x), a.y.max(b.y)),
+                soft,
+            })
+        }
+        other => Err(line
+            .error(format!(
+                "`{other}` não é uma máscara; use all, disc, ring ou rect"
+            ))
+            .into()),
+    }
+}
+
+/// Uma linha dentro de um bloco `terrain`.
+fn terrain_line(
+    line: &Line,
+    tb: &mut TerrainBlock,
+    palette: &BTreeMap<String, Srgb>,
+) -> Result<()> {
+    use gbx_terrain::{Layer, Mask, Paint};
+    let verb = line.verb();
+    let w = line.rest().to_vec();
+    let n = |i: usize| -> Result<f64> {
+        let s = w
+            .get(i)
+            .ok_or_else(|| line.error(format!("`{verb}` precisa de um número")))?;
+        Ok(line.number(s)?)
+    };
+    // Máscara a partir da palavra `i`; sem palavra nenhuma, vale tudo.
+    let mask_from = |i: usize| -> Result<Mask> {
+        if w.len() <= i {
+            return Ok(Mask::All);
+        }
+        mask_parse(line, &w[i..])
+    };
+    match verb.as_str() {
+        "add" => tb.spec.layers.push(Layer::Add {
+            height: n(0)?,
+            mask: mask_from(1)?,
+        }),
+        "noise" => {
+            let desconhecidos = line.unknown_pairs(&["amp", "freq", "oct", "gain", "lac"]);
+            if !desconhecidos.is_empty() {
+                return Err(line
+                    .error(format!(
+                        "parâmetro desconhecido em `noise`: {}; use amp, freq, oct, gain, lac",
+                        desconhecidos.join(", ")
+                    ))
+                    .into());
+            }
+            let fbm = gbx_core::noise::Fbm::default()
+                .octaves(line.num_or("oct", 4.0)?.clamp(1.0, 8.0) as u32)
+                .frequency(line.num_or("freq", 0.05)?)
+                .gain(line.num_or("gain", 0.5)?)
+                .lacunarity(line.num_or("lac", 2.0)?);
+            // `ridged` é palavra solta, não par: ou está lá ou não está.
+            let ridged = w.iter().any(|s| s.eq_ignore_ascii_case("ridged"));
+            let resto: Vec<String> = w
+                .iter()
+                .filter(|s| !s.eq_ignore_ascii_case("ridged"))
+                .cloned()
+                .collect();
+            let mask = if resto.is_empty() {
+                Mask::All
+            } else {
+                mask_parse(line, &resto)?
+            };
+            tb.spec.layers.push(Layer::Noise {
+                amp: line.num_or("amp", 1.0)?,
+                fbm,
+                ridged,
+                mask,
+            });
+        }
+        "scale" => tb.spec.layers.push(Layer::Scale {
+            factor: n(0)?,
+            mask: mask_from(1)?,
+        }),
+        // `flatten auto <máscara>` mede a cota que já existe no centro. É o
+        // que se quer quase sempre: quem põe um templo num morro não sabe de
+        // cabeça a cota do morro.
+        "flatten" => {
+            let auto = w
+                .first()
+                .map(|s| s.eq_ignore_ascii_case("auto"))
+                .unwrap_or(false);
+            tb.spec.layers.push(Layer::Flatten {
+                height: if auto { None } else { Some(n(0)?) },
+                mask: mask_from(1)?,
+            });
+        }
+        "terrace" => {
+            let step = n(0)?;
+            if step <= 0.0 {
+                return Err(line.error("`terrace` precisa de um degrau positivo").into());
+            }
+            tb.spec.layers.push(Layer::Terrace { step });
+        }
+        "clip" => tb.spec.clip = Some(mask_from(0)?),
+        "skirt" => tb.spec.skirt = Some(n(0)?),
+        "tint" => {
+            let texto = w
+                .first()
+                .ok_or_else(|| line.error("`tint` precisa de uma cor"))?;
+            let color = match palette.get(texto) {
+                Some(c) => *c,
+                None => Srgb::parse(texto)
+                    .ok_or_else(|| line.error(format!("cor desconhecida: `{texto}`")))?,
+            };
+            let mut p = Paint {
+                color,
+                ..Default::default()
+            };
+            let mut i = 1usize;
+            while i < w.len() {
+                match w[i].to_ascii_lowercase().as_str() {
+                    "below" => {
+                        p.height.1 = line.number(&w[i + 1])?;
+                        i += 2;
+                    }
+                    "above" => {
+                        p.height.0 = line.number(&w[i + 1])?;
+                        i += 2;
+                    }
+                    "slope" => {
+                        p.slope = (line.number(&w[i + 1])?, line.number(&w[i + 2])?);
+                        i += 3;
+                    }
+                    "where" => {
+                        p.mask = mask_parse(line, &w[i + 1..])?;
+                        i = w.len();
+                    }
+                    other => {
+                        return Err(line
+                            .error(format!(
+                                "`{other}` não é filtro de `tint`; use below, above, slope ou where"
+                            ))
+                            .into())
+                    }
+                }
+            }
+            tb.spec.paints.push(p);
+        }
+        other => {
+            return Err(line
+                .error(format!(
+                    "`{other}` não é camada de `terrain`; use add, noise, scale, flatten, \
+terrace, clip, skirt ou tint"
+                ))
+                .into())
+        }
+    }
+    Ok(())
+}
+
 /// Uma linha dentro de um bloco `scatter`.
 fn scatter_line(line: &Line, s: &mut ScatterBlock) -> Result<()> {
     let verb = line.verb();
@@ -1310,6 +1638,27 @@ fn scatter_line(line: &Line, s: &mut ScatterBlock) -> Result<()> {
                 return Err(line.error("`tilt` é em graus, de 0 a 45").into());
             }
             s.options.tilt = v;
+        }
+        // `at x,z [giro]`: ponto escolhido à mão. Uma linha por ponto.
+        //
+        // É o mesmo pouso por raio do espalhamento, sem sorteio. Num terreno
+        // com relevo a cota sai do ruído e muda com a semente; escrever a
+        // altura à mão seria um número que para de valer na primeira mexida.
+        "at" => {
+            let w = words
+                .first()
+                .ok_or_else(|| line.error("`at` precisa de um ponto `x,z`"))?;
+            let (a, b) = w
+                .split_once(',')
+                .ok_or_else(|| line.error(format!("`{w}` não é um ponto `x,z`")))?;
+            s.options
+                .points
+                .push(V2::new(line.number(a)?, line.number(b)?));
+            let giro = match words.get(1) {
+                None => 0.0,
+                Some(g) => line.number(g)?,
+            };
+            s.options.yaws.push(giro);
         }
         "area" => s.options.area = Some(region::parse(line, &words)?),
         other => {

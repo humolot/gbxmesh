@@ -109,7 +109,7 @@ pub fn perlin2(x: f64, y: f64, seed: i64) -> f64 {
 }
 
 /// Parâmetros de ruído fractal.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fbm {
     /// Quantas camadas somar. 1 a 8 é a faixa útil.
     pub octaves: u32,

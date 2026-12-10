@@ -19,7 +19,7 @@
 //! é trabalho próprio, e o relatório diz quantas cópias foram recusadas e por
 //! qual motivo em vez de fingir que coube tudo.
 
-use gbx_core::{Axis, Rng, V3, Xform};
+use gbx_core::{Axis, Rng, V2, V3, Xform};
 use gbx_mesh::Mesh;
 use gbx_remesh::Bvh;
 use serde_json::{json, Value};
@@ -47,6 +47,16 @@ pub struct ScatterOptions {
     pub slope_max: f64,
     /// Inclinação aleatória máxima da peça, em graus.
     pub tilt: f64,
+    /// Pontos escolhidos à mão. Com a lista cheia, não há sorteio: cada ponto
+    /// é pousado onde está, e `count`, `spacing` e `area` não valem.
+    ///
+    /// É a contrapartida deliberada do espalhamento. Num terreno com relevo,
+    /// um templo não pode ser posicionado por altura escrita à mão — a cota
+    /// sai do ruído, e ela muda quando a semente muda. Pousar por raio no
+    /// ponto resolve isso de uma vez.
+    pub points: Vec<V2>,
+    /// Giro fixo por ponto, em graus. Vale só no modo de pontos.
+    pub yaws: Vec<f64>,
 }
 
 impl Default for ScatterOptions {
@@ -61,6 +71,8 @@ impl Default for ScatterOptions {
             sink: 0.0,
             slope_max: 90.0,
             tilt: 0.0,
+            points: Vec::new(),
+            yaws: Vec::new(),
         }
     }
 }
@@ -158,6 +170,11 @@ pub fn scatter(prop: &Mesh, target: &Mesh, o: &ScatterOptions, name: &str) -> (M
     let Some(mut bounds) = target.bounds() else {
         return (Mesh::default(), report);
     };
+    let bvh = Bvh::build(target);
+    let top = bounds.max.y + (bounds.size().y.max(1.0)) * 0.5 + 1.0;
+    let reach = top - bounds.min.y + 1.0;
+    let down = V3::new(0.0, -1.0, 0.0);
+    let cos_limit = o.slope_max.clamp(0.0, 90.0).to_radians().cos();
     // Sorteia DENTRO da área, não no terreno inteiro.
     //
     // Sem isto, espalhar 48 cerejeiras num bosque de 27 m sobre uma ilha de 90
@@ -178,11 +195,48 @@ pub fn scatter(prop: &Mesh, target: &Mesh, o: &ScatterOptions, name: &str) -> (M
     }
     report.sampled_fraction = ((bounds.max.x - bounds.min.x) * (bounds.max.z - bounds.min.z))
         / (full_x * full_z).max(1e-9);
-    let bvh = Bvh::build(target);
-    let top = bounds.max.y + (bounds.size().y.max(1.0)) * 0.5 + 1.0;
-    let reach = top - bounds.min.y + 1.0;
-    let down = V3::new(0.0, -1.0, 0.0);
-    let cos_limit = o.slope_max.clamp(0.0, 90.0).to_radians().cos();
+
+    // Modo de pontos: nada de sorteio, nada de recorte.
+    if !o.points.is_empty() {
+        report.asked = o.points.len();
+        let mut postas = Vec::with_capacity(o.points.len());
+        // Cutuca o ponto quando o raio bate exatamente numa aresta.
+        //
+        // Quem escreve `at 0,2` escolheu um número redondo, e número redondo
+        // cai em cima da linha da grade com frequência desconfortável. Um
+        // deslocamento de um décimo de milímetro não muda onde a peça fica e
+        // tira o raio da degenerescência.
+        let nudge = (bounds.size().x.max(bounds.size().z)) * 1e-5;
+        let cutucadas = [
+            V2::ZERO,
+            V2::new(nudge, nudge),
+            V2::new(-nudge, nudge),
+            V2::new(nudge, -nudge),
+        ];
+        for (k, pt) in o.points.iter().enumerate() {
+            let Some(hit) = cutucadas
+                .iter()
+                .find_map(|d| bvh.hit(V3::new(pt.x + d.x, top, pt.y + d.y), down, reach))
+            else {
+                report.missed_target += 1;
+                continue;
+            };
+            if hit.normal.y < cos_limit {
+                report.too_steep += 1;
+                continue;
+            }
+            let size = o.scale.0;
+            let giro = o.yaws.get(k).copied().unwrap_or(0.0);
+            let xf = Xform::uniform(size).then(Xform::rotate(Axis::Y, giro));
+            let drop = V3::new(0.0, o.sink * size, 0.0);
+            postas.push(xf.then(Xform::translate(hit.point - drop)));
+        }
+        report.placed = postas.len();
+        report.attempts = o.points.len();
+        report.sampled_fraction = 1.0;
+        let copies: Vec<Mesh> = postas.iter().map(|x| prop.clone().transformed(x)).collect();
+        return (Mesh::join(copies.iter()).named(name), report);
+    }
 
     let mut rng = Rng::stream(o.seed, "scatter");
     let mut grid = Spacing::new(o.spacing);

@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 
 use crate::region::Region;
 use crate::scatter::ScatterOptions;
+use gbx_terrain::Terrain as TerrainSpec;
 
 /// Quantas entradas um nó aceita.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +60,11 @@ pub enum Op {
     },
     /// Grade de voxels malhada por faces de fronteira.
     Voxels { grid: Arc<VoxelGrid>, greedy: bool },
+    /// Campo de altura montado por camadas.
+    ///
+    /// `Arc` pelo mesmo motivo do campo de distância: a receita é grande e o
+    /// grafo deduplica por conteúdo.
+    Terrain { spec: Arc<TerrainSpec> },
 
     // -------------------------------------------------------- modificadores
     /// Transformação afim completa. Mover, escalar e girar colapsam aqui, então
@@ -102,7 +108,9 @@ impl Op {
         match self {
             Cube { .. } | Plane { .. } | Grid { .. } | Sphere { .. } | Icosphere { .. }
             | Cylinder { .. } | Cone { .. } | Frustum { .. } | Capsule { .. } | Torus { .. }
-            | Lathe { .. } | Tube { .. } | Field { .. } | Voxels { .. } => Arity::Source,
+            | Lathe { .. } | Tube { .. } | Field { .. } | Voxels { .. } | Terrain { .. } => {
+                Arity::Source
+            }
             Join => Arity::Variadic,
             Scatter { .. } => Arity::Binary,
             _ => Arity::Unary,
@@ -145,6 +153,7 @@ impl Op {
             Decimate { .. } => "decimate",
             Collide { .. } => "collide",
             Join => "join",
+            Terrain { .. } => "terrain",
             Scatter { .. } => "scatter",
         }
     }
@@ -265,6 +274,7 @@ impl Op {
                     Collision::Auto => "auto",
                 });
             }
+            Terrain { spec } => spec.hash_into(h),
             Scatter { options, name } => {
                 let o = options.as_ref();
                 h.usize(o.count)
@@ -277,6 +287,14 @@ impl Op {
                     .f64(o.tilt)
                     .str(name);
                 h.usize(o.yaw as usize);
+                h.usize(o.points.len());
+                for p in &o.points {
+                    h.f64(p.x).f64(p.y);
+                }
+                h.usize(o.yaws.len());
+                for y in &o.yaws {
+                    h.f64(*y);
+                }
                 match &o.area {
                     None => {
                         h.str("sem-area");
@@ -301,7 +319,10 @@ impl Op {
 
     /// A operação tem relatório próprio?
     pub fn reports(&self) -> bool {
-        matches!(self, Op::Scatter { .. } | Op::Decimate { .. })
+        matches!(
+            self,
+            Op::Scatter { .. } | Op::Decimate { .. } | Op::Terrain { .. }
+        )
     }
 
     /// Avalia e devolve também o que a operação tem a contar.
@@ -313,6 +334,10 @@ impl Op {
     pub fn eval_reporting(&self, inputs: &[Mesh]) -> (Mesh, Option<Value>) {
         use Op::*;
         match self {
+            Terrain { spec } => {
+                let (m, r) = spec.build();
+                (m, Some(r.to_json()))
+            }
             Scatter { options, name } => {
                 let (m, r) = crate::scatter::scatter(&inputs[0], &inputs[1], options, name);
                 let mut v = r.to_json();
@@ -410,7 +435,7 @@ impl Op {
             FlatNormals => one().with_flat_normals(),
             SmoothNormals { crease_degrees } => one().with_smooth_normals(*crease_degrees),
             Pivot { pivot, parent } => set_pivot(&one(), *pivot, parent.as_deref()),
-            Decimate { .. } => self.eval_reporting(inputs).0,
+            Decimate { .. } | Terrain { .. } => self.eval_reporting(inputs).0,
             Collide { kind } => {
                 let m = one();
                 // O nome da parte do proxy já diz o tipo; o nó do glTF sai com
@@ -500,6 +525,7 @@ impl Op {
                 json!({"budget": budget, "crease_degrees": crease_degrees})
             }
             Collide { kind } => json!({"kind": format!("{kind:?}").to_lowercase()}),
+            Terrain { spec } => spec.to_json(),
             Scatter { options, name } => json!({
                 "name": name,
                 "count": options.count,
@@ -510,6 +536,7 @@ impl Op {
                 "sink": options.sink,
                 "slope_max": options.slope_max,
                 "tilt": options.tilt,
+                "points": options.points.len(),
                 "area": options.area.as_ref().map(|a| a.to_json()),
             }),
             OnGround | Centered | Standing | Flip | Outward | FlatNormals | Join => json!({}),
