@@ -4,10 +4,11 @@
 números, exportados em formato que uma engine carrega. Sem GPU obrigatória, sem
 navegador, sem Python, sem Blender.
 
-> Estado: **fases 0, 1 e 2 de 10** — fundação de malha e exportação, grafo de
-> operações com cache, linguagem `.gbx`, e os malhadores rápidos: campo de
-> distância em banda estreita e caminho voxel. O plano completo, com portão
-> numérico por fase, está em [`GBXMESH.md`](GBXMESH.md).
+> Estado: **fases 0 a 3 de 10** — fundação de malha e exportação, grafo de
+> operações com cache, linguagem `.gbx`, malhadores rápidos (campo de distância
+> em banda estreita e voxel) e a saída pronta: orçamento de triângulos, níveis de
+> detalhe com desvio medido, proxy de colisão e manifesto. O plano completo, com
+> portão numérico por fase, está em [`GBXMESH.md`](GBXMESH.md).
 
 ## O que já funciona
 
@@ -78,6 +79,27 @@ resultado com as regiões provadamente vazias nunca amostradas. O arnês de IoU
 existe para as fases em que isso **deixa** de valer (decimação, resolução
 adaptativa, ajuste por referência).
 
+**Portão da fase 3** — orçamento por parte respeitado com desvio reportado, e
+artefatos de um personagem em no máximo 12 MB. A `criatura` com
+`model budget 24000`, `lod 8000 3000 1000` e `collision auto`:
+
+| saída | triângulos | arquivo | desvio máximo | relativo |
+| --- | ---: | ---: | ---: | ---: |
+| `model` | 24.000 | 552 KB | — | — |
+| `lod1` | 8.000 | 185 KB | **1,29 mm** | 0,075% |
+| `lod2` | 3.000 | 71 KB | **2,24 mm** | 0,130% |
+| `lod3` | 1.000 | 27 KB | **5,50 mm** | 0,319% |
+| `collision` | 866 | 94 KB | casco, inflação 2,59 | — |
+
+**Total: 0,93 MB** contra o teto de 12 MB. No `robot`, de sete partes, o
+orçamento de 900 triângulos é dividido pela contagem de cada parte e respeitado
+parte por parte, com o piso de 12 triângulos (uma caixa fechada) aplicado às
+peças pequenas e registrado no relatório.
+
+O desvio é uma **cota inferior da distância de Hausdorff**, por amostragem de
+área nos dois sentidos — amostrar mais pontos só pode aumentar o valor. Chamá-lo
+de "Hausdorff" sem qualificar seria impreciso.
+
 ## Convenções
 
 - **Metro**, **Y para cima**, **frente em +Z**.
@@ -102,6 +124,7 @@ adaptativa, ajuste por referência).
 | `gbx-graph` | Grafo de operações hash-consed, regiões como dado, avaliação paralela por nível, cache de memória e disco |
 | `gbx-field` | Campo de distância compilado em tape, poda por bola de Lipschitz, dual contouring com QEF, silhueta e IoU |
 | `gbx-voxel` | Grade de voxels, malhagem de fronteira, greedy meshing, conversão de campo para voxel |
+| `gbx-remesh` | Decimação QEM com orçamento por parte, desvio de superfície por BVH, cadeia de LOD, casco convexo e caixas de colisão |
 | `gbx-lang` | A linguagem `.gbx` |
 | `gbx-io` | glTF/GLB indexado, OBJ, STL, PLY |
 | `gbxmesh-cli` | A linha de comando |
@@ -109,7 +132,7 @@ adaptativa, ajuste por referência).
 ## Verificação
 
 ```sh
-cargo test --workspace     # 176 testes
+cargo test --workspace     # 223 testes
 cargo clippy --workspace --all-targets
 ```
 
@@ -123,6 +146,10 @@ O cache de disco tem teste de regressão próprio por um motivo: a chave de um n
 é o hash da sua operação com as entradas, e **não** o hash da malha resultante.
 Validar um pelo outro fazia o cache gravar certo e recusar tudo na leitura — zero
 acertos, sempre, sem nenhum sintoma além de lentidão.
+
+A distância ponto-triângulo tem teste por **região de Voronoi** — sete regiões,
+cada uma conferida contra busca por força bruta. Foi assim que um sinal trocado
+no ramo da aresta apareceu: o valor era plausível e errado.
 
 Toda forma de campo tem teste numérico de **1-Lipschitz**, porque é dessa
 propriedade que a poda depende: se `|f(m)| > R` num bloco de raio `R`, nenhum

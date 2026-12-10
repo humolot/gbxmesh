@@ -5,17 +5,18 @@ e os portões por fase; leia este arquivo antes de escrever código.
 
 ## Estado real
 
-Fases 0, 1 e 2 de 10: `gbx-core`, `gbx-mesh`, `gbx-graph`, `gbx-field`,
-`gbx-voxel`, `gbx-lang`, `gbx-io` e `gbxmesh-cli`. Existe a linguagem `.gbx` com
-blocos `part`, `field` e `voxel`, o grafo com cache endereçado por conteúdo, o
-campo de distância compilado em tape com malhagem em banda estreita, o caminho
-voxel com greedy meshing, e o dump `.gbxg` (de mão única: nada lê `.gbxg` de
-volta ainda).
+Fases 0 a 3 de 10: `gbx-core`, `gbx-mesh`, `gbx-graph`, `gbx-field`,
+`gbx-voxel`, `gbx-remesh`, `gbx-lang`, `gbx-io` e `gbxmesh-cli`. Existe a
+linguagem `.gbx` com blocos `part`, `field` e `voxel`, o grafo com cache
+endereçado por conteúdo, o campo de distância compilado em tape com malhagem em
+banda estreita, o caminho voxel com greedy meshing, decimação QEM com orçamento
+por parte, cadeia de LOD com desvio medido, proxy de colisão, manifesto de saída
+e o dump `.gbxg` (de mão única: nada lê `.gbxg` de volta ainda).
 
 **Não existe ainda**: `.gbxs` (script com fórmula, laço e importação),
-renderizador, MCP, decimação e LOD, UV, rig, entrada por imagem, resolução
-adaptativa do campo. Não escreva código como se existissem, e não documente
-capacidade que o checkout não tem.
+renderizador, MCP, UV, rig, entrada por imagem, resolução adaptativa do campo,
+decomposição convexa aproximada (V-HACD), pacote nativo de engine. Não escreva
+código como se existissem, e não documente capacidade que o checkout não tem.
 
 ## Primeiros comandos
 
@@ -81,6 +82,22 @@ cargo run --release -p gbxmesh-cli -- graph models/robot.gbx
 - **Otimização de malhagem se compara contra `reference`**, por IoU de silhueta,
   não por teste de unidade: contagem bate, topologia fecha, volume fica perto, e
   a forma pode estar errada.
+- **Nenhuma redução acontece em silêncio.** Toda função que reduz devolve o que
+  fez: orçamento pedido, resultado, recusas por motivo, desvio em metros. Baixar
+  o orçamento sem avisar ou declarar atingido o que a topologia não permitiu são
+  as duas piores saídas, e as mais tentadoras.
+- **Campo de relatório que não foi medido é `None`, não zero.** Um número
+  fabricado no manifesto é pior que a ausência dele: quem lê não tem como saber
+  que não vale.
+- **Decimação trabalha sobre a malha soldada por posição.** Soldar por chave
+  completa deixa a costura de UV como duas bordas coincidentes, e o algoritmo as
+  colapsa independentemente: a saída vem com arestas de três faces, e o defeito
+  só aparece no relatório de topologia do resultado.
+- **Proxy de colisão nunca pode ficar menor que o objeto.** O casco calculado de
+  pontos extremos é inscrito; a margem de segurança que o corrige é geométrica e
+  provada, não um fator escolhido a dedo.
+- **Distância ponto-geometria tem teste por região**, conferida contra força
+  bruta. Cada ramo dessas rotinas devolve valor plausível quando está errado.
 
 ## Procedência
 

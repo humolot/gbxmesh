@@ -10,6 +10,7 @@ use std::sync::Arc;
 use gbx_core::{Axis, Hasher, Srgb, Xform, V2, V3};
 use gbx_field::{MeshOptions as FieldOptions, Tape};
 use gbx_mesh::{prims, Mesh};
+use gbx_remesh::{Collision, DecimateOptions};
 use gbx_voxel::VoxelGrid;
 use serde_json::{json, Value};
 
@@ -74,6 +75,13 @@ pub enum Op {
     FlatNormals,
     SmoothNormals { crease_degrees: f64 },
     Pivot { pivot: V3, parent: Option<String> },
+    /// Decima até um orçamento de triângulos, parte por parte.
+    ///
+    /// Nunca em silêncio: quem precisa saber se o orçamento foi atingido lê o
+    /// relatório do `gbxmesh build`, que traz o pedido, o resultado e o desvio.
+    Decimate { budget: usize, crease_degrees: f64 },
+    /// Substitui a malha pelo proxy de colisão dela.
+    Collide { kind: Collision },
 
     // ---------------------------------------------------------- combinador
     Join,
@@ -124,6 +132,8 @@ impl Op {
             FlatNormals => "flat_normals",
             SmoothNormals { .. } => "smooth_normals",
             Pivot { .. } => "pivot",
+            Decimate { .. } => "decimate",
+            Collide { .. } => "collide",
             Join => "join",
         }
     }
@@ -234,6 +244,16 @@ impl Op {
                 v3(h, pivot);
                 h.str(parent.as_deref().unwrap_or(""));
             }
+            Decimate { budget, crease_degrees } => {
+                h.usize(*budget).f64(*crease_degrees);
+            }
+            Collide { kind } => {
+                h.str(match kind {
+                    Collision::Hull => "hull",
+                    Collision::Boxes => "boxes",
+                    Collision::Auto => "auto",
+                });
+            }
             OnGround | Centered | Standing | Flip | Outward | FlatNormals | Join => {}
         }
     }
@@ -298,6 +318,23 @@ impl Op {
             FlatNormals => one().with_flat_normals(),
             SmoothNormals { crease_degrees } => one().with_smooth_normals(*crease_degrees),
             Pivot { pivot, parent } => set_pivot(&one(), *pivot, parent.as_deref()),
+            Decimate { budget, crease_degrees } => {
+                let o = DecimateOptions {
+                    crease_degrees: *crease_degrees,
+                    ..Default::default()
+                };
+                gbx_remesh::decimate_parts(&one(), *budget, &o).0
+            }
+            Collide { kind } => {
+                let m = one();
+                // O nome da parte do proxy já diz o tipo; o nó do glTF sai com
+                // `collision_hull` ou `collision_boxes`.
+                gbx_remesh::collision(&m, *kind, gbx_core::Srgb::hex(0x2ECC71))
+                    .map(|(proxy, _)| proxy)
+                    // Forma sem proxy possível (plana, vazia) devolve vazio em
+                    // vez de inventar um colisor degenerado.
+                    .unwrap_or_default()
+            }
             Join => Mesh::join(inputs.iter()),
         }
     }
@@ -372,6 +409,10 @@ impl Op {
             Weld { tolerance } => json!({"tolerance": tolerance}),
             SmoothNormals { crease_degrees } => json!({"crease_degrees": crease_degrees}),
             Pivot { pivot, parent } => json!({"pivot": v3(pivot), "parent": parent}),
+            Decimate { budget, crease_degrees } => {
+                json!({"budget": budget, "crease_degrees": crease_degrees})
+            }
+            Collide { kind } => json!({"kind": format!("{kind:?}").to_lowercase()}),
             OnGround | Centered | Standing | Flip | Outward | FlatNormals | Join => json!({}),
         };
         json!({"op": self.kind(), "params": params})
@@ -399,6 +440,8 @@ impl Op {
                 | PaintRegion { .. }
                 | Field { .. }
                 | Voxels { .. }
+                | Decimate { .. }
+                | Collide { .. }
                 | Join
         )
     }

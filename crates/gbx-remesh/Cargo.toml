@@ -1,0 +1,14 @@
+[package]
+name = "gbx-remesh"
+description = "gbxmesh: decimação QEM com orçamento, medição de desvio, cadeia de LOD e proxies de colisão."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+gbx-core = { workspace = true }
+gbx-mesh = { workspace = true }
+glam = { workspace = true }
+rayon = { workspace = true }

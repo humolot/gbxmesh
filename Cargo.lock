@@ -231,6 +231,7 @@ dependencies = [
  "gbx-core",
  "gbx-field",
  "gbx-mesh",
+ "gbx-remesh",
  "gbx-voxel",
  "rayon",
  "serde_json",
@@ -255,6 +256,7 @@ dependencies = [
  "gbx-field",
  "gbx-graph",
  "gbx-mesh",
+ "gbx-remesh",
  "gbx-voxel",
  "serde_json",
  "thiserror",
@@ -266,6 +268,16 @@ version = "0.1.0"
 dependencies = [
  "gbx-core",
  "glam",
+]
+
+[[package]]
+name = "gbx-remesh"
+version = "0.1.0"
+dependencies = [
+ "gbx-core",
+ "gbx-mesh",
+ "glam",
+ "rayon",
 ]
 
 [[package]]
@@ -290,6 +302,7 @@ dependencies = [
  "gbx-io",
  "gbx-lang",
  "gbx-mesh",
+ "gbx-remesh",
  "serde_json",
 ]
 

@@ -51,6 +51,7 @@ use std::sync::Arc;
 use gbx_core::{Axis, ContentHash, Srgb, Xform, V2, V3};
 use gbx_field::{tape::Id as FieldId, TapeBuilder};
 use gbx_graph::{op, Graph, NodeId, Op};
+use gbx_remesh::Collision;
 use gbx_voxel::{Anchor, VoxelGrid};
 use serde_json::{json, Value};
 
@@ -126,6 +127,14 @@ pub struct Meta {
     pub notes: Vec<String>,
     pub expect: Vec<Expect>,
     pub palette: BTreeMap<String, Srgb>,
+    /// Orçamentos dos níveis de detalhe, em triângulos, do mais caro ao mais barato.
+    ///
+    /// São **absolutos e escritos**, não frações deduzidas da contagem final.
+    /// Fração exigiria avaliar o grafo para saber o orçamento, e um número que o
+    /// autor não escreveu é um número que ele não controla.
+    pub lod: Vec<usize>,
+    /// Proxy de colisão pedido.
+    pub collision: Option<Collision>,
 }
 
 impl Meta {
@@ -140,6 +149,8 @@ impl Meta {
                 let b = c.to_rgba8().0;
                 (k.clone(), json!(format!("#{:02X}{:02X}{:02X}", b[0], b[1], b[2])))
             }).collect::<serde_json::Map<_, _>>(),
+            "lod": self.lod,
+            "collision": self.collision.map(|c| format!("{c:?}").to_lowercase()),
         })
     }
 }
@@ -245,7 +256,7 @@ const VOXEL_VERBS: &[&str] = &["pal", "layer", "row"];
 /// só um modificador de verdade fecha o bloco, e o resto é erro do bloco.
 const MODIFIER_VERBS: &[&str] = &[
     "move", "scale", "rotate", "mirror", "material", "paint", "drop", "ground", "center",
-    "standing", "flip", "outward", "weld", "flat", "smooth", "pivot",
+    "standing", "flip", "outward", "weld", "flat", "smooth", "pivot", "budget",
 ];
 
 struct Builder {
@@ -525,6 +536,18 @@ impl Builder {
                     None => 45.0,
                 },
             },
+            "budget" => {
+                let budget = line.count(
+                    r.first()
+                        .ok_or_else(|| line.error("`budget` precisa de um número de triângulos"))?,
+                    "budget",
+                )?;
+                self.check_pairs(line, &["crease"])?;
+                Op::Decimate {
+                    budget,
+                    crease_degrees: line.num_or("crease", 45.0)?,
+                }
+            }
             "pivot" => {
                 let pivot = line.vec3(
                     r.first()
@@ -924,6 +947,38 @@ pub fn parse(src: &str) -> Result<Model> {
                 }));
             }
 
+            "lod" => {
+                b.close_block(line.number)?;
+                if r.is_empty() {
+                    return Err(line
+                        .error(
+                            "`lod` precisa de um orçamento por nível, do mais caro ao mais \
+barato: `lod 8000 3000 1000`",
+                        )
+                        .into());
+                }
+                let mut budgets = Vec::with_capacity(r.len());
+                for w in &r {
+                    budgets.push(line.count(w, "orçamento de LOD")?);
+                }
+                if budgets.windows(2).any(|w| w[1] >= w[0]) {
+                    return Err(line
+                        .error("os orçamentos de LOD têm de cair a cada nível")
+                        .into());
+                }
+                b.meta.lod = budgets;
+            }
+
+            "collision" => {
+                b.close_block(line.number)?;
+                let kind = r
+                    .first()
+                    .ok_or_else(|| line.error("`collision` precisa de hull, boxes ou auto"))?;
+                b.meta.collision = Some(Collision::parse(kind).ok_or_else(|| {
+                    line.error(format!("`{kind}`: use hull, boxes ou auto"))
+                })?);
+            }
+
             "model" => {
                 b.close_block(line.number)?;
                 if r.is_empty() {
@@ -1039,6 +1094,23 @@ segunda — abra outra `part`",
     let joined = b.graph.join(&nodes)?;
     let out = b.graph.pipeline(joined, model_ops)?;
     b.graph.set_output("model", out)?;
+
+    // LOD e colisão são saídas nomeadas do mesmo grafo, não um passo separado:
+    // assim cada nível entra no cache por conteúdo como qualquer outro nó.
+    for (i, budget) in b.meta.lod.clone().into_iter().enumerate() {
+        let node = b.graph.modify(
+            out,
+            Op::Decimate {
+                budget,
+                crease_degrees: 45.0,
+            },
+        )?;
+        b.graph.set_output(&format!("lod{}", i + 1), node)?;
+    }
+    if let Some(kind) = b.meta.collision {
+        let node = b.graph.modify(out, Op::Collide { kind })?;
+        b.graph.set_output("collision", node)?;
+    }
 
     Ok(Model {
         graph: b.graph,
@@ -1534,6 +1606,111 @@ field b res=0.05
         // Mas são duas partes, com nomes diferentes.
         let m = model.graph.eval_main(&Cache::memory_only()).unwrap().mesh;
         assert_eq!(m.parts().len(), 2);
+    }
+
+    #[test]
+    fn budget_decimates_a_part() {
+        let src = "
+part bola
+  sphere r=0.5 seg=48 rings=24
+  budget 400
+";
+        let m = build(src);
+        assert!(m.triangle_count() <= 400, "{}", m.triangle_count());
+        let t = m.topology();
+        assert_eq!(t.open_edges, 0, "{t:?}");
+        assert_eq!(t.components, 1, "{t:?}");
+        assert!(m.volume() > 0.0);
+    }
+
+    #[test]
+    fn model_budget_spreads_across_parts() {
+        let src = "
+part a
+  sphere r=0.5 seg=48 rings=24
+part b
+  sphere r=0.2 seg=24 rings=12
+  move 2 0 0
+model budget 600
+";
+        let m = build(src);
+        assert!(m.triangle_count() <= 600, "{}", m.triangle_count());
+        assert_eq!(m.parts().len(), 2, "as partes continuam separadas");
+        assert_eq!(m.topology().components, 2);
+        // A parte maior ficou com a maior fatia.
+        let a = m.part("a").unwrap().triangle_count();
+        let b = m.part("b").unwrap().triangle_count();
+        assert!(a > b, "a={a}, b={b}");
+    }
+
+    #[test]
+    fn lod_and_collision_become_named_outputs() {
+        let src = "
+part bola
+  sphere r=0.5 seg=48 rings=24
+lod 800 300 100
+collision hull
+";
+        let model = parse(src).unwrap();
+        assert_eq!(model.meta.lod, vec![800, 300, 100]);
+        assert_eq!(model.meta.collision, Some(Collision::Hull));
+        let names: Vec<&str> = model
+            .graph
+            .outputs()
+            .iter()
+            .map(|(n, _)| n.as_str())
+            .collect();
+        assert_eq!(names, vec!["model", "lod1", "lod2", "lod3", "collision"]);
+
+        // Cada saída avalia pelo mesmo cache do grafo.
+        let cache = Cache::memory_only();
+        let base = model.graph.eval_main(&cache).unwrap().mesh;
+        let mut last = base.triangle_count();
+        for (i, budget) in [800usize, 300, 100].into_iter().enumerate() {
+            let node = model.graph.output(&format!("lod{}", i + 1)).unwrap();
+            let m = model.graph.eval(node, &cache).unwrap().mesh;
+            assert!(m.triangle_count() <= budget, "lod{}: {}", i + 1, m.triangle_count());
+            assert!(m.triangle_count() < last);
+            last = m.triangle_count();
+        }
+        let col = model
+            .graph
+            .eval(model.graph.output("collision").unwrap(), &cache)
+            .unwrap()
+            .mesh;
+        assert!(!col.is_empty());
+        assert_eq!(col.parts()[0].name, "collision_hull", "o nome diz o tipo");
+    }
+
+    #[test]
+    fn lod_budgets_must_fall() {
+        let e = fails("part a\n  sphere r=1\nlod 100 300");
+        assert!(e.contains("têm de cair"), "{e}");
+        let e = fails("part a\n  sphere r=1\nlod 100 100");
+        assert!(e.contains("têm de cair"), "{e}");
+        assert!(fails("part a\n  sphere r=1\nlod").contains("orçamento por nível"));
+        assert!(fails("part a\n  sphere r=1\nlod dez").contains("inteiro"));
+    }
+
+    #[test]
+    fn collision_kinds_and_errors() {
+        for (kind, want) in [
+            ("hull", Collision::Hull),
+            ("boxes", Collision::Boxes),
+            ("auto", Collision::Auto),
+        ] {
+            let src = format!("part a\n  sphere r=1\ncollision {kind}");
+            assert_eq!(parse(&src).unwrap().meta.collision, Some(want));
+        }
+        assert!(fails("part a\n  sphere r=1\ncollision vhacd").contains("hull, boxes ou auto"));
+        assert!(fails("part a\n  sphere r=1\ncollision").contains("precisa de hull"));
+    }
+
+    #[test]
+    fn budget_errors_are_specific() {
+        assert!(fails("part a\n  cube\n  budget").contains("número de triângulos"));
+        assert!(fails("part a\n  cube\n  budget dez").contains("inteiro"));
+        assert!(fails("part a\n  cube\n  budget 10 creas=60").contains("parâmetro desconhecido"));
     }
 
     #[test]

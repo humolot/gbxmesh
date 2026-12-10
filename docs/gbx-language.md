@@ -203,6 +203,55 @@ Regras de ofício do formato, que o motor não impõe mas o resultado cobra:
 
 As duas abrem um bloco: as linhas seguintes modificam a nova parte.
 
+## Orçamento, níveis de detalhe e colisão
+
+```gbx
+part bola
+  sphere r=0.5 seg=48 rings=24
+  budget 400           // orçamento desta parte
+
+model budget 24000     // orçamento do conjunto, dividido entre as partes
+lod 8000 3000 1000     // níveis, do mais caro ao mais barato
+collision auto         // hull | boxes | auto
+```
+
+| Instrução | Efeito |
+| --- | --- |
+| `budget <n> [crease=45]` | Decima a parte até `n` triângulos |
+| `model budget <n>` | Decima o conjunto, dividindo `n` entre as partes pela contagem de cada uma |
+| `lod <n> <n> ...` | Níveis de detalhe. Orçamentos **absolutos**, em ordem decrescente |
+| `collision hull\|boxes\|auto` | Proxy de colisão |
+
+**Os orçamentos de LOD são números escritos, não frações.** Fração exigiria
+avaliar o grafo para saber o orçamento final, e um número que o autor não
+escreveu é um número que ele não controla.
+
+Cada nível e o colisor são **saídas nomeadas do mesmo grafo** (`lod1`, `lod2`,
+`collision`), então passam pelo cache por conteúdo como qualquer outro nó, e cada
+nível é decimado a partir do original — nunca em cascata, que acumularia o erro
+dos níveis acima.
+
+Nada é reduzido em silêncio: o relatório do `build` traz o orçamento pedido, o
+resultado por parte, quantos colapsos foram recusados e por qual motivo, e o
+desvio medido em metros de cada nível.
+
+### Sobre `collision auto`
+
+Compara casco convexo e caixas por parte e escolhe **a de menor inflação** —
+o quanto o proxy é maior que a malha. Numa figura em pé o casco infla cerca de
+2,5× e uma caixa única 6×; a regra antiga, de limiar, escolhia a caixa.
+
+O casco é escalado para fora pelo fator que **prova** cobertura: se cada plano de
+face está a pelo menos `r` do centróide e nenhum vértice estava mais de `e` para
+fora, escalar por `1 + e/r` move cada plano para fora em pelo menos `e`. Um
+colisor menor que o objeto deixa coisa atravessar, e esse defeito só aparece no
+jogo.
+
+**Decomposição convexa aproximada não existe.** É o que faria uma forma côncava
+virar um punhado de convexos justos; o algoritmo de referência é o V-HACD e é
+trabalho de fase própria. Para forma côncava o relatório diz `tight: false`, e é
+informação, não desculpa.
+
 ## Operações finais
 
 `model <modificador>` aplica ao conjunto já montado, não a uma parte:

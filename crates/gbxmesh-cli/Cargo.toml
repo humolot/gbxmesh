@@ -18,6 +18,7 @@ gbx-io = { workspace = true }
 gbx-graph = { workspace = true }
 gbx-lang = { workspace = true }
 gbx-field = { workspace = true }
+gbx-remesh = { workspace = true }
 clap = { workspace = true }
 anyhow = { workspace = true }
 serde_json = { workspace = true }

@@ -39,3 +39,9 @@ field corpo res=0.012 blend=0.035
   smooth 55
 
 model standing
+// Orçamento do nível base e a cadeia de LOD, em triângulos ABSOLUTOS. Fração
+// exigiria avaliar o grafo para saber o orçamento, e um número que o autor não
+// escreveu é um número que ele não controla.
+model budget 24000
+lod 8000 3000 1000
+collision auto

@@ -16,6 +16,7 @@ gbx-io    = { path = "crates/gbx-io" }
 gbx-graph = { path = "crates/gbx-graph" }
 gbx-field = { path = "crates/gbx-field" }
 gbx-voxel = { path = "crates/gbx-voxel" }
+gbx-remesh = { path = "crates/gbx-remesh" }
 gbx-lang  = { path = "crates/gbx-lang" }
 
 glam = { version = "0.29", default-features = false, features = ["std"] }

@@ -15,6 +15,7 @@ use gbx_io::Format;
 use gbx_mesh::{prims, Mesh};
 
 mod demos;
+mod manifest;
 mod report;
 
 use report::TriangleCount as _;
@@ -250,6 +251,43 @@ fn write_all(mesh: &Mesh, out: &Path, stem: &str, formats: &[Format]) -> Result<
     Ok(artifacts)
 }
 
+/// Relatório de colisão reconstruído a partir do proxy já avaliado.
+///
+/// O nó do grafo devolve só a malha; os números do proxy (volume, inflação) são
+/// recalculados aqui para o manifesto, em vez de atravessarem o cache.
+fn collision_report(source: &Mesh, proxy: &Mesh) -> Option<gbx_remesh::CollisionReport> {
+    if proxy.is_empty() {
+        return None;
+    }
+    let source_volume = source.volume().abs();
+    let volume = proxy.volume().abs();
+    let inflation = if source_volume > 0.0 {
+        volume / source_volume
+    } else {
+        f64::INFINITY
+    };
+    // O tipo vem do nome da parte que o proxy carrega, não de palpite pela
+    // contagem de partes — que estava sempre errado.
+    let kind = match proxy.parts_or_whole().first().map(|p| p.name.clone()) {
+        Some(n) if n.contains("boxes") => "part_boxes",
+        Some(n) if n.contains("hull") => "convex_hull",
+        _ => "unknown",
+    };
+    Some(gbx_remesh::CollisionReport {
+        kind: kind.to_string(),
+        triangles: proxy.triangle_count(),
+        volume,
+        source_volume,
+        inflation,
+        // A folga e a margem são medidas no crate de colisão. Aqui o proxy já
+        // veio pronto do grafo, possivelmente do cache: `None` é a resposta
+        // honesta, e o manifesto omite o campo.
+        max_outside: None,
+        safety_scale: None,
+        tight: inflation.is_finite() && inflation <= 1.5,
+    })
+}
+
 fn stem_of(path: &Path) -> String {
     path.file_stem()
         .and_then(|s| s.to_str())
@@ -282,13 +320,60 @@ fn main() -> Result<()> {
             let formats = parse_formats(formats)?;
             let cache = cache_for(model, *no_cache, cache_dir.as_deref());
             let (parsed, ev, parse_millis) = evaluate(model, &cache)?;
-            let artifacts = write_all(&ev.mesh, out, &stem_of(model), &formats)?;
-            let r = report::with_model(
-                report::with_artifacts(report::of(&ev.mesh), &artifacts),
+            let stem = stem_of(model);
+            let artifacts = write_all(&ev.mesh, out, &stem, &formats)?;
+
+            // Saídas nomeadas além de `model`: níveis de detalhe e colisão. Cada
+            // uma é um nó do grafo, então passa pelo mesmo cache.
+            let mut entries = vec![manifest::Artifact {
+                name: "model".to_string(),
+                path: artifacts[0].0.clone(),
+                bytes: artifacts[0].1,
+                mesh: ev.mesh.clone(),
+                deviation: None,
+                collision: None,
+            }];
+            let main_format = formats[0];
+            for (name, node) in parsed.graph.outputs() {
+                if name == "model" {
+                    continue;
+                }
+                let sub = parsed.graph.eval(*node, &cache)?;
+                let path = out.join(format!("{stem}.{name}.{}", main_format.extension()));
+                gbx_io::write(&sub.mesh, &path)
+                    .with_context(|| format!("falhou escrevendo {}", path.display()))?;
+                let bytes = std::fs::metadata(&path)?.len() as usize;
+                let is_collision = name == "collision";
+                entries.push(manifest::Artifact {
+                    name: name.clone(),
+                    path: path.display().to_string(),
+                    bytes,
+                    deviation: (!is_collision && !sub.mesh.is_empty())
+                        .then(|| gbx_remesh::measure(&ev.mesh, &sub.mesh, 4_000)),
+                    collision: is_collision
+                        .then(|| collision_report(&ev.mesh, &sub.mesh))
+                        .flatten(),
+                    mesh: sub.mesh,
+                });
+            }
+            let man = manifest::build(&stem, &parsed, &entries, None);
+            let (man_path, man_bytes) = manifest::write(out, &stem, &man)?;
+
+            let mut all: Vec<(String, usize)> = entries
+                .iter()
+                .map(|a| (a.path.clone(), a.bytes))
+                .collect();
+            // Os formatos extras do `--formats` entram na conta do total.
+            all.extend(artifacts.iter().skip(1).cloned());
+            all.push((man_path, man_bytes));
+
+            let mut r = report::with_model(
+                report::with_artifacts(report::of(&ev.mesh), &all),
                 &parsed,
                 &ev,
                 parse_millis,
             );
+            r["manifest"] = man;
             failed = exit_code(&r) != 0;
             print_json(&r);
         }

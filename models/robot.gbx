@@ -46,3 +46,8 @@ part dedo_L
 mirror dedo_L as dedo_R
   material metal_escuro
   pivot 0,0.93,0 parent elo_2
+
+// Orçamento total, dividido entre as sete partes pela contagem de cada uma.
+model budget 900
+lod 400 150
+collision boxes
