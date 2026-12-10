@@ -254,6 +254,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "875488b8711a968268c7cf5d139578713097ca4635a76044e8fe8eedf831d07e"
 
 [[package]]
+name = "gbx-bake"
+version = "0.1.0"
+dependencies = [
+ "gbx-core",
+ "gbx-mesh",
+ "gbx-ref",
+ "gbx-remesh",
+ "gbx-render",
+ "gbx-uv",
+ "rayon",
+ "serde_json",
+]
+
+[[package]]
 name = "gbx-core"
 version = "0.1.0"
 dependencies = [
@@ -313,6 +327,7 @@ dependencies = [
 name = "gbx-mcp"
 version = "0.1.0"
 dependencies = [
+ "gbx-bake",
  "gbx-core",
  "gbx-field",
  "gbx-graph",
@@ -322,6 +337,7 @@ dependencies = [
  "gbx-ref",
  "gbx-remesh",
  "gbx-render",
+ "gbx-uv",
  "serde_json",
 ]
 
@@ -369,6 +385,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gbx-uv"
+version = "0.1.0"
+dependencies = [
+ "gbx-core",
+ "gbx-mesh",
+ "rayon",
+ "serde_json",
+]
+
+[[package]]
 name = "gbx-voxel"
 version = "0.1.0"
 dependencies = [
@@ -384,6 +410,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "gbx-bake",
  "gbx-core",
  "gbx-field",
  "gbx-graph",
@@ -394,6 +421,7 @@ dependencies = [
  "gbx-ref",
  "gbx-remesh",
  "gbx-render",
+ "gbx-uv",
  "serde_json",
 ]
 

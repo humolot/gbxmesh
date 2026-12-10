@@ -215,6 +215,20 @@ amostras e IoU de silhueta por campo do modelo.",
         writes: false,
     },
     Tool {
+        name: "unwrap",
+        description: "Desdobra a UV da malha, assa os mapas e DEVOLVE O ATLAS DE ALBEDO COMO IMAGEM. Reporta estiramento, sobreposição, densidade de texel e ocupação do atlas — os números que dizem se a textura vai ficar utilizável antes de gastar o baking inteiro.",
+        schema: || {
+            merge(&[
+                model_args(),
+                json!({
+                    "size": n(), "padding": n(), "spread": f(), "max_overlap": f(),
+                }),
+            ])
+        },
+        run: reference::unwrap,
+        writes: false,
+    },
+    Tool {
         name: "reference_inspect",
         description: "Registra imagens de referência: extrai a máscara de cada uma, converte pixel em metro pela altura declarada, e DEVOLVE AS MÁSCARAS COMO IMAGEM para conferência. Reporta o erro de registro entre vistas e a procedência (SHA-256 e origem) de cada arquivo.",
         schema: reference_args,
@@ -805,6 +819,33 @@ model standing
         let pal = ok(&call(&srv, 5, "reference_palette", base.clone()));
         assert!(pal["gbx"].as_str().unwrap().contains("palette cor_1 #"));
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_unwrap_tool_returns_the_atlas_as_an_image() {
+        let dir = workspace("unwrap");
+        let srv = Server::new(&dir, false).unwrap();
+        let reply = call(
+            &srv,
+            1,
+            "unwrap",
+            json!({"source": ITER_2, "size": 128, "spread": 55.0}),
+        );
+        let img = image_part(&reply).expect("o atlas tem de voltar como imagem");
+        assert_eq!(img["mimeType"], json!("image/png"));
+        let d = ok(&reply);
+        assert!(d["charts"].as_u64().unwrap() > 0, "{d}");
+        assert!(d["stretch"]["max"].as_f64().unwrap() < 3.0, "{d}");
+        assert!(d["texel_density"]["mean_per_m"].as_f64().unwrap() > 0.0);
+        // A costura divide vértice: a malha com UV tem mais.
+        let m = &d["mesh"];
+        assert!(
+            m["vertices_after"].as_u64().unwrap() >= m["vertices_before"].as_u64().unwrap(),
+            "{m}"
+        );
+        // E a nota sobre densidade explica a diferença entre as duas dispersões.
+        assert!(d["texel_density"]["note"].as_str().unwrap().contains("conforme"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

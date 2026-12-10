@@ -62,7 +62,7 @@ aquela vista não acrescentou restrição",
 ///
 /// Usa o mesmo alinhamento que o registro assumiu: o objeto apoiado em `y = 0`,
 /// centrado em X e Z, com a base da caixa da máscara no chão.
-fn project(p: V3, view: (f64, f64), reg: &ViewRegistration) -> (f64, f64) {
+pub fn project(p: V3, view: (f64, f64), reg: &ViewRegistration) -> (f64, f64) {
     let cam = gbx_render::Camera::new(view.0, view.1).world_to_camera();
     let q = cam.point(p);
     let lm = reg.landmarks;

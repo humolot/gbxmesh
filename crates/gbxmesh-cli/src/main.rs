@@ -106,6 +106,33 @@ enum Command {
         fast: bool,
     },
 
+    /// Desdobra a UV e assa os mapas do atlas.
+    Uv {
+        model: PathBuf,
+        /// Pasta de saída dos mapas e da malha com UV.
+        #[arg(short, long, default_value = "out/uv")]
+        out: PathBuf,
+        /// Resolução do atlas.
+        #[arg(long, default_value_t = 1024)]
+        size: usize,
+        /// Folga entre charts, em texels.
+        #[arg(long, default_value_t = 4)]
+        padding: usize,
+        /// Ângulo máximo entre a normal da face e a média do chart.
+        #[arg(long, default_value_t = 55.0)]
+        spread: f64,
+        /// Raios por texel na oclusão de ambiente.
+        #[arg(long, default_value_t = 24)]
+        ao_samples: usize,
+        /// Limite de estiramento acima do qual o comando reprova.
+        #[arg(long, default_value_t = 2.5)]
+        max_stretch: f64,
+        /// Fração máxima de texels sobrepostos aceita. O LSCM não garante
+        /// injetividade, então zero absoluto não é promessa que se possa fazer.
+        #[arg(long, default_value_t = 1e-4)]
+        max_overlap: f64,
+    },
+
     /// Entrada por imagem de referência.
     ///
     /// Não é image-to-3D: nenhum passo usa modelo treinado. O que existe é
@@ -704,6 +731,76 @@ fn main() -> Result<()> {
                 "approx_tokens": gbx_render::approx_tokens(&img),
                 "note": "todos os painéis na mesma escala; a régua do primeiro vale para todos",
             }));
+        }
+
+        Command::Uv {
+            model,
+            out,
+            size,
+            padding,
+            spread,
+            ao_samples,
+            max_stretch,
+            max_overlap,
+        } => {
+            let cache = cache_for(model, false, None);
+            let (_, ev, _) = evaluate(model, &cache)?;
+            let o = gbx_uv::UvOptions {
+                chart: gbx_uv::ChartOptions {
+                    spread_degrees: *spread,
+                    ..Default::default()
+                },
+                texture_size: *size,
+                padding_texels: *padding,
+                max_overlap_fraction: *max_overlap,
+                max_attempts: 3,
+            };
+            let t0 = Instant::now();
+            let (uvm, report) = gbx_uv::unwrap(&ev.mesh, &o);
+            let unwrap_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            let Some(g) = gbx_bake::gbuffer(&uvm, *size) else {
+                bail!("o desdobramento não produziu UV; veja o relatório");
+            };
+            std::fs::create_dir_all(out)?;
+            let stem = stem_of(model);
+
+            let t1 = Instant::now();
+            let maps: Vec<(&str, gbx_render::Image)> = vec![
+                ("albedo", gbx_bake::albedo(&uvm, &g)),
+                ("ao", gbx_bake::ambient_occlusion(&uvm, &g, *ao_samples)),
+                ("curvature", gbx_bake::curvature(&g)),
+            ];
+            let bake_ms = t1.elapsed().as_secs_f64() * 1000.0;
+            let mut written = Vec::new();
+            for (name, img) in &maps {
+                let grown = gbx_bake::dilate(img, &g.valid, (*padding).max(2));
+                let path = out.join(format!("{stem}.{name}.png"));
+                let bytes = grown.save(&path)?;
+                written.push(serde_json::json!({
+                    "map": name, "file": path.display().to_string(), "bytes": bytes,
+                }));
+            }
+            let mesh_path = out.join(format!("{stem}.uv.glb"));
+            gbx_io::write(&uvm, &mesh_path)?;
+
+            let mut r = report.to_json();
+            r["mesh"] = serde_json::json!({
+                "file": mesh_path.display().to_string(),
+                "triangles": uvm.triangle_count(),
+                "vertices_before": ev.mesh.vertex_count(),
+                "vertices_after": uvm.vertex_count(),
+                "note": "a costura é vértice dividido: a malha com UV tem mais vértices",
+            });
+            r["atlas_coverage"] = serde_json::json!(report::round(g.coverage(), 4));
+            r["maps"] = serde_json::json!(written);
+            r["millis"] = serde_json::json!({
+                "unwrap": report::round(unwrap_ms, 1),
+                "bake": report::round(bake_ms, 1),
+            });
+            let ok = report.overlap_fraction() <= *max_overlap && report.stretch_max <= *max_stretch;
+            r["ok"] = serde_json::json!(ok);
+            failed = !ok;
+            print_json(&r);
         }
 
         Command::Ref { action } => {

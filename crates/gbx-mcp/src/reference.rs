@@ -184,3 +184,49 @@ pub fn critic(a: &Args, ctx: &Context) -> Result<Output> {
         .collect::<Vec<_>>());
     Ok(Output::json(data).image(strip))
 }
+
+/// Desdobra a UV, assa os mapas e devolve o atlas de albedo como imagem.
+///
+/// O albedo é o mapa que se olha para saber se o desdobramento prestou: nele
+/// dá para reconhecer a peça achatada. Oclusão e curvatura são medidas, e os
+/// números delas estão no relatório.
+pub fn unwrap(a: &Args, ctx: &Context) -> Result<Output> {
+    let model = a.model(ctx)?;
+    let mesh = model.graph.eval_main(&ctx.cache)?.mesh;
+    let size = a.usize_or("size", 512);
+    let o = gbx_uv::UvOptions {
+        chart: gbx_uv::ChartOptions {
+            spread_degrees: a.f64_or("spread", 55.0),
+            ..Default::default()
+        },
+        texture_size: size,
+        padding_texels: a.usize_or("padding", 4),
+        max_overlap_fraction: a.f64_or("max_overlap", 1e-4),
+        max_attempts: 3,
+    };
+    let (uvm, report) = gbx_uv::unwrap(&mesh, &o);
+    let Some(g) = gbx_bake::gbuffer(&uvm, size) else {
+        return Err(bad("o desdobramento não produziu UV utilizável"));
+    };
+    let albedo = gbx_bake::dilate(
+        &gbx_bake::albedo(&uvm, &g),
+        &g.valid,
+        o.padding_texels.max(2),
+    );
+    let mut data = report.to_json();
+    data["atlas_coverage"] = json!((g.coverage() * 10_000.0).round() / 10_000.0);
+    data["mesh"] = json!({
+        "triangles": uvm.triangle_count(),
+        "vertices_before": mesh.vertex_count(),
+        "vertices_after": uvm.vertex_count(),
+        "note": "a costura é vértice dividido: a malha com UV tem mais vértices",
+    });
+    data["image"] = json!({
+        "width": albedo.width(),
+        "height": albedo.height(),
+        "approx_tokens": gbx_render::approx_tokens(&albedo),
+        "note": "atlas de albedo; nele dá para reconhecer a peça achatada e ver se o \
+desdobramento prestou",
+    });
+    Ok(Output::json(data).image(albedo))
+}

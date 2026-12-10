@@ -5,21 +5,22 @@ e os portões por fase; leia este arquivo antes de escrever código.
 
 ## Estado real
 
-Fases 0 a 5 de 10: `gbx-core`, `gbx-mesh`, `gbx-graph`, `gbx-field`,
-`gbx-voxel`, `gbx-remesh`, `gbx-render`, `gbx-ref`, `gbx-mcp`, `gbx-lang`,
-`gbx-io` e `gbxmesh-cli`. Existe a
+Fases 0 a 6 de 10: `gbx-core`, `gbx-mesh`, `gbx-graph`, `gbx-field`,
+`gbx-voxel`, `gbx-remesh`, `gbx-render`, `gbx-ref`, `gbx-uv`, `gbx-bake`,
+`gbx-mcp`, `gbx-lang`, `gbx-io` e `gbxmesh-cli`. Existe a
 linguagem `.gbx` com blocos `part`, `field` e `voxel`, o grafo com cache
 endereçado por conteúdo, o campo de distância compilado em tape com malhagem em
 banda estreita, o caminho voxel com greedy meshing, decimação QEM com orçamento
 por parte, cadeia de LOD com desvio medido, proxy de colisão, manifesto de saída,
 renderizador CPU determinístico, servidor MCP por stdio com ferramentas que
 devolvem imagem, entrada por imagem de referência (máscara, registro, paleta,
-casco visual e crítica por IoU) e o dump `.gbxg` (de mão única: nada lê `.gbxg`
+casco visual e crítica por IoU), desdobramento de UV com baking, e o dump `.gbxg` (de mão única: nada lê `.gbxg`
 de volta ainda).
 
 **Não existe ainda**: `.gbxs` (script com fórmula, laço e importação), caminho de
 render em GPU, transporte MCP por HTTP/SSE, visualizador com recarga automática,
-UV, rig, ajuste de modelo paramétrico às silhuetas (nível 3 da referência),
+rig e skinning, ajuste de modelo paramétrico às silhuetas (nível 3 da
+referência),
 resolução adaptativa do campo, decomposição convexa aproximada (V-HACD), pacote
 nativo de engine. Não escreva
 código como se existissem, e não documente capacidade que o checkout não tem.
@@ -127,6 +128,18 @@ cargo run --release -p gbxmesh-cli -- graph models/robot.gbx
 - **Semeadura de agrupamento não pode vir de regra de índice.** Pixels chegam em
   ordem de linha; espaçamento regular numa imagem de três faixas verticais põe
   as três sementes na primeira faixa. Use ponto mais distante.
+- **Distorção de UV é teorema, não defeito.** Superfície curva não tem
+  desdobramento isométrico. Não prometa zero: escolha onde a distorção cai,
+  meça, e declare o limite.
+- **LSCM não garante injetividade.** Um chart côncavo pode dobrar sobre si
+  mesmo. Sobreposição de texel é medida e limitada, nunca prometida como zero.
+- **Separe o que a implementação controla do que o método impõe.** A dispersão
+  de densidade entre charts é consequência da normalização e tem de ser pequena;
+  a dispersão dentro de um chart é inerente ao mapa conforme. Reportar as duas
+  somadas esconde qual é qual.
+- **Ordem de iteração de `HashMap` não pode vazar para a geometria.** Ordene
+  listas de adjacência antes de usá-las: sem isso os charts mudam entre
+  execuções, mesma malha, atlas diferente.
 
 ## Procedência
 

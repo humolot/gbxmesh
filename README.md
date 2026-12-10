@@ -4,12 +4,12 @@
 números, exportados em formato que uma engine carrega. Sem GPU obrigatória, sem
 navegador, sem Python, sem Blender.
 
-> Estado: **fases 0 a 5 de 10** — fundação de malha e exportação, grafo de
+> Estado: **fases 0 a 6 de 10** — fundação de malha e exportação, grafo de
 > operações com cache, linguagem `.gbx`, malhadores rápidos (campo de distância
 > em banda estreita e voxel), saída pronta (orçamento, LOD com desvio medido,
 > colisão, manifesto), **visão** (renderizador CPU determinístico e servidor MCP
-> que devolve imagem) e **entrada por imagem de referência**. O plano completo,
-> com portão numérico por fase, está em [`GBXMESH.md`](GBXMESH.md).
+> que devolve imagem), entrada por imagem de referência e **UV com baking**. O
+> plano completo, com portão numérico por fase, está em [`GBXMESH.md`](GBXMESH.md).
 
 ## O que já funciona
 
@@ -135,6 +135,29 @@ Nesse último caso o relatório diz onde está o erro: *falta* 0,086 contra *sob
 0,009, e a nota sai pronta — "na vista `front` falta mais do que sobra: o modelo
 está magro ou curto demais".
 
+**Portão da fase 6** — distorção e sobreposição de UV dentro do limite
+declarado, densidade de texel reportada. A `criatura` de 24.000 triângulos, em
+atlas de 1024:
+
+| | valor |
+| --- | --- |
+| charts | 55 |
+| estiramento | médio **1,01**, máximo **1,17** |
+| sobreposição | **2 de 275.042 texels** (0,0007%, limite 0,01%) |
+| densidade de texel | 373/m, dispersão **entre charts 0,059** |
+| ocupação do atlas | 0,586 |
+| tempo | desdobrar 1,35 s, assar 0,75 s |
+
+Duas dispersões de densidade, e a diferença importa: **entre charts** é 0,059 —
+a normalização de escala funcionou, todos os charts têm a mesma resolução média.
+**Por triângulo** é 0,82, e isso não é defeito: um mapa conforme preserva ângulo
+e deixa a escala variar dentro do chart. É a troca do método, não um ajuste
+faltando, e o relatório separa as duas em vez de somar numa só.
+
+A sobreposição não é zero porque **o LSCM não garante injetividade** — um chart
+côncavo pode dobrar sobre si mesmo. Prometer zero absoluto seria falso; o motor
+aperta os charts e tenta de novo, e o limite é declarado.
+
 E o casco visual mede, vista a vista, quanto cada foto realmente restringiu:
 
 ```
@@ -173,6 +196,8 @@ restrições, e o motor mede isso em vez de deixar supor.
 | `gbx-voxel` | Grade de voxels, malhagem de fronteira, greedy meshing, conversão de campo para voxel |
 | `gbx-remesh` | Decimação QEM com orçamento por parte, desvio de superfície por BVH, cadeia de LOD, casco convexo e caixas de colisão |
 | `gbx-render` | Renderizador CPU determinístico: z-buffer, oclusão de ambiente e sombra por traçado de raio, contorno de tinta, régua e cotas desenhadas, folha de contato, turntable, diff e sobreposição |
+| `gbx-uv` | Desdobramento: segmentação em charts, parametrização conforme por mínimos quadrados esparsos, empacotamento, distorção, sobreposição e densidade de texel |
+| `gbx-bake` | Baking no atlas: albedo, oclusão de ambiente por raio, curvatura, mapa de normal e projeção de referência, com alargamento de borda |
 | `gbx-ref` | Entrada por imagem: máscara com confiança reportada, registro por altura declarada, paleta, casco visual e crítica por IoU, com SHA-256 de procedência |
 | `gbx-mcp` | Servidor MCP por stdio, com as ferramentas que devolvem imagem |
 | `gbx-lang` | A linguagem `.gbx` |
@@ -182,7 +207,7 @@ restrições, e o motor mede isso em vez de deixar supor.
 ## Verificação
 
 ```sh
-cargo test --workspace     # 297 testes
+cargo test --workspace     # 348 testes
 cargo clippy --workspace --all-targets
 ```
 

@@ -1,0 +1,14 @@
+[package]
+name = "gbx-uv"
+description = "gbxmesh: desdobramento de UV — segmentação, parametrização conforme, empacotamento e métricas."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+gbx-core = { workspace = true }
+gbx-mesh = { workspace = true }
+serde_json = { workspace = true }
+rayon = { workspace = true }

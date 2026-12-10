@@ -284,6 +284,25 @@ Isto **não é image-to-3D**: nenhum passo usa modelo treinado. O casco visual �
 deixam as diagonais soltas. O relatório mede quanto cada vista restringiu de
 fato.
 
+## UV e textura
+
+Também um comando à parte: o desdobramento é uma etapa de saída, não algo que o
+modelo declara.
+
+```sh
+gbxmesh uv models/criatura.gbx --out out/uv --size 1024
+```
+
+Produz a malha com UV (`.uv.glb`) e os mapas assados — albedo, oclusão de
+ambiente e curvatura — com a borda alargada, mais o relatório: estiramento,
+sobreposição, densidade de texel e ocupação do atlas.
+
+**Distorção é teorema, não defeito.** Superfície curva não tem desdobramento sem
+distorção; o que o motor faz é escolher onde ela cai (segmentando em charts) e
+medir o resultado. E a sobreposição não é prometida como zero, porque o método
+conforme não garante injetividade: há um limite declarado (`--max-overlap`), e o
+motor aperta os charts e tenta de novo até caber nele.
+
 ## Comandos
 
 ```sh
