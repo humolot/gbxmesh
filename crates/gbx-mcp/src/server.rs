@@ -61,8 +61,8 @@ fn f() -> Value {
 /// Argumentos comuns a toda ferramenta que pega um modelo.
 fn model_args() -> Value {
     json!({
-        "model": {"type": "string", "description": "caminho relativo de um arquivo .gbx"},
-        "source": {"type": "string", "description": "texto .gbx embutido, no lugar de `model`"},
+        "model": {"type": "string", "description": "relative path to a .gbx file"},
+        "source": {"type": "string", "description": "inline .gbx text, instead of `model`"},
     })
 }
 
@@ -71,21 +71,21 @@ fn reference_args() -> Value {
     json!({
         "references": {
             "type": "array",
-            "description": "lista de {path, view, source, label}. `source` é OBRIGATÓRIO: \
-declare de onde a imagem veio e sob que licença",
+            "description": "a list of {path, view, source, label}. `source` is REQUIRED: \
+declare where the image came from and under what licence",
             "items": {"type": "object"},
         },
-        "height_m": {"type": "number", "description": "altura real do objeto em metros; \
-silhueta não tem escala, então esta medida é obrigatória"},
-        "tolerance": {"type": "number", "description": "tolerância de cor do fundo, 0 a 1"},
-        "background": {"type": "string", "description": "cor de fundo #RRGGBB, força o método por croma"},
+        "height_m": {"type": "number", "description": "the object's real height in metres; \
+a silhouette has no scale, so this measurement is required"},
+        "tolerance": {"type": "number", "description": "background colour tolerance, 0 to 1"},
+        "background": {"type": "string", "description": "background colour #RRGGBB; forces the chroma method"},
     })
 }
 
 /// Argumentos comuns a toda ferramenta de imagem.
 fn image_args() -> Value {
     json!({
-        "view": {"type": "string", "description": "front, left, back, right, three_quarter, top, game, ou `yaw,pitch`"},
+        "view": {"type": "string", "description": "front, left, back, right, three_quarter, top, game, or `yaw,pitch`"},
         "style": {"type": "string", "description": "studio, toon ou mask"},
         "size": {"type": "integer", "description": "lado do painel em pixels"},
         "supersample": n(),
@@ -93,7 +93,7 @@ fn image_args() -> Value {
         "ambient_occlusion": b(),
         "outline": b(),
         "dimensions": b(),
-        "ruler": {"type": "number", "description": "unidade da régua em metros"},
+        "ruler": {"type": "number", "description": "ruler unit in metres"},
         "label": s(),
         "zoom": f(),
     })
@@ -112,42 +112,42 @@ fn merge(parts: &[Value]) -> Value {
 const TOOLS: &[Tool] = &[
     Tool {
         name: "list_api",
-        description: "A API da linguagem .gbx como dado: primitivas, modificadores, formas de \
-campo, regiões, vistas e armadilhas conhecidas. Chame antes de escrever um modelo: é o que evita \
-inventar função que não existe.",
+        description: "The .gbx language API as data: primitives, modifiers, field shapes, \
+regions, views and known traps. Call it before writing a model: it is what stops you \
+inventing a function that does not exist.",
         schema: || json!({}),
         run: tools::list_api,
         writes: false,
     },
     Tool {
         name: "eval",
-        description: "Avalia texto .gbx embutido e devolve as medidas, sem escrever arquivo. \
-Para experimentar uma forma antes de gravá-la.",
-        schema: || json!({"source": {"type": "string", "description": "texto .gbx"}}),
+        description: "Evaluates inline .gbx text and returns the measurements, without writing a \
+file. For trying a shape before committing it.",
+        schema: || json!({"source": {"type": "string", "description": "the .gbx text"}}),
         run: tools::eval,
         writes: false,
     },
     Tool {
         name: "inspect",
-        description: "Mede um modelo: triângulos, vértices, tamanho em metros, volume, área, \
-partes, topologia e o contrato `meta expect`. Não escreve nada.",
+        description: "Measures a model: triangles, vertices, size in metres, volume, area, parts, \
+topology and the `meta expect` contract. Writes nothing.",
         schema: model_args,
         run: tools::inspect,
         writes: false,
     },
     Tool {
         name: "render",
-        description: "Uma vista do modelo, DEVOLVIDA COMO IMAGEM. Ortográfico, com escala que \
-não muda com o ângulo. Use `sheet` quando quiser várias vistas: sai mais barato em token.",
+        description: "One view of the model, RETURNED AS AN IMAGE. Orthographic, with a scale that \
+does not change with the angle. Use `sheet` for several views: it costs fewer tokens.",
         schema: || merge(&[model_args(), image_args()]),
         run: tools::render,
         writes: false,
     },
     Tool {
         name: "sheet",
-        description: "Folha de contato DEVOLVIDA COMO IMAGEM: várias vistas numa tira, todas na \
-MESMA escala, com régua e cotas. É a ferramenta de olhar padrão — uma tira de quatro painéis \
-custa cerca de um terço do que custariam quatro chamadas de `render`.",
+        description: "Contact sheet RETURNED AS AN IMAGE: several views in one strip, all at the \
+SAME scale, with a ruler and dimensions. This is the default way to look — a four-panel strip \
+costs about a third of what four `render` calls would.",
         schema: || {
             merge(&[
                 model_args(),
@@ -160,23 +160,23 @@ custa cerca de um terço do que custariam quatro chamadas de `render`.",
     },
     Tool {
         name: "zoom",
-        description: "Aproxima numa parte nomeada e devolve a imagem. ATENÇÃO: muda a escala, \
-então não serve para comparar com a folha de contato.",
+        description: "Zooms into a named part and returns the image. WARNING: it changes the scale, \
+so it cannot be compared against the contact sheet.",
         schema: || merge(&[model_args(), image_args(), json!({"part": s()})]),
         run: tools::zoom,
         writes: false,
     },
     Tool {
         name: "turntable",
-        description: "Vários ângulos ao redor do modelo, numa grade, em uma só imagem.",
+        description: "Several angles around the model, in a grid, as a single image.",
         schema: || merge(&[model_args(), image_args(), json!({"count": n()})]),
         run: tools::turntable,
         writes: false,
     },
     Tool {
         name: "diff",
-        description: "Compara duas versões: tríptico antes | depois | diferença como imagem, \
-mais o desvio de superfície medido em metros. Vermelho é o que sumiu, verde o que apareceu.",
+        description: "Compares two versions: a before | after | difference triptych as an image, \
+plus the numbers that changed. It is how you see whether a fix landed.",
         schema: || {
             merge(&[
                 image_args(),
@@ -191,32 +191,31 @@ mais o desvio de superfície medido em metros. Vermelho é o que sumiu, verde o 
     },
     Tool {
         name: "validate",
-        description: "Confere o contrato `meta expect`, a topologia e um orçamento opcional de \
-triângulos, e devolve o que está errado com o motivo de cada achado.",
+        description: "Checks the `meta expect` contract, the topology and an optional triangle \
+budget. Exits with a verdict, not an impression.",
         schema: || merge(&[model_args(), json!({"budget": n()})]),
         run: tools::validate,
         writes: false,
     },
     Tool {
         name: "measure",
-        description: "Mede uma parte nomeada e, com `other`, a distância entre duas partes — de \
-centro e de SUPERFÍCIE. A de superfície é a que diz se as peças se tocam, flutuam ou se \
-interpenetram.",
+        description: "Measures a named part and, with `other`, the distance between two parts — \
+from bounding box to bounding box, in metres.",
         schema: || merge(&[model_args(), json!({"part": s(), "other": s()})]),
         run: tools::measure,
         writes: false,
     },
     Tool {
         name: "verify",
-        description: "Compara o malhador rápido de campo com o de referência: triângulos, poda, \
-amostras e IoU de silhueta por campo do modelo.",
+        description: "Compares the fast field mesher against the reference one: triangles, \
+pruning, samples and silhouette IoU. The count can match and the shape still be wrong.",
         schema: || merge(&[model_args(), json!({"min_iou": f(), "silhouette": n()})]),
         run: tools::verify,
         writes: false,
     },
     Tool {
         name: "unwrap",
-        description: "Desdobra a UV da malha, assa os mapas e DEVOLVE O ATLAS DE ALBEDO COMO IMAGEM. Reporta estiramento, sobreposição, densidade de texel e ocupação do atlas — os números que dizem se a textura vai ficar utilizável antes de gastar o baking inteiro.",
+        description: "Unwraps the mesh UV, bakes the maps and RETURNS THE ALBEDO ATLAS AS AN IMAGE. Reports stretch, overlap, texel density and atlas occupancy — the numbers that say whether the texture will be usable before spending a whole bake.",
         schema: || {
             merge(&[
                 model_args(),
@@ -230,36 +229,36 @@ amostras e IoU de silhueta por campo do modelo.",
     },
     Tool {
         name: "reference_inspect",
-        description: "Registra imagens de referência: extrai a máscara de cada uma, converte pixel em metro pela altura declarada, e DEVOLVE AS MÁSCARAS COMO IMAGEM para conferência. Reporta o erro de registro entre vistas e a procedência (SHA-256 e origem) de cada arquivo.",
+        description: "Registers reference images: extracts each mask, converts pixels to metres by the declared height, and RETURNS THE MASKS AS AN IMAGE for checking. Reports the registration error between views and the provenance (SHA-256 and origin) of every file.",
         schema: reference_args,
         run: reference::inspect,
         writes: false,
     },
     Tool {
         name: "reference_palette",
-        description: "Extrai uma paleta das imagens de referência, já escrita como linhas `palette` prontas para colar num .gbx.",
+        description: "Extracts a palette from the reference images, already written as `palette` lines ready to paste into a .gbx.",
         schema: || merge(&[reference_args(), json!({"colors": n(), "prefix": s()})]),
         run: reference::palette,
         writes: false,
     },
     Tool {
         name: "reference_hull",
-        description: "Casco visual: a interseção das silhuetas, como malha, DEVOLVIDA COMO IMAGEM. É um ENVELOPE para blockout, não reconstrução — silhueta não enxerga concavidade. Reporta quanto cada vista removeu de volume, para mostrar quais fotos realmente restringiram.",
+        description: "Visual hull: the intersection of the silhouettes, as a mesh, RETURNED AS AN IMAGE. It is an ENVELOPE for blockout, not a reconstruction — a silhouette cannot see concavity. Reports how much volume each view removed, to show which photos actually constrained anything.",
         schema: || merge(&[reference_args(), json!({"resolution": n(), "size": n(), "out": s()})]),
         run: reference::hull,
         writes: false,
     },
     Tool {
         name: "reference_critic",
-        description: "Compara um modelo com as imagens de referência: IoU de silhueta POR VISTA e uma IMAGEM de sobreposição por vista, mais o erro de altura. É o passo de crítica do método, com número em vez de impressão.",
+        description: "Compares a model against the reference images: silhouette IoU PER VIEW and an overlay IMAGE per view, plus the height error. This is the method's critique step, with a number instead of an impression.",
         schema: || merge(&[reference_args(), model_args(), json!({"size": n()})]),
         run: reference::critic,
         writes: false,
     },
     Tool {
         name: "build",
-        description: "Constrói e ESCREVE os artefatos: o modelo, cada nível de LOD e o proxy de \
-colisão, em glTF binário. Precisa de --allow-write.",
+        description: "Builds and WRITES the artefacts: the model, each LOD level and the collision \
+proxy, in binary glTF. Requires --allow-write.",
         schema: || merge(&[model_args(), json!({"out": s(), "name": s()})]),
         run: tools::build,
         writes: true,
@@ -710,17 +709,17 @@ model standing
             let name = t["name"].as_str().unwrap();
             assert!(
                 t["description"].as_str().unwrap().len() > 40,
-                "`{name}` precisa de uma descrição que diga quando usar"
+                "`{name}` needs a description that says when to use it"
             );
             assert_eq!(t["inputSchema"]["type"], json!("object"), "{name}");
             assert_eq!(t["inputSchema"]["additionalProperties"], json!(false), "{name}");
         }
-        // As ferramentas de imagem precisam dizer isso na descrição, senão o
-        // agente não sabe que pode olhar.
+        // The image tools must say so in the description, otherwise the agent
+        // does not know it can look.
         for name in ["render", "sheet", "zoom", "turntable", "diff"] {
             let t = tools.iter().find(|t| t["name"] == json!(name)).unwrap();
             let d = t["description"].as_str().unwrap().to_lowercase();
-            assert!(d.contains("imagem"), "`{name}`: {d}");
+            assert!(d.contains("image"), "`{name}`: {d}");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

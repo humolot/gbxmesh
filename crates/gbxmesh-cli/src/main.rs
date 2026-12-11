@@ -22,7 +22,7 @@ mod report;
 
 use report::TriangleCount as _;
 
-/// Nome da pasta de cache, por convenção ao lado do modelo.
+/// Cache folder name; by convention it sits next to the model.
 const CACHE_DIR: &str = ".gbxcache";
 
 #[derive(Parser)]
@@ -30,9 +30,9 @@ const CACHE_DIR: &str = ".gbxcache";
     name = "gbxmesh",
     version,
     about = "gbxmesh — motor de geometria como código",
-    long_about = "gbxmesh constrói modelos 3D a partir de arquivos .gbx, mede o que construiu \
-e exporta em formato indexado.\n\nConvenções: metro, Y para cima, frente em +Z. Toda primitiva \
-nasce centrada na origem; apoiar é a operação `ground`."
+    long_about = "gbxmesh builds 3D models from .gbx files, measures what it built, and \
+exports in an indexed format.\n\nConventions: metre, Y up, front at +Z. Every primitive is born \
+centred at the origin; resting on the ground is the `ground` operation."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -41,7 +41,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Constrói um arquivo .gbx e escreve os artefatos.
+    /// Builds a .gbx file and writes the artefacts.
     Build {
         /// Arquivo .gbx.
         model: PathBuf,
@@ -51,15 +51,15 @@ enum Command {
         /// Formatos, separados por vírgula: glb, obj, stl, ply.
         #[arg(short, long, default_value = "glb")]
         formats: String,
-        /// Não usa o cache de disco (o de memória continua, dentro do build).
+        /// Skips the disk cache (the in-memory one still applies within a build).
         #[arg(long)]
         no_cache: bool,
-        /// Pasta do cache. O padrão é `.gbxcache` ao lado do modelo.
+        /// Cache folder. The default is `.gbxcache` next to the model.
         #[arg(long)]
         cache_dir: Option<PathBuf>,
     },
 
-    /// Mede um arquivo .gbx sem escrever artefato.
+    /// Measures a .gbx file without writing artefacts.
     Inspect {
         model: PathBuf,
         #[arg(long)]
@@ -68,7 +68,7 @@ enum Command {
         cache_dir: Option<PathBuf>,
     },
 
-    /// Renderiza uma vista do modelo.
+    /// Renders one view of the model.
     Render {
         model: PathBuf,
         /// `<morph>@<peso>`, repetível. Aplica os alvos como um motor
@@ -91,27 +91,27 @@ enum Command {
         /// Escreve as cotas da caixa envolvente.
         #[arg(long)]
         dimensions: bool,
-        /// Desliga sombra, oclusão e contorno.
+        /// Turns off shadow, occlusion and outline.
         #[arg(long)]
         fast: bool,
-        /// Aproxima a câmera. 1 enquadra o modelo inteiro, 4 mostra um quarto
-        /// dele. Serve para olhar um defeito de perto sem gerar uma imagem
+        /// Zooms the camera. 1 frames the whole model, 4 shows a quarter of it.
         /// enorme e jogar fora quase toda ela.
         #[arg(long, default_value_t = 1.0)]
         zoom: f64,
-        /// Contorno de tinta. Ligado separa peça de peça em miniatura; para
-        /// uma cena grande ele vira ruído, porque cada folha ganha borda.
+        /// Ink outline. On, it separates part from part at thumbnail size; on a
+        /// big scene it turns into noise, because every leaf gains a border.
+        
         #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
         outline: bool,
-        /// Renderiza o modelo POSADO: `--pose <animação>@<segundo>`.
+        /// Renders the POSED model: `--pose <animation>@<second>`.
         ///
-        /// Um rig que não pode ser olhado é um rig que ninguém sabe se está
-        /// certo. A engine faz isto na GPU; aqui é na CPU, para ver.
+        /// A rig nobody can look at is a rig nobody knows is right. The engine
+        /// does this on the GPU; here it is on the CPU, so you can see it.
         #[arg(long)]
         pose: Option<String>,
     },
 
-    /// Folha de contato: várias vistas numa tira, na mesma escala.
+    /// Contact sheet: several views in one strip, at the same scale.
     Sheet {
         model: PathBuf,
         #[arg(short, long)]
@@ -127,43 +127,43 @@ enum Command {
         fast: bool,
     },
 
-    /// Relatório do rig: pesos e qualidade da deformação numa pose.
+    /// Rig report: weights and deformation quality in a pose.
     Rig {
         model: PathBuf,
-        /// `<animação>@<segundo>`. Sem isto, mede o quadro do meio de cada
-        /// animação — que é onde o defeito costuma estar.
+        /// `<animation>@<second>`. Without it, measures the middle frame of
+        /// each animation — which is where the defect usually is.
         #[arg(long)]
         pose: Option<String>,
     },
 
-    /// Desdobra a UV e assa os mapas do atlas.
+    /// Unwraps the UV and bakes the atlas maps.
     Uv {
         model: PathBuf,
-        /// Pasta de saída dos mapas e da malha com UV.
+        /// Output folder for the maps and the UV'd mesh.
         #[arg(short, long, default_value = "out/uv")]
         out: PathBuf,
-        /// Resolução do atlas.
+        /// Atlas resolution.
         #[arg(long, default_value_t = 1024)]
         size: usize,
-        /// Folga entre charts, em texels.
+        /// Gutter between charts, in texels.
         #[arg(long, default_value_t = 4)]
         padding: usize,
-        /// Ângulo máximo entre a normal da face e a média do chart.
+        /// Maximum angle between a face normal and the chart average.
         #[arg(long, default_value_t = 55.0)]
         spread: f64,
-        /// Raios por texel na oclusão de ambiente.
+        /// Rays per texel in ambient occlusion.
         #[arg(long, default_value_t = 24)]
         ao_samples: usize,
-        /// Limite de estiramento acima do qual o comando reprova.
+        /// Stretch limit above which the command fails.
         #[arg(long, default_value_t = 2.5)]
         max_stretch: f64,
-        /// Fração máxima de texels sobrepostos aceita. O LSCM não garante
-        /// injetividade, então zero absoluto não é promessa que se possa fazer.
+        /// Maximum fraction of overlapping texels accepted. LSCM does not
+        /// guarantee injectivity, so absolute zero is not a promise anyone can make.
         #[arg(long, default_value_t = 1e-4)]
         max_overlap: f64,
     },
 
-    /// Abre o editor de nós no navegador, com prévia ao vivo.
+    /// Opens the node editor in the browser, with a live preview.
     ///
     /// Serve uma página local e nada mais: escuta só em 127.0.0.1 e grava
     /// apenas no arquivo passado aqui.
@@ -171,74 +171,75 @@ enum Command {
         model: PathBuf,
         #[arg(long, default_value_t = 8787)]
         port: u16,
-        /// Não abrir o navegador sozinho.
+        /// Do not open the browser automatically.
         #[arg(long)]
         no_open: bool,
     },
 
-    /// Ajusta as proporções de um corpo contra silhuetas de referência.
+    /// Fits a body's proportions against reference silhouettes.
     ///
-    /// É uma busca, não inferência de forma a partir de foto: o motor gera um
-    /// corpo, desenha a silhueta nas mesmas vistas e mede a sobreposição.
+    /// It is a search, not shape inference from a photo: the engine generates
+    /// a body, draws its silhouette in the same views and measures the overlap.
     Fit {
         #[command(flatten)]
         input: RefInput,
-        /// Lados de cada anel do corpo.
+        /// Sides of each body ring.
         #[arg(long, default_value_t = 12)]
         sides: usize,
-        /// Rodadas de refino. Cada uma usa metade do passo da anterior.
+        /// Refinement rounds. Each uses half the previous step.
         #[arg(long, default_value_t = 4)]
         rounds: usize,
-        /// Passo inicial dos multiplicadores.
+        /// Initial step for the multipliers.
         #[arg(long, default_value_t = 0.24)]
         step: f64,
-        /// Resolução das máscaras comparadas.
+        /// Resolution of the compared masks.
         #[arg(long, default_value_t = 192)]
         size: usize,
-        /// Ajusta também a altura, em vez de confiar na declarada.
+        /// Also fits height, instead of trusting the declared one.
         #[arg(long)]
         fit_height: bool,
-        /// Grava o bloco `.gbx` resultante.
+        /// Writes the resulting `.gbx` block.
         #[arg(short, long)]
         out: Option<PathBuf>,
     },
 
-    /// Entrada por imagem de referência.
+    /// Reference-image input.
     ///
-    /// Não é image-to-3D: nenhum passo usa modelo treinado. O que existe é
-    /// extração de silhueta, registro por altura declarada, paleta, casco
-    /// visual (um envelope, para blockout) e crítica por IoU.
+    /// Not image-to-3D: no step uses a trained model. What exists is
+    /// silhouette extraction, registration by declared height, palette, visual
+    /// hull (an envelope, for blockout) and IoU critique.
     Ref {
         #[command(subcommand)]
         action: RefAction,
     },
 
-    /// Serve o protocolo MCP sobre entrada e saída padrão.
+    /// Serves the MCP protocol over stdin and stdout.
     Mcp {
-        /// Pasta que o servidor pode ler.
+        /// Folder the server may read.
         #[arg(long, default_value = ".")]
         workspace: PathBuf,
-        /// Permite a ferramenta `build`, que escreve em disco.
+        /// Enables the `build` tool, which writes to disk.
         #[arg(long)]
         allow_write: bool,
     },
 
-    /// Compara o malhador rápido com o de referência, campo por campo.
+    /// Compares the fast mesher against the reference one, field by field.
     ///
-    /// É o instrumento do portão da fase 2: mede tempo, triângulos, poda e IoU
-    /// de silhueta entre os dois malhadores. Sai com código 1 se algum campo
-    /// ficar abaixo do IoU mínimo.
+    /// It is the phase 2 gate's instrument: it measures time, triangles,
+    /// pruning and silhouette IoU between the two meshers. Exits with code 1
+    /// if any field falls below the minimum IoU.
+    
     Verify {
         model: PathBuf,
         /// IoU mínimo aceitável entre o rápido e a referência.
         #[arg(long, default_value_t = 0.98)]
         min_iou: f64,
-        /// Resolução da silhueta usada na comparação.
+        /// Silhouette resolution used in the comparison.
         #[arg(long, default_value_t = 256)]
         silhouette: usize,
     },
 
-    /// Mostra o grafo de operações do modelo (formato .gbxg).
+    /// Shows the model's operation graph (.gbxg format).
     Graph {
         model: PathBuf,
         /// Grava num arquivo em vez de imprimir.
@@ -246,13 +247,13 @@ enum Command {
         out: Option<PathBuf>,
     },
 
-    /// Inspeciona ou limpa o cache de disco.
+    /// Inspects or clears the disk cache.
     Cache {
         #[command(subcommand)]
         action: CacheAction,
     },
 
-    /// Modelos embutidos em Rust (o que a linguagem ainda não expressa).
+    /// Models written in Rust (what the language cannot express yet).
     Demo {
         /// Nome do modelo, ou `list`.
         name: String,
@@ -262,11 +263,11 @@ enum Command {
         formats: String,
     },
 
-    /// Gera uma primitiva isolada.
+    /// Generates a single primitive.
     Prim {
         /// cube, plane, grid, sphere, icosphere, cylinder, cone, frustum, capsule, torus, vase
         kind: String,
-        /// Arquivo de saída; a extensão escolhe o formato.
+        /// Output file; the extension picks the format.
         #[arg(short, long)]
         out: PathBuf,
         #[arg(long, default_value_t = 1.0)]
@@ -282,7 +283,7 @@ enum Command {
         radius2: f64,
         #[arg(long, default_value_t = 32)]
         segments: usize,
-        /// Anéis ou subdivisões.
+        /// Rings or subdivisions.
         #[arg(long, default_value_t = 16)]
         rings: usize,
         #[arg(long, default_value = "#9AA0A6")]
@@ -296,41 +297,41 @@ enum Command {
 /// Argumentos comuns das ações de referência.
 #[derive(clap::Args, Clone)]
 struct RefInput {
-    /// Imagem e vista, no formato `vista=caminho.png`. Repita para cada vista.
+    /// Image and view, as `view=path.png`. Repeat for each view.
     #[arg(long = "image", value_name = "VISTA=ARQUIVO", required = true)]
     images: Vec<String>,
-    /// Altura real do objeto em metros. Silhueta não tem escala, então é obrigatória.
+    /// The object's real height in metres. A silhouette has no scale, so this is required.
     #[arg(long)]
     height: f64,
-    /// De onde as imagens vieram e sob que licença. Obrigatório.
+    /// Where the images came from and under what licence. Required.
     #[arg(long)]
     source: String,
-    /// Tolerância de cor do fundo, 0 a 1.
+    /// Background colour tolerance, 0 to 1.
     #[arg(long, default_value_t = 0.08)]
     tolerance: f64,
-    /// Cor de fundo #RRGGBB; força o método por croma.
+    /// Background colour #RRGGBB; forces the chroma method.
     #[arg(long)]
     background: Option<String>,
 }
 
 #[derive(Subcommand)]
 enum RefAction {
-    /// Extrai as máscaras, registra e mostra a procedência.
+    /// Extracts the masks, registers them and shows the provenance.
     Inspect {
         #[command(flatten)]
         input: RefInput,
-        /// Grava a tira de máscaras extraídas.
+        /// Writes the strip of extracted masks.
         #[arg(short, long)]
         out: Option<PathBuf>,
     },
-    /// Extrai uma paleta pronta para colar num .gbx.
+    /// Extracts a palette ready to paste into a .gbx.
     Palette {
         #[command(flatten)]
         input: RefInput,
         #[arg(long, default_value_t = 6)]
         colors: usize,
     },
-    /// Casco visual das silhuetas. É um envelope, para blockout.
+    /// Visual hull of the silhouettes. An envelope, for blockout.
     Hull {
         #[command(flatten)]
         input: RefInput,
@@ -339,13 +340,13 @@ enum RefAction {
         #[arg(long, default_value_t = 48)]
         resolution: usize,
     },
-    /// Compara um modelo com as referências: IoU por vista e sobreposição.
+    /// Compares a model with the references: IoU per view and overlay.
     Critic {
         #[command(flatten)]
         input: RefInput,
-        /// Arquivo .gbx do modelo.
+        /// The model's .gbx file.
         model: PathBuf,
-        /// Grava a tira de sobreposições.
+        /// Writes the strip of overlays.
         #[arg(short, long)]
         out: Option<PathBuf>,
         #[arg(long, default_value_t = 256)]
