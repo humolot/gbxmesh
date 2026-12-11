@@ -15,6 +15,7 @@ use gbx_io::Format;
 use gbx_mesh::{prims, Mesh};
 
 mod demos;
+mod fit;
 mod manifest;
 mod report;
 
@@ -159,6 +160,33 @@ enum Command {
         /// injetividade, então zero absoluto não é promessa que se possa fazer.
         #[arg(long, default_value_t = 1e-4)]
         max_overlap: f64,
+    },
+
+    /// Ajusta as proporções de um corpo contra silhuetas de referência.
+    ///
+    /// É uma busca, não inferência de forma a partir de foto: o motor gera um
+    /// corpo, desenha a silhueta nas mesmas vistas e mede a sobreposição.
+    Fit {
+        #[command(flatten)]
+        input: RefInput,
+        /// Lados de cada anel do corpo.
+        #[arg(long, default_value_t = 12)]
+        sides: usize,
+        /// Rodadas de refino. Cada uma usa metade do passo da anterior.
+        #[arg(long, default_value_t = 4)]
+        rounds: usize,
+        /// Passo inicial dos multiplicadores.
+        #[arg(long, default_value_t = 0.24)]
+        step: f64,
+        /// Resolução das máscaras comparadas.
+        #[arg(long, default_value_t = 192)]
+        size: usize,
+        /// Ajusta também a altura, em vez de confiar na declarada.
+        #[arg(long)]
+        fit_height: bool,
+        /// Grava o bloco `.gbx` resultante.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
     },
 
     /// Entrada por imagem de referência.
@@ -1207,6 +1235,44 @@ fn main() -> Result<()> {
             r["ok"] = serde_json::json!(ok);
             failed = !ok;
             print_json(&r);
+        }
+
+        Command::Fit {
+            input,
+            sides,
+            rounds,
+            step,
+            size,
+            fit_height,
+            out,
+        } => {
+            let set = reference_set(input)?;
+            let base = gbx_body::Body {
+                proportions: gbx_body::Proportions {
+                    height: input.height,
+                    sides: (*sides).clamp(4, 64),
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let (_, rel) = fit::fit(
+                &set,
+                &base,
+                &fit::FitOptions {
+                    rounds: *rounds,
+                    size: *size,
+                    step: *step,
+                    fit_height: *fit_height,
+                },
+            )?;
+            let mut rel = rel;
+            if let Some(path) = out {
+                let texto = rel["gbx"].as_str().unwrap_or_default().to_string();
+                std::fs::write(path, &texto)?;
+                rel["file"] = serde_json::json!(path.display().to_string());
+            }
+            rel["provenance"] = set.audit();
+            print_json(&rel);
         }
 
         Command::Ref { action } => {

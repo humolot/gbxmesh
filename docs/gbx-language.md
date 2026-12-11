@@ -880,6 +880,55 @@ variante direto daria uma imagem mais bonita e testaria outra coisa.
 `measured_height` é separado de propósito: sapato e cabelo somam, e um corpo de
 1,80 pedido que mede 1,84 não é erro, mas também não é o que o autor escreveu.
 
+### `gbxmesh fit`: ajustar o corpo contra silhuetas
+
+```sh
+gbxmesh fit --image front=ref/frente.png --image right=ref/perfil.png \
+            --height 1.78 --source "foto propria, 2026" --out corpo.gbx
+```
+
+O motor gera um corpo, desenha a silhueta nas mesmas vistas das referências,
+mede a sobreposição e mexe num número de cada vez. **Não é inferência de forma
+a partir de foto**: não há modelo treinado em lugar nenhum. É busca.
+
+A saída é o bloco `body` pronto para colar — o que o autor passa a manter é
+texto, não um binário.
+
+#### Duas coisas que o teste com gabarito revelou
+
+O único jeito honesto de testar um ajuste sem fotos é gerar o alvo com o
+próprio motor, porque aí existe gabarito. Fiz isso.
+
+**Primeira:** a sobreposição não chega a 1 nem com o modelo certo. O alvo
+pontuou **0,959** contra a própria silhueta — a referência passa por extração
+de máscara e por registro, e isso custa alguns centésimos. O ajuste chegou a
+**0,954**, a cinco milésimos do atingível. Leia a sobreposição contra esse
+teto, não contra 1.
+
+**Segunda, e mais importante:** sobreposição ótima **não quer dizer parâmetros
+certos**. No mesmo teste, `shoulders` e `chest` ficaram 0,2 longe do gabarito
+com a silhueta praticamente perfeita. Com o braço em pose T cobrindo o ombro,
+a diferença que esses dois fazem na silhueta é menor que o ruído do registro.
+Os dois corpos são visualmente o mesmo; os números não são os mesmos.
+
+O que este comando entrega é **um corpo que cobre as referências**. Isso é
+outra coisa, e vale dizer qual das duas você precisa.
+
+#### O relatório
+
+| campo | o que diz |
+| --- | --- |
+| `views` | IoU, falta e sobra por vista |
+| `sensitivity` | quanto a nota piora ao mexer em cada parâmetro |
+| `not_identified` | parâmetros que quase não mudam a silhueta |
+
+`sensitivity` existe porque dez números com três casas parecem todos
+igualmente apurados, e não são. Foi ele que separou dois diagnósticos que
+pareciam o mesmo: quando ombro e peito erravam, a explicação óbvia seria "a
+silhueta não os distingue" — mas a sensibilidade deles era alta. Logo não era
+vale plano, era ótimo local, e o conserto estava na busca. (Insistir no mesmo
+passo enquanto está ganhando, em vez de encolher a cada rodada.)
+
 ## Reaproveitamento
 
 | Instrução | Efeito |

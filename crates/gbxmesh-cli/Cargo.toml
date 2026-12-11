@@ -21,6 +21,7 @@ gbx-field = { workspace = true }
 gbx-remesh = { workspace = true }
 gbx-render = { workspace = true }
 gbx-mcp = { workspace = true }
+gbx-body = { workspace = true }
 gbx-ref = { workspace = true }
 gbx-rig = { workspace = true }
 gbx-uv = { workspace = true }

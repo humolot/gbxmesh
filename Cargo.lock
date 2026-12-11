@@ -507,6 +507,7 @@ dependencies = [
  "anyhow",
  "clap",
  "gbx-bake",
+ "gbx-body",
  "gbx-core",
  "gbx-field",
  "gbx-graph",
