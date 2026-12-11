@@ -38,7 +38,35 @@ pub struct BindOptions {
     pub falloff: f64,
     /// Alcance máximo, em metros. Zero calcula do tamanho do esqueleto.
     pub reach: f64,
-    /// Usar linha de visada. Desligar só para comparar.
+    /// Quantas vezes mais longe que o osso MAIS PRÓXIMO um osso ainda pode
+    /// influenciar.
+    ///
+    /// Alcance absoluto não basta. Nas duas orelhas de uma criatura pequena,
+    /// o osso da orelha oposta está dentro do alcance e com linha de visada
+    /// limpa — o caminho passa por dentro da cabeça. As duas orelhas giram
+    /// para lados opostos, cada vértice da base é puxado pelos dois, e a
+    /// silhueta sai SERRILHADA.
+    ///
+    /// A razão resolve porque é relativa: a dois centímetros do próprio osso e
+    /// a doze do outro, o outro sai. Não existe valor absoluto que sirva para
+    /// uma orelha de dois centímetros e para uma perna de meio metro.
+    pub max_ratio: f64,
+    /// Usar linha de visada. **Desligada por padrão**, e isto foi medido.
+    ///
+    /// A ideia é certa: só por distância, o peito recebe peso do braço colado.
+    /// O problema é o teste. Ele pergunta se o caminho do vértice até o osso
+    /// fica dentro da carne, e responder isso exige saber se um ponto está
+    /// DENTRO da malha — o que se faz por paridade de travessias, e paridade
+    /// só vale num conjunto de volumes fechados que não se sobrepõem.
+    ///
+    /// Um personagem de verdade não é isso. A Faísca tem corpo e cauda se
+    /// interpenetrando, mais olho, bochecha e boca como sólidos soltos. A
+    /// resposta vira ruído, vizinhos ganham ossos diferentes, e a malha vira
+    /// do avesso: **415 triângulos invertidos com o teste ligado contra 21 com
+    /// ele desligado**, na mesma pose.
+    ///
+    /// Fica disponível para malha que É um volume fechado e único, onde ele
+    /// funciona — e o teste de unidade do crate usa exatamente esse caso.
     pub line_of_sight: bool,
     /// Passadas de suavização dos pesos sobre a vizinhança.
     ///
@@ -62,7 +90,8 @@ impl Default for BindOptions {
             influences: 4,
             falloff: 4.0,
             reach: 0.0,
-            line_of_sight: true,
+            max_ratio: 3.0,
+            line_of_sight: false,
             smooth: 1,
             smooth_self: 0.6,
             rigid: Vec::new(),
@@ -75,6 +104,7 @@ impl BindOptions {
         h.usize(self.influences)
             .f64(self.falloff)
             .f64(self.reach)
+            .f64(self.max_ratio)
             .usize(self.line_of_sight as usize)
             .usize(self.smooth)
             .f64(self.smooth_self)
@@ -201,8 +231,28 @@ pub fn bind(mesh: &Mesh, skel: &Skeleton, o: &BindOptions) -> (Skin, BindReport)
         }
     }
 
+    // BVH de visibilidade só com as peças GRANDES.
+    //
+    // A primeira versão usava a malha inteira e contava travessia em qualquer
+    // superfície. Numa criatura com olho, bochecha e boca como sólidos soltos
+    // espalhados pela cara, o raio atravessa um deles por acaso e o osso é
+    // descartado — resultado: pesos ruidosos, vizinhos com ossos diferentes, e
+    // 828 triângulos virando do avesso contra 21 com o teste desligado. Era o
+    // teste que estava quebrado, não o skinning.
     let bvh = if o.line_of_sight {
-        Some(Bvh::build(mesh))
+        let total = mesh.triangle_count();
+        let grandes: Vec<usize> = partes
+            .iter()
+            .filter(|p| p.triangle_count() * 20 >= total)
+            .flat_map(|p| p.tris.clone())
+            .collect();
+        if grandes.len() * 2 < total {
+            // Nenhuma peça domina: a malha é um amontoado de peças pequenas, e
+            // aí não há "carne" para o raio atravessar. Sem teste.
+            None
+        } else {
+            Some(Bvh::build(&mesh.subset_tris(&grandes)))
+        }
     } else {
         None
     };
@@ -211,6 +261,10 @@ pub fn bind(mesh: &Mesh, skel: &Skeleton, o: &BindOptions) -> (Skin, BindReport)
         .bounds()
         .map(|b| b.size().max_element() * 1e-4)
         .unwrap_or(1e-4);
+
+    // Piso da razão: a um milímetro do osso, "três vezes mais perto" não pode
+    // virar um limite de três milímetros que exclui o resto do membro.
+    let eps_ratio = reach * 0.02;
 
     let resultados: Vec<Pesagem> = (0..n)
         .into_par_iter()
@@ -235,34 +289,24 @@ pub fn bind(mesh: &Mesh, skel: &Skeleton, o: &BindOptions) -> (Skin, BindReport)
                     continue;
                 }
                 if let Some(bvh) = &bvh {
-                    // Parte do vértice EM DIREÇÃO ao osso, nunca ao longo da
-                    // normal.
+                    // O caminho do vértice até o osso tem de ficar DENTRO da
+                    // carne, e a pergunta é feita por AMOSTRAGEM no meio do
+                    // caminho, não contando travessias.
                     //
-                    // A normal parece o caminho natural e é uma armadilha: numa
-                    // quina viva dois vértices coincidentes têm normais
-                    // diferentes, partem para lados diferentes, recebem ossos
-                    // diferentes — e a malha RASGA exatamente ao longo de cada
-                    // quina. O defeito aparece só quando se posa, e aparece
-                    // como uma fenda que ninguém sabe de onde veio.
+                    // Contar travessias só funciona num volume fechado e
+                    // único. Amostrar não depende disso: num sovaco o ponto do
+                    // meio entre o peito e o osso do braço cai no AR, e é isso
+                    // que se quer detectar.
                     let dir = q - p;
                     let dist = dir.length();
-                    let origem = p + dir.normalize_or_zero() * bias;
-                    // O caminho do vértice até o osso tem de ficar DENTRO da
-                    // carne.
-                    //
-                    // A primeira versão testava oclusão a partir de fora da
-                    // superfície — e aí todo osso, que mora dentro do corpo,
-                    // dava bloqueado. O resultado foi o contrário do
-                    // pretendido: o peito perdeu o osso do peito e ficou só
-                    // com o braço.
-                    //
-                    // Partindo de DENTRO, zero travessias quer dizer que o
-                    // segmento não saiu: o osso alcança. Uma travessia ou mais
-                    // quer dizer que ele atravessou o ar entre dois membros.
-                    if dist > bias * 4.0
-                        && bvh.crossings(origem, dir, dist - bias * 2.0) > 0
-                    {
-                        continue;
+                    if dist > bias * 8.0 {
+                        let fora = [0.35, 0.65].iter().any(|f| {
+                            let m = p + dir * *f;
+                            !bvh.inside(m, reach * 4.0 + dist)
+                        });
+                        if fora {
+                            continue;
+                        }
                     }
                 }
                 candidatos.push((d, ji));
@@ -288,6 +332,12 @@ pub fn bind(mesh: &Mesh, skel: &Skeleton, o: &BindOptions) -> (Skin, BindReport)
                 }
             }
             candidatos.sort_by(|a, b| a.0.total_cmp(&b.0));
+            // Corte por RAZÃO ao mais próximo, antes de cortar por contagem.
+            if o.max_ratio > 0.0 {
+                let perto = candidatos[0].0.max(eps_ratio);
+                let limite = perto * o.max_ratio;
+                candidatos.retain(|(d, _)| *d <= limite);
+            }
             candidatos.truncate(k);
 
             let eps = reach * 1e-4;
@@ -363,11 +413,17 @@ pub fn bind(mesh: &Mesh, skel: &Skeleton, o: &BindOptions) -> (Skin, BindReport)
     // Primeiro, vértices na mesma POSIÇÃO passam a concordar: a malha tem
     // vértice duplicado em toda quina viva, e dois duplicados com ossos
     // diferentes abrem exatamente ao longo da quina.
+    // Passadas de média sobre a vizinhança por aresta, que apagam o degrau na
+    // fronteira da visibilidade.
+    //
+    // E a cada passada os coincidentes voltam a concordar. A ORDEM importa e
+    // eu errei: juntar uma vez e suavizar depois separa os duplicados de novo,
+    // porque dois vértices na mesma posição não compartilham aresta — a
+    // suavização não sabe que eles existem um para o outro.
     merge_coincident(mesh, &mut skin);
-    // Depois, duas passadas de média sobre a vizinhança por aresta, que é o
-    // que apaga o degrau na fronteira da visibilidade.
-    if o.smooth > 0 {
-        smooth_weights(mesh, &mut skin, o.smooth, k, o.smooth_self);
+    for _ in 0..o.smooth {
+        smooth_weights(mesh, &mut skin, 1, k, o.smooth_self);
+        merge_coincident(mesh, &mut skin);
     }
 
     (skin, report)
@@ -477,6 +533,152 @@ fn escreve(soma: &mut Vec<(u16, f32)>, alvos: &[usize], skin: &mut Skin) {
         skin.joints[*i] = j;
         skin.weights[*i] = w;
     }
+}
+
+/// Qualidade da deformação: o que a pose faz com cada triângulo.
+///
+/// Olhar o render acha o defeito grande e esconde o pequeno, e não diz se são
+/// dez triângulos ruins ou dez mil. Isto mede.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PoseReport {
+    pub triangles: usize,
+    /// Triângulos que VIRARAM do avesso. Qualquer um já é defeito.
+    pub flipped: usize,
+    /// Triângulos que mais que dobraram ou menos que metade da área.
+    pub distorted: usize,
+    pub max_area_ratio: f64,
+    pub min_area_ratio: f64,
+    /// Maior deslocamento de um vértice, em metros.
+    pub max_move: f64,
+    /// Área dos invertidos na malha de REPOUSO, comparada com a mediana.
+    ///
+    /// Um triângulo-lasca vira do avesso com qualquer movimento: ele já é
+    /// quase degenerado parado. Se os invertidos forem todos minúsculos, o
+    /// defeito está na MALHA e não nos pesos, e mexer em `falloff` é perder
+    /// tempo.
+    pub flipped_area_vs_median: f64,
+    /// Caixa que contém os centróides dos invertidos, em repouso.
+    ///
+    /// É a pergunta que importa depois de "quantos": ONDE. Uma caixa no sovaco
+    /// manda olhar o ombro; uma caixa do tamanho do bicho manda rever o
+    /// método.
+    pub flipped_bounds: Option<(V3, V3)>,
+    /// Em que PARTES estão os triângulos invertidos, e quantos em cada.
+    ///
+    /// "Quinhentos invertidos" manda caçar no render; "quinhentos na orelha"
+    /// manda olhar a orelha.
+    pub flipped_parts: Vec<(String, usize)>,
+}
+
+impl PoseReport {
+    pub fn to_json(&self) -> Value {
+        let r = |x: f64| (x * 1000.0).round() / 1000.0;
+        json!({
+            "triangles": self.triangles,
+            "flipped": self.flipped,
+            "distorted": self.distorted,
+            "area_ratio": [r(self.min_area_ratio), r(self.max_area_ratio)],
+            "max_move_m": r(self.max_move),
+            "flipped_area_vs_median": r(self.flipped_area_vs_median),
+            "flipped_bounds": self.flipped_bounds.map(|(a, b)| json!([
+                [r(a.x), r(a.y), r(a.z)], [r(b.x), r(b.y), r(b.z)]
+            ])),
+            "flipped_parts": self.flipped_parts
+                .iter()
+                .map(|(n, c)| json!({"part": n, "flipped": c}))
+                .collect::<Vec<_>>(),
+        })
+    }
+}
+
+/// Compara a malha posada com a de repouso, triângulo a triângulo.
+pub fn measure_pose(rest: &Mesh, posed: &Mesh) -> PoseReport {
+    let mut r = PoseReport {
+        triangles: rest.triangle_count(),
+        min_area_ratio: f64::INFINITY,
+        ..Default::default()
+    };
+    // Exige as DUAS listas iguais, não só a contagem de triângulos.
+    //
+    // Recalcular normais divide vértice e reescreve os índices; comparar
+    // triângulo a triângulo usando a lista da malha de repouso dava números
+    // sem sentido — 47% de triângulos "invertidos" que eram só pares de
+    // índices trocados.
+    if posed.triangle_count() != rest.triangle_count()
+        || posed.vertex_count() != rest.vertex_count()
+        || posed.indices() != rest.indices()
+    {
+        return r;
+    }
+    let idx = rest.indices();
+    let partes = rest.parts_or_whole();
+    let parte_de = |t: usize| -> &str {
+        partes
+            .iter()
+            .find(|p| p.tris.contains(&t))
+            .map(|p| p.name.as_str())
+            .unwrap_or("(sem parte)")
+    };
+    let mut por_parte: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    let mut areas: Vec<f64> = Vec::with_capacity(rest.triangle_count());
+    let mut areas_invertidos: Vec<f64> = Vec::new();
+    let mut caixa: Option<(V3, V3)> = None;
+    for t in 0..rest.triangle_count() {
+        let f = &idx[t * 3..t * 3 + 3];
+        let tri = |m: &Mesh| {
+            let a = m.vertex(f[0] as usize);
+            let b = m.vertex(f[1] as usize);
+            let c = m.vertex(f[2] as usize);
+            (b - a).cross(c - a)
+        };
+        let (n0, n1) = (tri(rest), tri(posed));
+        let (a0, a1) = (n0.length(), n1.length());
+        if a0 < 1e-14 {
+            continue;
+        }
+        areas.push(a0);
+        if n0.dot(n1) < 0.0 {
+            r.flipped += 1;
+            areas_invertidos.push(a0);
+            let c = (rest.vertex(f[0] as usize)
+                + rest.vertex(f[1] as usize)
+                + rest.vertex(f[2] as usize))
+                / 3.0;
+            caixa = Some(match caixa {
+                None => (c, c),
+                Some((lo, hi)) => (lo.min(c), hi.max(c)),
+            });
+            *por_parte.entry(parte_de(t).to_string()).or_insert(0) += 1;
+        }
+        let razao = a1 / a0;
+        r.max_area_ratio = r.max_area_ratio.max(razao);
+        r.min_area_ratio = r.min_area_ratio.min(razao);
+        if !(0.5..=2.0).contains(&razao) {
+            r.distorted += 1;
+        }
+    }
+    for i in 0..rest.vertex_count().min(posed.vertex_count()) {
+        r.max_move = r.max_move.max((posed.vertex(i) - rest.vertex(i)).length());
+    }
+    if !r.min_area_ratio.is_finite() {
+        r.min_area_ratio = 0.0;
+    }
+    if !areas.is_empty() && !areas_invertidos.is_empty() {
+        areas.sort_by(f64::total_cmp);
+        areas_invertidos.sort_by(f64::total_cmp);
+        let mediana = areas[areas.len() / 2];
+        let mediana_inv = areas_invertidos[areas_invertidos.len() / 2];
+        r.flipped_area_vs_median = if mediana > 0.0 {
+            mediana_inv / mediana
+        } else {
+            0.0
+        };
+    }
+    r.flipped_bounds = caixa;
+    r.flipped_parts = por_parte.into_iter().collect();
+    r.flipped_parts.sort_by_key(|(_, c)| std::cmp::Reverse(*c));
+    r
 }
 
 /// Aplica a pose na malha, na CPU.
@@ -604,11 +806,11 @@ mod tests {
                 })
                 .fold(0.0f32, f32::max)
         };
-        let sem = peso_do_braco(&BindOptions {
-            line_of_sight: false,
+        let sem = peso_do_braco(&BindOptions::default());
+        let com = peso_do_braco(&BindOptions {
+            line_of_sight: true,
             ..Default::default()
         });
-        let com = peso_do_braco(&BindOptions::default());
         assert!(
             com < sem * 0.6,
             "a linha de visada não cortou nada: {com:.3} contra {sem:.3}"

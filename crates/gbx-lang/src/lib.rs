@@ -1141,13 +1141,24 @@ pub fn parse(src: &str) -> Result<Model> {
                     .clone();
                 b.check_pairs(
                     &line,
-                    &["influences", "falloff", "reach", "sight", "smooth", "self"],
+                    &["influences", "falloff", "reach", "sight", "smooth", "self", "ratio"],
                 )?;
                 let o = gbx_rig::BindOptions {
                     influences: line.count_or("influences", 4)?.clamp(1, 4),
                     falloff: line.num_or("falloff", 4.0)?,
                     reach: line.num_or("reach", 0.0)?,
-                    line_of_sight: line.pair("sight").unwrap_or("true") != "false",
+                    // Zero DESLIGA o corte por razão. Passar por `max(1.0)`
+                    // transformava `ratio=0` em "só o osso mais próximo", que
+                    // é skinning rígido — um modo legítimo, mas não o que a
+                    // palavra zero promete.
+                    max_ratio: match line.num_or("ratio", 3.0)? {
+                        r if r <= 0.0 => 0.0,
+                        r => r.max(1.0),
+                    },
+                    // Desligada por padrão, e o motivo está medido no crate:
+                    // o teste de "dentro da carne" exige volume fechado único,
+                    // e personagem de verdade não é isso.
+                    line_of_sight: line.pair("sight").unwrap_or("false") == "true",
                     smooth: line.count_or("smooth", 1)?.min(8),
                     smooth_self: line.num_or("self", 0.6)?.clamp(0.0, 1.0),
                     rigid: Vec::new(),

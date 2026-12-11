@@ -116,7 +116,7 @@ skeleton ossos
   joint cauda_b    0.090,0.244,-0.126   0.172,0.350,-0.146   cauda_a
   joint cauda_c    0.172,0.350,-0.146   0.132,0.392,-0.154   cauda_b
 
-rig ossos influences=4 falloff=4.5
+rig ossos influences=4 falloff=7 ratio=3 smooth=1
 // Olho e brilho não deformam: seguem a cabeça inteiros. Peso suave num disco
 // de dois centímetros só serve para amassá-lo.
 rigid olho_L cabeca

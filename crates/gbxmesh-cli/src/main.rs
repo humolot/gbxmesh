@@ -121,6 +121,15 @@ enum Command {
         fast: bool,
     },
 
+    /// Relatório do rig: pesos e qualidade da deformação numa pose.
+    Rig {
+        model: PathBuf,
+        /// `<animação>@<segundo>`. Sem isto, mede o quadro do meio de cada
+        /// animação — que é onde o defeito costuma estar.
+        #[arg(long)]
+        pose: Option<String>,
+    },
+
     /// Desdobra a UV e assa os mapas do atlas.
     Uv {
         model: PathBuf,
@@ -491,7 +500,9 @@ fn pose_model(model: &gbx_lang::Model, mesh: &Mesh, spec: &str) -> Result<Mesh> 
         p
     };
     let (skin, _) = gbx_rig::bind(mesh, &rig.skeleton, &rig.bind);
-    Ok(gbx_rig::pose_mesh(mesh, &rig.skeleton, &skin, &pose).with_smooth_normals(50.0))
+    // Devolve a malha posada CRUA: quem quer render recalcula as normais,
+    // quem quer medir precisa da lista de índices intacta.
+    Ok(gbx_rig::pose_mesh(mesh, &rig.skeleton, &skin, &pose))
 }
 
 /// Relatório de colisão reconstruído a partir do proxy já avaliado.
@@ -804,7 +815,11 @@ fn main() -> Result<()> {
             let (parsed, ev, _) = evaluate(model, &cache)?;
             let mesh = match pose {
                 None => ev.mesh.clone(),
-                Some(spec) => pose_model(&parsed, &ev.mesh, spec.as_str())?,
+                // Normais recalculadas só aqui: posar move o vértice e deixa a
+                // normal do formato antigo.
+                Some(spec) => {
+                    pose_model(&parsed, &ev.mesh, spec.as_str())?.with_smooth_normals(50.0)
+                }
             };
             let mut o = gbx_render::RenderOptions::default().size(*size, *size);
             o.zoom = zoom.clamp(0.1, 10.0);
@@ -877,6 +892,44 @@ fn main() -> Result<()> {
                 "approx_tokens": gbx_render::approx_tokens(&img),
                 "note": "todos os painéis na mesma escala; a régua do primeiro vale para todos",
             }));
+        }
+
+        Command::Rig { model, pose } => {
+            let cache = cache_for(model, false, None);
+            let (parsed, ev, _) = evaluate(model, &cache)?;
+            let rig = parsed
+                .rig
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("este modelo não tem `rig`"))?;
+            let (_, relatorio) = gbx_rig::bind(&ev.mesh, &rig.skeleton, &rig.bind);
+            let mut v = relatorio.to_json();
+            v["skeleton"] = rig.skeleton.to_json();
+
+            // Mede a deformação. Sem pose escolhida, o meio de cada animação.
+            let alvos: Vec<String> = match pose {
+                Some(p) => vec![p.clone()],
+                None => rig
+                    .clips
+                    .iter()
+                    .filter(|c| !c.frames.is_empty())
+                    .map(|c| {
+                        let fim = c.frames[c.frames.len() - 1].0;
+                        format!("{}@{}", c.name, fim * 0.5)
+                    })
+                    .collect(),
+            };
+            let mut medidas = Vec::new();
+            for alvo in &alvos {
+                let posado = pose_model(&parsed, &ev.mesh, alvo)?;
+                let m = gbx_rig::measure_pose(&ev.mesh, &posado);
+                let mut j = m.to_json();
+                j["pose"] = serde_json::json!(alvo);
+                medidas.push(j);
+            }
+            v["poses"] = serde_json::json!(medidas);
+            // Os piores vértices por número de ossos distantes, para saber
+            // ONDE olhar em vez de caçar no render.
+            print_json(&v);
         }
 
         Command::Uv {

@@ -137,6 +137,23 @@ cargo run --release -p gbxmesh-cli -- graph models/robot.gbx
   de densidade entre charts é consequência da normalização e tem de ser pequena;
   a dispersão dentro de um chart é inerente ao mapa conforme. Reportar as duas
   somadas esconde qual é qual.
+- **Meça antes de ajustar.** Quatro rodadas mexendo em `falloff` e `ratio`
+  olhando o render não acharam nada; a primeira medida — triângulos invertidos
+  por pose — mostrou a causa num experimento. Um defeito que o olho vê é um
+  defeito; um número diz quantos, onde, e se melhorou.
+- **Métrica errada é pior que nenhuma.** A primeira versão da medida comparava
+  triângulo a triângulo usando a lista de índices da malha de REPOUSO, e a
+  posada tinha outra porque recalcular normais divide vértice: ela acusou 47%
+  de triângulos invertidos que não existiam.
+- **Tuning contra UMA amostra conclui errado.** Medindo só em `acena@0.75`,
+  skinning rígido parecia melhor que suave. Em cinco poses, suave ganha em
+  quatro e com um quinto da distorção de área.
+- **Teste de "ponto dentro da malha" por paridade exige volumes fechados que
+  não se sobrepõem.** Personagem é o contrário: corpo e cauda se
+  interpenetram, olho e boca são sólidos soltos. A resposta vira ruído.
+- **Um padrão escrito em dois lugares vai discordar.** O padrão em Rust dizia
+  "desligado" e o da linguagem dizia "ligado"; quem mandava era a linguagem, e
+  a medida não mexia.
 - **Campo de peso descontínuo RASGA a malha ao posar.** Visibilidade binária
   liga e desliga de um vértice para o vizinho; a fenda aparece só na pose e
   parece defeito de geometria quando é defeito de peso. Suavize os pesos, e

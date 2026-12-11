@@ -416,10 +416,29 @@ gbxmesh render models/faisca.gbx -o out/pose.png --pose acena@1.0
 cabeça-ponta; medir ao ponto faria o antebraço inteiro ser puxado pelo cotovelo
 e o pulso ficar sem dono.
 
-**Linha de visada:** só por distância, o peito recebe peso do braço colado e o
-braço passa a arrastar o peito. O teste é se o caminho do vértice até o osso
-fica DENTRO da carne. Não é difusão de calor — dedo colado em dedo ainda vaza,
-e o relatório conta isso em `cross_limb`.
+**Linha de visada está DESLIGADA por padrão, e isso foi medido.** A ideia é
+certa — só por distância o peito recebe peso do braço colado. O problema é o
+teste: saber se o caminho fica dentro da carne exige saber se um ponto está
+dentro da malha, e isso só se responde com volumes fechados que não se
+sobrepõem. Personagem de verdade não é isso: a Faísca tem corpo e cauda se
+interpenetrando, mais olho e boca soltos. A resposta vira ruído e a malha vira
+do avesso — **415 triângulos invertidos com o teste ligado contra 21 com ele
+desligado**, na mesma pose. `sight=true` para malha que é um volume fechado e
+único.
+
+Sem ele, o que segura o vazamento é `ratio`: um osso três vezes mais longe que
+o mais próximo não influencia. Nas duas orelhas de uma criatura pequena, a
+orelha oposta está no alcance com caminho limpo pela cabeça, as duas giram para
+lados opostos, e a silhueta sai serrilhada.
+
+```sh
+gbxmesh rig models/faisca.gbx --pose acena@1.0
+```
+
+**Escolha os parâmetros pela MEDIDA, não no olho.** O comando `rig` diz quantos
+triângulos viram do avesso, quantos distorcem, onde estão e quanto peso vaza
+entre membros. Ajustar olhando o render achou o defeito grande e escondeu o
+pequeno por quatro rodadas; a medida achou a causa numa.
 
 **`smooth` existe porque a visibilidade é binária.** Ela liga e desliga de um
 vértice para o vizinho, o campo de peso fica descontínuo, e campo descontínuo
