@@ -1,0 +1,24 @@
+[package]
+name = "gbx-ffi"
+description = "gbxmesh: superfície C para quem não é Rust."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "gbxmesh"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+gbx-core = { path = "../gbx-core" }
+gbx-mesh = { path = "../gbx-mesh" }
+gbx-graph = { path = "../gbx-graph", default-features = false }
+gbx-io = { path = "../gbx-io" }
+gbx-lang = { path = "../gbx-lang", default-features = false }
+gbx-render = { path = "../gbx-render", default-features = false }
+serde_json = { workspace = true }
+
+[features]
+default = ["parallel"]
+parallel = ["gbx-graph/parallel", "gbx-lang/parallel", "gbx-render/parallel"]

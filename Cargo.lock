@@ -313,6 +313,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "gbx-ffi"
+version = "0.1.0"
+dependencies = [
+ "gbx-core",
+ "gbx-graph",
+ "gbx-io",
+ "gbx-lang",
+ "gbx-mesh",
+ "gbx-render",
+ "serde_json",
+]
+
+[[package]]
 name = "gbx-field"
 version = "0.1.0"
 dependencies = [

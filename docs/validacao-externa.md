@@ -74,3 +74,36 @@ primeira discordância entre duas medidas não diz qual das duas está errada.
   especificação em pontos que o importador não usa.
 - **Motor de jogo em execução.** Importar não é rodar. Nada aqui diz como o
   personagem se comporta num jogo.
+
+## C ABI chamada de C — 11 de dezembro de 2026
+
+Teste em Rust prova que a fronteira funciona do lado de Rust, que é o lado
+fácil. O que importa é chamar de C, com o cabeçalho escrito à mão, ligando
+contra a biblioteca compartilhada.
+
+```sh
+cargo build --release -p gbx-ffi
+gcc -O2 -I crates/gbx-ffi/include crates/gbx-ffi/examples/demo.c \
+    -L target/release -lgbxmesh -o out/tmp/demo
+PATH="$PWD/target/release:$PATH" ./out/tmp/demo
+```
+
+Com gcc 16.2 (MinGW-W64) e o toolchain `x86_64-pc-windows-gnu`:
+
+```
+gbxmesh 0.1.0
+triangulos: 720
+vertices:   475
+glb: 23476 bytes, assinatura glTF
+png: 21280 bytes
+erro esperado: linha 2: a parte `x` precisa começar por uma primitiva; …
+ok
+```
+
+O programa em C constrói o modelo, exporta GLB, renderiza PNG, grava os dois
+em disco e recebe a mensagem de erro **legível** quando a fonte está errada.
+A biblioteca compartilhada tem 2,8 MB.
+
+Há ainda um teste que compara os símbolos exportados pelo `lib.rs` com o que
+o cabeçalho declara. Cabeçalho escrito à mão sai de sincronia em silêncio, e
+o sintoma — um símbolo que não resolve ao ligar — aparece longe da causa.
