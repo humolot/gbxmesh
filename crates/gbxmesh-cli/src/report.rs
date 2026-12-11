@@ -138,11 +138,11 @@ mod tests {
             let n = FONTE.len();
             let p = gbxmesh_wasm::gbx_alloc(n);
             std::ptr::copy_nonoverlapping(FONTE.as_ptr(), p, n);
-            let codigo = gbxmesh_wasm::gbx_inspecionar(p, n);
+            let codigo = gbxmesh_wasm::gbx_inspect(p, n);
             let saida =
-                std::slice::from_raw_parts(gbxmesh_wasm::gbx_saida_ptr(), gbxmesh_wasm::gbx_saida_len())
+                std::slice::from_raw_parts(gbxmesh_wasm::gbx_out_ptr(), gbxmesh_wasm::gbx_out_len())
                     .to_vec();
-            gbxmesh_wasm::gbx_descartar();
+            gbxmesh_wasm::gbx_discard();
             gbxmesh_wasm::gbx_free(p, n);
             assert_eq!(codigo, 0, "{}", String::from_utf8_lossy(&saida));
             serde_json::from_slice(&saida).unwrap()

@@ -56,25 +56,25 @@ static mut SAIDA: (usize, usize, u32) = (0, 0, 0);
 
 /// Ponteiro do último resultado.
 #[no_mangle]
-pub extern "C" fn gbx_saida_ptr() -> *const u8 {
+pub extern "C" fn gbx_out_ptr() -> *const u8 {
     unsafe { std::ptr::addr_of!(SAIDA).read().0 as *const u8 }
 }
 
 /// Tamanho do último resultado.
 #[no_mangle]
-pub extern "C" fn gbx_saida_len() -> usize {
+pub extern "C" fn gbx_out_len() -> usize {
     unsafe { std::ptr::addr_of!(SAIDA).read().1 }
 }
 
 /// 1 quando o último resultado é uma mensagem de erro em UTF-8.
 #[no_mangle]
-pub extern "C" fn gbx_saida_erro() -> u32 {
+pub extern "C" fn gbx_out_is_error() -> u32 {
     unsafe { std::ptr::addr_of!(SAIDA).read().2 }
 }
 
 fn publicar(bytes: Vec<u8>, erro: bool) {
     // O vetor é vazado de propósito: o JS lê a fatia direto da memória linear
-    // e chama `gbx_descartar` quando terminar. Liberar aqui devolveria ao JS
+    // e chama `gbx_discard` quando terminar. Liberar aqui devolveria ao JS
     // um ponteiro para memória já reciclada — e no navegador isso não quebra
     // na hora, quebra depois.
     let b = bytes.into_boxed_slice();
@@ -91,7 +91,7 @@ fn publicar(bytes: Vec<u8>, erro: bool) {
 
 /// Libera o último resultado.
 #[no_mangle]
-pub extern "C" fn gbx_descartar() {
+pub extern "C" fn gbx_discard() {
     unsafe {
         let s = std::ptr::addr_of!(SAIDA).read();
         if s.0 != 0 {
@@ -148,7 +148,7 @@ fn entregar(r: Result<Vec<u8>, String>) -> u32 {
 /// # Safety
 /// `ptr`/`len` precisam apontar para UTF-8 válido.
 #[no_mangle]
-pub unsafe extern "C" fn gbx_inspecionar(ptr: *const u8, len: usize) -> u32 {
+pub unsafe extern "C" fn gbx_inspect(ptr: *const u8, len: usize) -> u32 {
     entregar((|| {
         let fonte = texto(ptr, len)?;
         let montado = montar(fonte)?;
@@ -208,13 +208,13 @@ pub unsafe extern "C" fn gbx_glb(ptr: *const u8, len: usize) -> u32 {
 
 /// Versão do motor, publicada como saída. Sempre 0.
 #[no_mangle]
-pub extern "C" fn gbx_versao() -> u32 {
+pub extern "C" fn gbx_version() -> u32 {
     entregar(Ok(env!("CARGO_PKG_VERSION").as_bytes().to_vec()))
 }
 
 /// 1 quando esta build usa thread.
 #[no_mangle]
-pub extern "C" fn gbx_paralelo() -> u32 {
+pub extern "C" fn gbx_parallel() -> u32 {
     cfg!(feature = "parallel") as u32
 }
 
@@ -233,9 +233,9 @@ mod tests {
             let p = gbx_alloc(n);
             std::ptr::copy_nonoverlapping(fonte.as_ptr(), p, n);
             let codigo = f(p, n);
-            let saida = std::slice::from_raw_parts(gbx_saida_ptr(), gbx_saida_len()).to_vec();
-            let erro = gbx_saida_erro() == 1;
-            gbx_descartar();
+            let saida = std::slice::from_raw_parts(gbx_out_ptr(), gbx_out_len()).to_vec();
+            let erro = gbx_out_is_error() == 1;
+            gbx_discard();
             gbx_free(p, n);
             assert_eq!(codigo == 1, erro, "o código e o sinal de erro discordam");
             if erro {
@@ -250,7 +250,7 @@ mod tests {
 
     #[test]
     fn inspecting_through_the_raw_abi() {
-        let b = chamar(FONTE, |p, n| unsafe { gbx_inspecionar(p, n) }).unwrap();
+        let b = chamar(FONTE, |p, n| unsafe { gbx_inspect(p, n) }).unwrap();
         let v: serde_json::Value = serde_json::from_slice(&b).unwrap();
         assert_eq!(v["triangles"], 12);
         assert_eq!(v["vertices"], 24);
@@ -268,7 +268,7 @@ mod tests {
         // No navegador não há `stderr`. Se o erro não voltar por este canal,
         // ele não volta de jeito nenhum.
         let e = chamar("part x\n  nao_existe\n", |p, n| unsafe {
-            gbx_inspecionar(p, n)
+            gbx_inspect(p, n)
         })
         .unwrap_err();
         assert!(e.contains("line"), "{e}");
@@ -279,14 +279,14 @@ mod tests {
         // O resultado anterior é liberado ao publicar o próximo. Sem isso,
         // cada tecla no playground deixaria um PNG para trás na memória
         // linear, que no wasm só cresce.
-        gbx_versao();
-        let primeiro = gbx_saida_ptr();
+        gbx_version();
+        let primeiro = gbx_out_ptr();
         assert!(!primeiro.is_null());
-        gbx_versao();
-        assert!(!gbx_saida_ptr().is_null());
-        gbx_descartar();
-        assert!(gbx_saida_ptr().is_null());
-        assert_eq!(gbx_saida_len(), 0);
+        gbx_version();
+        assert!(!gbx_out_ptr().is_null());
+        gbx_discard();
+        assert!(gbx_out_ptr().is_null());
+        assert_eq!(gbx_out_len(), 0);
     }
 
     /// Os onze símbolos que `playground/gbxmesh.js` chama PELO NOME.
@@ -300,15 +300,15 @@ mod tests {
         let _: [*const (); 11] = [
             gbx_alloc as *const (),
             gbx_free as *const (),
-            gbx_descartar as *const (),
-            gbx_saida_ptr as *const (),
-            gbx_saida_len as *const (),
-            gbx_saida_erro as *const (),
-            gbx_inspecionar as *const (),
+            gbx_discard as *const (),
+            gbx_out_ptr as *const (),
+            gbx_out_len as *const (),
+            gbx_out_is_error as *const (),
+            gbx_inspect as *const (),
             gbx_render as *const (),
             gbx_glb as *const (),
-            gbx_versao as *const (),
-            gbx_paralelo as *const (),
+            gbx_version as *const (),
+            gbx_parallel as *const (),
         ];
     }
 
@@ -316,6 +316,6 @@ mod tests {
     fn the_browser_build_is_serial_by_default() {
         // O padrão deste crate é SEM thread, ao contrário do resto do
         // workspace: é o único lugar onde a ausência é a escolha certa.
-        assert_eq!(gbx_paralelo(), cfg!(feature = "parallel") as u32);
+        assert_eq!(gbx_parallel(), cfg!(feature = "parallel") as u32);
     }
 }

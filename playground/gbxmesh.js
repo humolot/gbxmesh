@@ -11,45 +11,45 @@
 export class Gbxmesh {
   #ex; #mem;
 
-  static async carregar(url = "./gbxmesh.wasm") {
+  static async load(url = "./gbxmesh.wasm") {
     const g = new Gbxmesh();
     // `instantiateStreaming` requires the server to send application/wasm.
     // When it does not — or when the page came from file:// — it falls back to
     // the ArrayBuffer path, which works everywhere.
-    let fonte;
+    let source;
     try {
-      fonte = await WebAssembly.instantiateStreaming(fetch(url), {});
+      source = await WebAssembly.instantiateStreaming(fetch(url), {});
     } catch {
       const b = await (await fetch(url)).arrayBuffer();
-      fonte = await WebAssembly.instantiate(b, {});
+      source = await WebAssembly.instantiate(b, {});
     }
-    g.#ex = fonte.instance.exports;
+    g.#ex = source.instance.exports;
     g.#mem = () => new Uint8Array(g.#ex.memory.buffer);
     return g;
   }
 
-  get versao() {
-    this.#ex.gbx_versao();
-    return this.#lerTexto();
+  get version() {
+    this.#ex.gbx_version();
+    return this.#readText();
   }
 
-  get paralelo() {
-    return this.#ex.gbx_paralelo() === 1;
+  get parallel() {
+    return this.#ex.gbx_parallel() === 1;
   }
 
   /// The model's report, as an object.
-  inspecionar(fonte) {
-    return JSON.parse(this.#comFonte(fonte, (p, n) => this.#ex.gbx_inspecionar(p, n), "texto"));
+  inspect(source) {
+    return JSON.parse(this.#withSource(source, (p, n) => this.#ex.gbx_inspect(p, n), "text"));
   }
 
-  /// PNG, como Blob.
-  render(fonte, vista = "3q", tamanho = 480) {
-    return this.#comFonte(
-      fonte,
+  /// PNG, as_ Blob.
+  render(source, view = "3q", size = 480) {
+    return this.#withSource(
+      source,
       (p, n) => {
-        const [vp, vn] = this.#escrever(vista);
+        const [vp, vn] = this.#write(view);
         try {
-          return this.#ex.gbx_render(p, n, vp, vn, tamanho);
+          return this.#ex.gbx_render(p, n, vp, vn, size);
         } finally {
           this.#ex.gbx_free(vp, vn);
         }
@@ -58,39 +58,39 @@ export class Gbxmesh {
     );
   }
 
-  /// GLB, como Uint8Array.
-  glb(fonte) {
-    return this.#comFonte(fonte, (p, n) => this.#ex.gbx_glb(p, n), "bytes");
+  /// GLB, as_ Uint8Array.
+  glb(source) {
+    return this.#withSource(source, (p, n) => this.#ex.gbx_glb(p, n), "bytes");
   }
 
   // --- interno ---------------------------------------------------------
 
-  #escrever(texto) {
-    const bytes = new TextEncoder().encode(texto);
+  #write(text) {
+    const bytes = new TextEncoder().encode(text);
     const p = this.#ex.gbx_alloc(bytes.length);
     this.#mem().set(bytes, p);
     return [p, bytes.length];
   }
 
-  #lerTexto() {
-    const p = this.#ex.gbx_saida_ptr(), n = this.#ex.gbx_saida_len();
+  #readText() {
+    const p = this.#ex.gbx_out_ptr(), n = this.#ex.gbx_out_len();
     const s = new TextDecoder().decode(this.#mem().slice(p, p + n));
-    this.#ex.gbx_descartar();
+    this.#ex.gbx_discard();
     return s;
   }
 
-  #comFonte(fonte, chamar, como) {
-    const [p, n] = this.#escrever(fonte);
+  #withSource(source, call, as_) {
+    const [p, n] = this.#write(source);
     try {
-      chamar(p, n);
-      const sp = this.#ex.gbx_saida_ptr(), sn = this.#ex.gbx_saida_len();
+      call(p, n);
+      const sp = this.#ex.gbx_out_ptr(), sn = this.#ex.gbx_out_len();
       // `slice` COPIES: linear memory may be reallocated on the next call, and
       // a view over it would silently turn into garbage.
       const bytes = this.#mem().slice(sp, sp + sn);
-      const erro = this.#ex.gbx_saida_erro() === 1;
-      this.#ex.gbx_descartar();
-      if (erro) throw new Error(new TextDecoder().decode(bytes));
-      return como === "texto" ? new TextDecoder().decode(bytes) : bytes;
+      const isError = this.#ex.gbx_out_is_error() === 1;
+      this.#ex.gbx_discard();
+      if (isError) throw new Error(new TextDecoder().decode(bytes));
+      return as_ === "text" ? new TextDecoder().decode(bytes) : bytes;
     } finally {
       this.#ex.gbx_free(p, n);
     }

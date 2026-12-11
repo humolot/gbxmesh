@@ -3,77 +3,77 @@
 <title>gbxmesh — playground</title>
 <style>
   :root { color-scheme: dark; --fundo:#15171c; --caixa:#1e2128; --linha:#2c313b;
-          --texto:#d8dce4; --fraco:#8b93a3; --tom:#7fb3ff; --erro:#e8766b; }
+          --text:#d8dce4; --fraco:#8b93a3; --tom:#7fb3ff; --isError:#e8766b; }
   * { box-sizing:border-box; }
   body { margin:0; font:13px/1.5 ui-monospace,Consolas,monospace; background:var(--fundo);
-         color:var(--texto); height:100vh; display:grid; grid-template-rows:auto 1fr; }
+         color:var(--text); height:100vh; display:grid; grid-template-rows:auto 1fr; }
   header { padding:9px 14px; border-bottom:1px solid var(--linha); display:flex;
            gap:10px; align-items:center; flex-wrap:wrap; }
   header b { color:var(--tom); }
   header span { color:var(--fraco); font-size:11px; }
   main { display:grid; grid-template-columns:1fr 1fr; min-height:0; }
-  textarea { border:0; border-right:1px solid var(--linha); background:#13151a; color:var(--texto);
+  textarea { border:0; border-right:1px solid var(--linha); background:#13151a; color:var(--text);
              font:12px/1.55 ui-monospace,Consolas,monospace; padding:12px; resize:none; outline:none; }
-  #direita { display:flex; flex-direction:column; min-width:0; position:relative; }
-  #palco { flex:1; min-height:0; position:relative; background:#0f1115; }
-  #visor, #imagem { position:absolute; inset:0; width:100%; height:100%; }
-  #visor { display:block; cursor:grab; touch-action:none; }
-  #visor:active { cursor:grabbing; }
-  #imagem { object-fit:contain; display:none; }
-  body.plano #visor { display:none; }
-  body.plano #imagem { display:block; }
-  #estado { padding:7px 12px; font-size:11px; color:var(--fraco); border-top:1px solid var(--linha);
+  #right { display:flex; flex-direction:column; min-width:0; position:relative; }
+  #stage { flex:1; min-height:0; position:relative; background:#0f1115; }
+  #viewer, #image { position:absolute; inset:0; width:100%; height:100%; }
+  #viewer { display:block; cursor:grab; touch-action:none; }
+  #viewer:active { cursor:grabbing; }
+  #image { object-fit:contain; display:none; }
+  body.plano #viewer { display:none; }
+  body.plano #image { display:block; }
+  #status { padding:7px 12px; font-size:11px; color:var(--fraco); border-top:1px solid var(--linha);
             white-space:pre-wrap; }
-  #estado.ruim { color:var(--erro); }
-  #barra { padding:8px 12px; display:flex; gap:7px; align-items:center; flex-wrap:wrap;
+  #estado.ruim { color:var(--isError); }
+  #bar { padding:8px 12px; display:flex; gap:7px; align-items:center; flex-wrap:wrap;
            border-top:1px solid var(--linha); }
-  button, select, label.botao { background:var(--caixa); color:var(--texto); border:1px solid var(--linha);
+  button, select, label.button { background:var(--caixa); color:var(--text); border:1px solid var(--linha);
            border-radius:5px; padding:4px 10px; font:inherit; cursor:pointer; }
   button:hover, label.botao:hover { border-color:var(--tom); }
   button[aria-pressed="true"] { border-color:var(--tom); color:var(--tom); }
   input[type=file] { display:none; }
-  #solta { position:absolute; inset:0; display:none; place-items:center; z-index:9;
+  #drop { position:absolute; inset:0; display:none; place-items:center; z-index:9;
            background:#15171ce0; border:2px dashed var(--tom); color:var(--tom); font-size:15px; }
-  body.soltando #solta { display:grid; }
+  body.soltando #drop { display:grid; }
 </style>
 
 <header>
   <b>gbxmesh</b>
-  <span id="sobre">loading the engine…</span>
+  <span id="about">loading the engine…</span>
   <span style="margin-left:auto"></span>
-  <label class="botao">Open .gbx<input type="file" id="arquivo" accept=".gbx,.txt,text/plain"></label>
-  <button id="gravar">Save .gbx</button>
-  <button id="baixar">Download .glb</button>
+  <label class="button">Open .gbx<input type="file" id="file" accept=".gbx,.txt,text/plain"></label>
+  <button id="save">Save .gbx</button>
+  <button id="download">Download .glb</button>
 </header>
 
 <main>
-  <textarea id="fonte" spellcheck="false"></textarea>
-  <div id="direita">
-    <div id="palco">
-      <canvas id="visor"></canvas>
-      <img id="imagem" alt="engine render">
+  <textarea id="source" spellcheck="false"></textarea>
+  <div id="right">
+    <div id="stage">
+      <canvas id="viewer"></canvas>
+      <img id="image" alt="engine render">
     </div>
-    <div id="estado"></div>
-    <div id="barra">
-      <button id="modo3d" aria-pressed="true">3D</button>
-      <button id="modoRender" aria-pressed="false">engine render</button>
-      <select id="vista" disabled>
+    <div id="status"></div>
+    <div id="bar">
+      <button id="mode3d" aria-pressed="true">3D</button>
+      <button id="modeRender" aria-pressed="false">engine render</button>
+      <select id="view" disabled>
         <option value="3q">three-quarter</option>
         <option value="front">front</option>
         <option value="right">right</option>
         <option value="top">top</option>
         <option value="game">game</option>
       </select>
-      <span id="tempo" style="margin-left:auto;color:var(--fraco)"></span>
+      <span id="time" style="margin-left:auto;color:var(--fraco)"></span>
     </div>
   </div>
 </main>
 
-<div id="solta">drop a .gbx file</div>
+<div id="drop">drop a .gbx file</div>
 
 <script type="module">
 import { Gbxmesh } from "./gbxmesh.js";
-import { Visor } from "./visor.js";
+import { Viewer } from "./viewer.js";
 
 const $ = id => document.getElementById(id);
 const EXEMPLO = `// All of this runs in your browser. Nothing is uploaded anywhere.
@@ -102,83 +102,83 @@ part ground
 model weld
 `;
 
-let motor, visor, pendente;
-let semWebgl = "";
-let nome = "modelo";
+let engine, viewer, pending;
+let noWebgl = "";
+let name = "model";
 
 async function iniciar() {
   try {
-    motor = await Gbxmesh.carregar();
+    engine = await Gbxmesh.load();
   } catch (e) {
-    $("sobre").textContent = "could not load gbxmesh.wasm: " + e.message;
+    $("about").textContent = "could not load gbxmesh.wasm: " + e.message;
     return;
   }
   try {
-    visor = new Visor($("visor"));
+    viewer = new Viewer($("viewer"));
   } catch (e) {
     // Without WebGL2 the viewer disappears and the engine render takes over.
   // Better than
     // a black screen with no explanation.
     document.body.classList.add("plano");
-    semWebgl = "no WebGL2 here, using the engine render — ";
+    noWebgl = "no WebGL2 here, using the engine render — ";
   }
-  $("sobre").textContent =
-    semWebgl + `v${motor.versao} — ${motor.paralelo ? "threaded" : "one thread"} — all local`;
-  $("fonte").value = EXEMPLO;
-  addEventListener("resize", () => visor && visor.desenhar());
-  construir();
+  $("about").textContent =
+    noWebgl + `v${engine.version} — ${engine.parallel ? "threaded" : "one thread"} — all local`;
+  $("source").value = EXEMPLO;
+  addEventListener("resize", () => viewer && viewer.draw());
+  build();
 }
 
-async function construir() {
-  const fonte = $("fonte").value;
+async function build() {
+  const source = $("source").value;
   const t0 = performance.now();
   try {
-    const r = motor.inspecionar(fonte);
+    const r = engine.inspect(source);
     if (document.body.classList.contains("plano")) {
-      const png = motor.render(fonte, $("vista").value, 560);
-      $("imagem").src = URL.createObjectURL(new Blob([png], { type: "image/png" }));
+      const png = engine.render(source, $("view").value, 560);
+      $("image").src = URL.createObjectURL(new Blob([png], { type: "image/png" }));
     } else {
       // The viewer reads the SAME GLB the Download button hands over: what
       // appears on screen is the file, not a parallel path that could drift.
-      await visor.carregar(motor.glb(fonte));
+      await viewer.load(engine.glb(source));
     }
-    $("estado").textContent =
+    $("status").textContent =
       `${r.triangles.toLocaleString("en-US")} triangles, ${r.parts.length} parts`;
-    $("estado").className = "";
+    $("status").className = "";
   } catch (e) {
-    $("estado").textContent = e.message;
-    $("estado").className = "ruim";
+    $("status").textContent = e.message;
+    $("status").className = "ruim";
   }
-  $("tempo").textContent = `${Math.round(performance.now() - t0)} ms`;
+  $("time").textContent = `${Math.round(performance.now() - t0)} ms`;
 }
 
-function agendar() {
-  clearTimeout(pendente);
+function schedule() {
+  clearTimeout(pending);
   // Waits for typing to stop: building on every key sends the engine to
   // evaluate models nobody has finished writing.
-  pendente = setTimeout(construir, 400);
+  pending = setTimeout(build, 400);
 }
 
 function modo(tridimensional) {
   document.body.classList.toggle("plano", !tridimensional);
-  $("modo3d").setAttribute("aria-pressed", String(tridimensional));
-  $("modoRender").setAttribute("aria-pressed", String(!tridimensional));
-  $("vista").disabled = tridimensional;
-  construir();
+  $("mode3d").setAttribute("aria-pressed", String(tridimensional));
+  $("modeRender").setAttribute("aria-pressed", String(!tridimensional));
+  $("view").disabled = tridimensional;
+  build();
 }
 
-function abrir(texto, comoSeChama) {
-  $("fonte").value = texto;
-  nome = (comoSeChama || "modelo").replace(/\.gbx$/i, "");
-  construir();
+function abrir(text, filename) {
+  $("source").value = text;
+  name = (filename || "model").replace(/\.gbx$/i, "");
+  build();
 }
 
-$("fonte").addEventListener("input", agendar);
-$("vista").addEventListener("change", construir);
-$("modo3d").onclick = () => modo(true);
-$("modoRender").onclick = () => modo(false);
+$("source").addEventListener("input", schedule);
+$("view").addEventListener("change", build);
+$("mode3d").onclick = () => modo(true);
+$("modeRender").onclick = () => modo(false);
 
-$("arquivo").onchange = async e => {
+$("file").onchange = async e => {
   const f = e.target.files[0];
   if (f) abrir(await f.text(), f.name);
   e.target.value = "";
@@ -186,38 +186,38 @@ $("arquivo").onchange = async e => {
 
 // Drag and drop. The `dragover` needs `preventDefault`, otherwise the
 // browser opens the file in a tab and the playground vanishes.
-let profundidade = 0;
+let depth = 0;
 addEventListener("dragover", e => e.preventDefault());
 addEventListener("dragenter", e => {
-  e.preventDefault(); profundidade++; document.body.classList.add("soltando");
+  e.preventDefault(); depth++; document.body.classList.add("soltando");
 });
 addEventListener("dragleave", () => {
-  if (--profundidade <= 0) { profundidade = 0; document.body.classList.remove("soltando"); }
+  if (--depth <= 0) { depth = 0; document.body.classList.remove("soltando"); }
 });
 addEventListener("drop", async e => {
-  e.preventDefault(); profundidade = 0; document.body.classList.remove("soltando");
+  e.preventDefault(); depth = 0; document.body.classList.remove("soltando");
   const f = e.dataTransfer.files[0];
   if (f) abrir(await f.text(), f.name);
 });
 
-function baixar(dados, arquivo, tipo) {
+function download(data, file, type) {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([dados], { type: tipo }));
-  a.download = arquivo;
+  a.href = URL.createObjectURL(new Blob([data], { type: type }));
+  a.download = file;
   a.click();
 }
 
-$("gravar").onclick = () => baixar($("fonte").value, `${nome}.gbx`, "text/plain");
-$("baixar").onclick = () => {
+$("save").onclick = () => download($("source").value, `${name}.gbx`, "text/plain");
+$("download").onclick = () => {
   try {
-    baixar(motor.glb($("fonte").value), `${nome}.glb`, "model/gltf-binary");
+    download(engine.glb($("source").value), `${name}.glb`, "model/gltf-binary");
   } catch (e) {
-    $("estado").textContent = e.message;
-    $("estado").className = "ruim";
+    $("status").textContent = e.message;
+    $("status").className = "ruim";
   }
 };
 addEventListener("keydown", e => {
-  if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); $("gravar").click(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); $("save").click(); }
 });
 
 iniciar();

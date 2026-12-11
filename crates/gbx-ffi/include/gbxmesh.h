@@ -1,16 +1,16 @@
-/* gbxmesh — superfície C.
+/* gbxmesh — the C surface.
  *
- * Três regras, e elas valem para tudo aqui:
+ * Three rules, and they hold for everything here:
  *
- *   1. Toda coisa devolvida tem EXATAMENTE uma função que a libera.
- *      Modelo sai por gbx_model_free; buffer por gbx_buffer_free. Nada aqui
- *      devolve memória para o free() do seu runtime.
- *   2. Pânico não atravessa: toda função devolve nulo ou zero em vez de
- *      desenrolar a pilha para dentro do seu programa.
- *   3. Quem devolve nulo escreve o motivo em gbx_last_error().
+ *   1. Everything returned has EXACTLY one function that frees it. A model
+ *      goes out through gbx_model_free; a buffer through gbx_buffer_free.
+ *      Nothing here hands memory to your runtime's free().
+ *   2. A panic does not cross: every function returns null or zero instead of
+ *      unwinding the stack into your program.
+ *   3. Whatever returns null writes the reason into gbx_last_error().
  *
- * O ponteiro de gbx_last_error vale até a próxima chamada ao motor NESTA
- * thread. Copie antes de chamar outra coisa.
+ * The pointer from gbx_last_error is valid until the next call into the engine
+ * ON THIS THREAD. Copy it before calling anything else.
  */
 #ifndef GBXMESH_H
 #define GBXMESH_H
@@ -25,27 +25,27 @@ extern "C" {
 typedef struct GbxModel  gbx_model;
 typedef struct GbxBuffer gbx_buffer;
 
-/* Versão do motor. Estática; não liberar. */
+/* The engine's version. Static; do not free. */
 const char *gbx_version(void);
 
-/* Último erro desta thread, ou texto vazio. */
+/* This thread's last error, or empty text. */
 const char *gbx_last_error(void);
 
-/* Lê e avalia uma fonte .gbx. Nulo em erro. */
+/* Reads and evaluates a .gbx source. Null on error. */
 gbx_model *gbx_build(const char *source);
 void       gbx_model_free(gbx_model *m);
 
 uint64_t gbx_model_triangles(const gbx_model *m);
 uint64_t gbx_model_vertices(const gbx_model *m);
 
-/* JSON terminado em nulo. Liberar com gbx_buffer_free. */
+/* Null-terminated JSON. Free with gbx_buffer_free. */
 gbx_buffer *gbx_model_inspect(const gbx_model *m);
 
-/* GLB binário. Liberar com gbx_buffer_free. */
+/* Binary GLB. Free with gbx_buffer_free. */
 gbx_buffer *gbx_model_export_glb(const gbx_model *m);
 
-/* PNG. `view` aceita front, back, left, right, top, 3q, game
- * ou um par "graus,graus"; nulo usa 3q. */
+/* PNG. `view` accepts front, back, left, right, top, 3q, game
+ * or a "degrees,degrees" pair; null uses 3q. */
 gbx_buffer *gbx_model_render_png(const gbx_model *m, const char *view, uint32_t size);
 
 const uint8_t *gbx_buffer_data(const gbx_buffer *b);

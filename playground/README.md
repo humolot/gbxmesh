@@ -44,6 +44,13 @@ The price: strings and vectors cross as a pointer/length pair, and it is up to
 the JS to free what it received. `gbxmesh.js` encapsulates that; it is the same
 discipline as `gbx-ffi`, for the same reasons.
 
+The eleven exported symbols are `gbx_alloc`, `gbx_free`, `gbx_discard`,
+`gbx_out_ptr`, `gbx_out_len`, `gbx_out_is_error`, `gbx_inspect`, `gbx_render`,
+`gbx_glb`, `gbx_version` and `gbx_parallel`. `gbxmesh.js` calls them by name, so
+renaming one compiles, links and publishes with no complaint at all — the page
+calls the old name and gets `undefined`, far from the cause. A test in
+`gbx-wasm` pins the list, which turns that into a compile error.
+
 ## One thread, and that costs nothing here
 
 The browser build is **serial** by default. Threads in the browser require

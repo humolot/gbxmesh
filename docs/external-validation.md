@@ -97,11 +97,11 @@ With gcc 16.2 (MinGW-W64) and the `x86_64-pc-windows-gnu` toolchain:
 
 ```
 gbxmesh 0.1.0
-triangulos: 720
+triangles: 720
 vertices:   475
-glb: 23476 bytes, assinatura glTF
+glb: 23476 bytes, signature glTF
 png: 21280 bytes
-erro esperado: linha 2: a parte `x` precisa começar por uma primitiva; …
+expected error: line 2: part `x` must begin with a primitive; …
 ok
 ```
 
@@ -119,7 +119,7 @@ cause.
 ```sh
 cargo build --release -p gbx-py
 cp target/release/gbxmesh.dll out/py/gbxmesh.pyd      # .so on Linux and macOS
-python crates/gbx-py/examples/elenco.py
+python crates/gbx-py/examples/cast.py
 python tools/empacotar_wheel.py
 pip install --no-deps --no-index --target out/wheeltest dist/gbxmesh-0.1.0-*.whl
 ```
@@ -128,14 +128,14 @@ The example generates five bodies varying only numbers, and checks the property
 the morph depends on:
 
 ```
-gbxmesh 0.1.0 — paralelo: True
-  guarda       888 tri  altura medida 1.88 m  7.4 cabeças
-  corredora    888 tri  altura medida 1.65 m  7.4 cabeças
-  contador     888 tri  altura medida 1.71 m  7.4 cabeças
-  garoto       888 tri  altura medida 1.33 m  6.2 cabeças
-  gigante      888 tri  altura medida 2.17 m  8.5 cabeças
+gbxmesh 0.1.0 — parallel: True
+  guard         888 tri  measured height 1.88 m  7.4 heads
+  runner        888 tri  measured height 1.65 m  7.4 heads
+  accountant    888 tri  measured height 1.71 m  7.4 heads
+  boy           888 tri  measured height 1.33 m  6.2 heads
+  giant         888 tri  measured height 2.17 m  8.5 heads
 
-5 corpos, 540 vértices cada — a mesma malha
+5 bodies, 540 vertices each — the same mesh
 ```
 
 The numbers match the cast built in `.gbx`, which was to be expected: it is the
@@ -239,7 +239,7 @@ UV unwrapping **splits vertices at the seam** — a sphere of 273 becomes 302.
 Skinning came before it, so a model with both refused to export:
 
 ```
-o rig tem pesos para 468 vértices e a malha tem 730
+the rig has weights for 468 vertices and the mesh has 730
 ```
 
 Loud, at least. But it meant a textured and animated character did not exist.
