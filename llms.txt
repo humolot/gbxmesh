@@ -1,0 +1,46 @@
+# gbxmesh
+
+> Motor de geometria como código, em Rust. Escreve-se `.gbx` e sai malha,
+> glTF, render e relatório. Determinístico: a mesma fonte dá o mesmo byte.
+
+Feito para ser usado por agente: toda saída é JSON, as ferramentas de imagem
+devolvem a imagem, e cada relatório diz **o que não deu certo** em vez de
+calar. Um decalque que pintou zero texel aparece em `missed`; uma grade que
+não fechou diz quantas tentativas gastou; um corpo que mede 1,84 quando se
+pediu 1,80 mostra os dois números.
+
+## Começe aqui
+
+- [AGENTS.md](AGENTS.md): o que existe no checkout, o que não existe, e as
+  regras de contribuição. Leia antes de escrever código.
+- [docs/gbx-language.md](docs/gbx-language.md): a linguagem `.gbx` inteira,
+  com o que cada número significa e por que os padrões são o que são.
+- [docs/validacao-externa.md](docs/validacao-externa.md): o que foi conferido
+  por ferramenta de fora, com números, e o que **não** foi.
+- [GBXMESH.md](GBXMESH.md): o plano por fases, com os portões.
+
+## Como um agente usa
+
+```sh
+gbxmesh mcp --workspace .      # MCP por stdio, leitura
+gbxmesh mcp --workspace . --allow-write
+```
+
+Dezesseis ferramentas. `list_api` devolve a linguagem como dado; `eval` avalia
+texto `.gbx` sem escrever arquivo; `render`, `sheet`, `turntable`, `zoom` e
+`diff` devolvem imagem com o custo em tokens declarado; `validate` confere o
+contrato `meta expect`.
+
+## Sem MCP
+
+- Linha de comando: `gbxmesh build|inspect|render|sheet|uv|rig|fit|edit`
+- Python: `import gbxmesh; gbxmesh.build(fonte)`
+- C: `include/gbxmesh.h`
+- Navegador: `playground/` por WebAssembly, 1,08 MB
+
+## O que ele NÃO é
+
+Não há modelo treinado em lugar nenhum. "Referência por imagem" é silhueta,
+registro e paleta — não é imagem-para-3D. Ajuste contra silhueta é busca, e
+entrega um corpo que COBRE as referências, o que não é a mesma coisa que
+parâmetros certos.

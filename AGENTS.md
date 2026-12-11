@@ -5,34 +5,59 @@ e os portões por fase; leia este arquivo antes de escrever código.
 
 ## Estado real
 
-Fases 0 a 6 de 10: `gbx-core`, `gbx-mesh`, `gbx-graph`, `gbx-field`,
-`gbx-voxel`, `gbx-remesh`, `gbx-render`, `gbx-ref`, `gbx-uv`, `gbx-bake`,
-`gbx-mcp`, `gbx-lang`, `gbx-io` e `gbxmesh-cli`. Existe a
-linguagem `.gbx` com blocos `part`, `field` e `voxel`, o grafo com cache
-endereçado por conteúdo, o campo de distância compilado em tape com malhagem em
-banda estreita, o caminho voxel com greedy meshing, decimação QEM com orçamento
-por parte, cadeia de LOD com desvio medido, proxy de colisão, manifesto de saída,
-renderizador CPU determinístico, servidor MCP por stdio com ferramentas que
-devolvem imagem, entrada por imagem de referência (máscara, registro, paleta,
-casco visual e crítica por IoU), desdobramento de UV com baking, e o dump `.gbxg` (de mão única: nada lê `.gbxg`
-de volta ainda).
+**Fases 0 a 10, todas com portão medido.** Vinte e um crates. O que existe, em
+grupos:
 
-**Não existe ainda**: `.gbxs` (script com fórmula, laço e importação), caminho de
-render em GPU, transporte MCP por HTTP/SSE, visualizador com recarga automática,
-rig e skinning, ajuste de modelo paramétrico às silhuetas (nível 3 da
-referência),
-resolução adaptativa do campo, decomposição convexa aproximada (V-HACD), pacote
-nativo de engine. Não escreva
-código como se existissem, e não documente capacidade que o checkout não tem.
+| área | crates | o que dá para fazer |
+| --- | --- | --- |
+| núcleo | `gbx-core`, `gbx-mesh`, `gbx-graph`, `gbx-par` | malha com atributos e cópia-ao-escrever, grafo endereçado por conteúdo com cache em disco, paralelismo que liga e desliga |
+| geração | `gbx-field`, `gbx-voxel`, `gbx-terrain`, `gbx-curve`, `gbx-grammar`, `gbx-cloth`, `gbx-wfc`, `gbx-city`, `gbx-body` | campo de distância em tape, voxel com greedy meshing, relevo com erosão, varredura e loft, L-system, pano por Verlet, kit modular por encaixe, cidade por subdivisão, corpo humanoide paramétrico |
+| saída | `gbx-remesh`, `gbx-uv`, `gbx-bake`, `gbx-io` | decimação QEM com orçamento por parte, LOD com desvio medido, colisão, desdobramento LSCM, atlas e decalque, glTF com skin, textura e morph |
+| visão | `gbx-render`, `gbx-ref` | renderizador CPU determinístico com AO e sombra, entrada por imagem de referência com IoU |
+| superfícies | `gbxmesh-cli`, `gbx-mcp`, `gbx-ffi`, `gbx-py`, `gbx-wasm` | linha de comando, MCP por stdio, ABI C, módulo Python, WebAssembly |
+
+A linguagem `.gbx` tem os blocos `part`, `prop`, `group`, `field`, `voxel`,
+`terrain`, `sweep`, `plant`, `cloth`, `tiles`, `city`, `body`, `texture`,
+`skeleton`, `clip`, `rig`, `place`, `scatter`, `lod`, `collision` e `model`.
+Leia `docs/gbx-language.md` antes de escrever um modelo: ele traz a sintaxe E
+o que cada número quer dizer.
+
+**Não existe ainda**: `.gbxs` (script com fórmula, laço e importação), render
+em GPU, transporte MCP por HTTP/SSE, resolução adaptativa do campo,
+decomposição convexa aproximada (V-HACD), pacote nativo de engine, e leitura
+do `.gbxg` de volta — ele continua de mão única, um resumo para inspeção e
+não um formato de intercâmbio. Não escreva código como se existissem, e não
+documente capacidade que o checkout não tem.
+
+**O que não funciona junto**: `texture` com `morph`. O desdobramento de UV
+parte vértice na costura, o delta de morph deixa de valer, e o motor os
+descarta dizendo por quê. Está em `docs/validacao-externa.md`.
+
+**O que foi conferido por ferramenta de fora**, com números, em
+`docs/validacao-externa.md`: Blender 5.3 importando rig, animação, morph e
+textura; um programa em C ligando contra a biblioteca; `pip install` de uma
+wheel; e o motor rodando numa aba por WebAssembly. **Unity, Godot e o
+glTF-Validator da Khronos não foram testados** — o portão da fase 7 pedia os
+três motores e só um foi.
 
 ## Primeiros comandos
 
 ```sh
-cargo test --workspace
+cargo test --workspace            # 520 testes
 cargo clippy --workspace --all-targets
 cargo run --release -p gbxmesh-cli -- build models/mascote.gbx --out out
-cargo run --release -p gbxmesh-cli -- graph models/robot.gbx
+cargo run --release -p gbxmesh-cli -- sheet models/faisca.gbx -o out/f.png
 ```
+
+Como **agente**, o caminho normal não é a linha de comando: é o MCP.
+
+```sh
+gbxmesh mcp --workspace .          # leitura; acrescente --allow-write para gravar
+```
+
+Dezesseis ferramentas, e as de imagem **devolvem a imagem** junto com o JSON,
+com o custo aproximado em tokens declarado. `list_api` devolve a linguagem
+inteira como dado, que é por onde começar. Veja "Distribuição" no `README.md`.
 
 ## Regras de código
 
