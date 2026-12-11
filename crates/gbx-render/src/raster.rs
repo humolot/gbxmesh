@@ -122,6 +122,9 @@ impl Style {
 /// Opções de render.
 #[derive(Clone, Debug)]
 pub struct RenderOptions {
+    /// Textura de cor base. Quando presente e a malha tem UV, ela substitui a
+    /// cor de vértice.
+    pub texture: Option<Image>,
     pub size: (usize, usize),
     pub camera: Camera,
     pub style: Style,
@@ -150,6 +153,7 @@ pub struct RenderOptions {
 impl Default for RenderOptions {
     fn default() -> Self {
         RenderOptions {
+            texture: None,
             size: (512, 512),
             camera: Camera::FRONT,
             style: Style::Studio,
@@ -582,6 +586,7 @@ pub fn render(mesh: &Mesh, o: &RenderOptions) -> Image {
                 let mut open = 0.0;
                 let mut lit = 0.0;
                 let mut col = [0.0f64; 3];
+                let mut uv = [0.0f64; 2];
                 for k in 0..3 {
                     let i = idx[k] as usize;
                     normal += normals[i] * bary[k];
@@ -594,6 +599,37 @@ pub fn render(mesh: &Mesh, o: &RenderOptions) -> Image {
                         .0;
                     for ch in 0..3 {
                         col[ch] += c[ch] as f64 * bary[k];
+                    }
+                    if let (Some(tex), Some(uvs)) = (o.texture.as_ref(), mesh.uvs()) {
+                        let _ = tex;
+                        uv[0] += uvs[i][0] as f64 * bary[k];
+                        uv[1] += uvs[i][1] as f64 * bary[k];
+                    }
+                }
+                // Textura por cima da cor de vértice.
+                //
+                // Sem isto eu não consigo VER o que a textura desenhou: o
+                // atlas sozinho mostra o desenho, não se ele caiu no lugar
+                // certo da malha. Um recurso que o próprio motor não enxerga
+                // é um recurso que ninguém revisa.
+                //
+                // Amostragem por ponto, de propósito: bilinear misturaria o
+                // texel de fora do chart na borda, e numa prévia de revisão o
+                // serrilhado é informação, não defeito.
+                if let (Some(tex), true) = (o.texture.as_ref(), mesh.uvs().is_some()) {
+                    let tx = ((uv[0] * tex.width() as f64) as isize)
+                        .clamp(0, tex.width() as isize - 1) as usize;
+                    // A UV do glTF tem o V crescendo para BAIXO, e a imagem
+                    // também — mas o assador grava a linha 0 no topo, então o
+                    // índice é direto. Inverter aqui poria o rosto de cabeça
+                    // para baixo, que foi o primeiro resultado.
+                    let ty = ((uv[1] * tex.height() as f64) as isize)
+                        .clamp(0, tex.height() as isize - 1) as usize;
+                    let c = tex.get(tx, ty);
+                    if c[3] > 0 {
+                        for ch in 0..3 {
+                            col[ch] = c[ch] as f64;
+                        }
                     }
                 }
                 let normal = normal.normalize_or_zero();

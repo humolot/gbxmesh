@@ -16,6 +16,9 @@
 //! em toda emenda. [`dilate`] existe por isso, e o número de texels de borda tem
 //! de acompanhar o nível de mipmap que o asset vai usar.
 
+pub mod decal;
+pub use decal::{paint, Decal, DecalReport, Shape};
+
 use gbx_core::{color, Srgb, V2, V3};
 use gbx_mesh::Mesh;
 use gbx_remesh::Bvh;

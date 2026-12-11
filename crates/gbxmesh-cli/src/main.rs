@@ -409,12 +409,40 @@ cylinder, cone, frustum, capsule, torus, vase"
     Ok(if *ground { m.on_ground() } else { m })
 }
 
+/// Desenha a textura autoral: desdobra, assa a cor de vértice como fundo e
+/// pinta os decalques por cima.
+///
+/// A cor de vértice continua sendo a base, não é substituída. Todo o trabalho
+/// de cor já feito num modelo continua valendo, e a textura acrescenta só o
+/// que a cor de vértice não consegue: o detalhe menor que um triângulo.
+fn draw_texture(
+    mesh: &Mesh,
+    spec: &gbx_lang::TextureSpec,
+) -> Result<(Mesh, gbx_render::Image, serde_json::Value)> {
+    let (uvm, uv_report) = gbx_uv::unwrap(mesh, &gbx_uv::UvOptions::default());
+    let Some(g) = gbx_bake::gbuffer(&uvm, spec.size) else {
+        anyhow::bail!("a textura pediu atlas mas o desdobramento não produziu UV");
+    };
+    let base = gbx_bake::albedo(&uvm, &g);
+    let (pintada, decal_report) = gbx_bake::paint(&base, &g, &spec.decals);
+    let final_img = gbx_bake::dilate(&pintada, &g.valid, spec.padding.max(2));
+    let mut v = decal_report.to_json();
+    v["atlas"] = serde_json::json!({
+        "size": spec.size,
+        "coverage": (g.coverage() * 10_000.0).round() / 10_000.0,
+        "stretch_max": (uv_report.stretch_max * 1000.0).round() / 1000.0,
+        "charts": uv_report.charts,
+    });
+    Ok((uvm.with_material(&spec.slot), final_img, v))
+}
+
 fn write_all(
     mesh: &Mesh,
     out: &Path,
     stem: &str,
     formats: &[Format],
     skin: Option<&gbx_io::gltf::SkinData>,
+    textures: &[gbx_io::gltf::TextureData],
 ) -> Result<Vec<(String, usize)>> {
     std::fs::create_dir_all(out).with_context(|| format!("não consegui criar {}", out.display()))?;
     let mut artifacts = Vec::new();
@@ -424,9 +452,10 @@ fn write_all(
             // Só o glTF carrega skin. OBJ e STL não têm onde pôr, e exportar
             // o personagem em pose de bind sem avisar seria mentira por
             // omissão — o relatório diz quais formatos ficaram sem.
-            (Format::Glb, Some(s)) => {
+            (Format::Glb, s) => {
                 let o = gbx_io::gltf::GlbOptions {
-                    skin: Some(s.clone()),
+                    skin: s.cloned(),
+                    textures: textures.to_vec(),
                     ..Default::default()
                 };
                 gbx_io::write_glb(mesh, &path, &o)
@@ -619,12 +648,35 @@ fn main() -> Result<()> {
                 let dados = gbx_rig::skin_data(&r.skeleton, &skin, &r.clips);
                 (dados, relatorio, skin)
             });
+            // A textura vem ANTES da escrita: ela devolve a malha com UV, e é
+            // essa malha que vai para o arquivo. Desdobrar depois de escrever
+            // exportaria o modelo sem coordenada de textura, com a textura
+            // dentro dele — o pior dos dois mundos.
+            let (mesh_final, texturas, texture_report) = match &parsed.meta.texture {
+                None => (ev.mesh.clone(), Vec::new(), None),
+                Some(spec) => {
+                    let (m, img, rel) = draw_texture(&ev.mesh, spec)?;
+                    let png = img.to_png();
+                    std::fs::create_dir_all(out).ok();
+                    let caminho = out.join(format!("{stem}.{}.png", spec.slot));
+                    std::fs::write(&caminho, &png)?;
+                    (
+                        m,
+                        vec![gbx_io::gltf::TextureData {
+                            slot: spec.slot.clone(),
+                            png,
+                        }],
+                        Some(rel),
+                    )
+                }
+            };
             let artifacts = write_all(
-                &ev.mesh,
+                &mesh_final,
                 out,
                 &stem,
                 &formats,
                 rig.as_ref().map(|(d, _, _)| d),
+                &texturas,
             )?;
 
             // Saídas nomeadas além de `model`: níveis de detalhe e colisão. Cada
@@ -687,7 +739,10 @@ fn main() -> Result<()> {
                     .collect::<Vec<_>>());
                 reports.push(v);
             }
-            let man = manifest::build(&stem, &parsed, &entries, &reports);
+            let mut man = manifest::build(&stem, &parsed, &entries, &reports);
+            if let Some(tr) = texture_report {
+                man["texture"] = tr;
+            }
             let (man_path, man_bytes) = manifest::write(out, &stem, &man)?;
 
             let mut all: Vec<(String, usize)> = entries
@@ -821,7 +876,20 @@ fn main() -> Result<()> {
                     pose_model(&parsed, &ev.mesh, spec.as_str())?.with_smooth_normals(50.0)
                 }
             };
+            // O render refaz a textura quando o modelo declara uma.
+            //
+            // É caro — desdobrar e assar de novo a cada prévia — mas a
+            // alternativa é prévia que não mostra o rosto, e prévia que mente
+            // não serve para revisar.
+            let (mesh, textura) = match &parsed.meta.texture {
+                None => (mesh, None),
+                Some(spec) => {
+                    let (m, img, _) = draw_texture(&mesh, spec)?;
+                    (m, Some(img))
+                }
+            };
             let mut o = gbx_render::RenderOptions::default().size(*size, *size);
+            o.texture = textura;
             o.zoom = zoom.clamp(0.1, 10.0);
             o.outline = *outline;
             o.camera = gbx_render::Camera::parse(view)
@@ -1135,7 +1203,7 @@ fn main() -> Result<()> {
                     let names: Vec<&str> = demos::CATALOG.iter().map(|(n, _)| *n).collect();
                     format!("modelo desconhecido: {name}\ndisponíveis: {}", names.join(", "))
                 })?;
-                let artifacts = write_all(&mesh, out, name, &formats, None)?;
+                let artifacts = write_all(&mesh, out, name, &formats, None, &[])?;
                 print_json(&report::with_artifacts(report::of(&mesh), &artifacts));
             }
         }

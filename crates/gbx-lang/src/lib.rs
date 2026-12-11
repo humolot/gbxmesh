@@ -135,6 +135,25 @@ pub struct Meta {
     pub lod: Vec<usize>,
     /// Proxy de colisão pedido.
     pub collision: Option<Collision>,
+    /// Textura autoral do modelo.
+    pub texture: Option<TextureSpec>,
+}
+
+/// Um atlas de cor desenhado pelo autor.
+///
+/// É do MODELO, não da peça: um personagem tem um atlas, não um por parte.
+/// Vários atlas significariam vários materiais, vários desenhos e a mesma
+/// decisão repetida — e o motivo de existir textura aqui é justamente juntar
+/// o que a cor de vértice não consegue separar.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TextureSpec {
+    /// Nome do slot de material.
+    pub slot: String,
+    /// Lado do atlas, em texels.
+    pub size: usize,
+    /// Dilatação da borda dos charts, em texels.
+    pub padding: usize,
+    pub decals: Vec<gbx_bake::Decal>,
 }
 
 impl Meta {
@@ -245,6 +264,7 @@ enum Open {
     Sweep(SweepBlock),
     Plant(PlantBlock),
     Cloth(ClothBlock),
+    Texture(TextureSpec),
     Tiles(TilesBlock),
     City(CityBlock),
 }
@@ -272,6 +292,7 @@ struct TilesBlock {
 }
 
 const TILES_VERBS: &[&str] = &["tile", "edge", "fix"];
+const TEXTURE_VERBS: &[&str] = &["decal"];
 
 /// Bloco `cloth`.
 struct ClothBlock {
@@ -365,6 +386,7 @@ impl Open {
             Open::Plant(p) => &p.name,
             Open::Cloth(c) => &c.name,
             Open::Tiles(t) => &t.name,
+            Open::Texture(t) => &t.slot,
             Open::City(c) => &c.name,
         }
     }
@@ -845,6 +867,12 @@ impl Builder {
                 self.clips.push((c.name, c.frames));
                 return Ok(());
             }
+            Open::Texture(t) => {
+                // Textura não é peça: não entra no grafo nem na lista de
+                // partes. Ela é uma instrução sobre o modelo inteiro.
+                self.meta.texture = Some(t);
+                return Ok(());
+            }
             outro => self.open = Some(outro),
         }
         let open = self.open.take().expect("acabou de ser devolvido");
@@ -853,6 +881,8 @@ impl Builder {
             outro => !self.hidden.contains(outro.name()),
         };
         let (name, node) = match open {
+            // Tratada acima, com retorno: textura não vira nó.
+            Open::Texture(_) => unreachable!("textura sai antes de virar peça"),
             Open::Part(b) => {
                 let Some(node) = b.node else {
                     return Err(fail(format!("a parte `{}` ficou sem geometria", b.name)));
@@ -1189,6 +1219,74 @@ impl Builder {
                     .into())
             }
         }
+        Ok(())
+    }
+
+    /// Uma linha `decal` dentro de um bloco `texture`.
+    fn decal_line(&mut self, line: &Line, tx: &mut TextureSpec) -> Result<()> {
+        let w = line.rest().to_vec();
+        let nome = w
+            .first()
+            .ok_or_else(|| line.error("`decal` precisa de um nome"))?
+            .clone();
+        self.check_pairs(
+            line,
+            &[
+                "at", "dir", "up", "size", "rot", "shape", "color", "soft", "facing", "depth",
+                "round", "inner",
+            ],
+        )?;
+        let at = line.vec3(
+            line.pair("at")
+                .ok_or_else(|| line.error("`decal` precisa de `at=x,y,z`"))?,
+        )?;
+        let dir = match line.pair("dir") {
+            None => V3::Z,
+            Some(d) => line.vec3(d)?,
+        };
+        let size = match line.pair("size") {
+            None => (0.05, 0.05),
+            Some(s) => match s.split_once(',') {
+                Some((a, b)) => (line.number(a)?, line.number(b)?),
+                None => {
+                    let v = line.number(s)?;
+                    (v, v)
+                }
+            },
+        };
+        let shape = match line.pair("shape") {
+            None | Some("ellipse") => gbx_bake::Shape::Ellipse,
+            Some("rect") => gbx_bake::Shape::Rect {
+                round: line.num_or("round", 0.0)?.clamp(0.0, 1.0),
+            },
+            Some("ring") => gbx_bake::Shape::Ring {
+                inner: line.num_or("inner", 0.6)?.clamp(0.0, 0.98),
+            },
+            Some(outro) => {
+                return Err(line
+                    .error(format!("forma `{outro}`: use ellipse, rect ou ring"))
+                    .into())
+            }
+        };
+        tx.decals.push(gbx_bake::Decal {
+            name: nome,
+            at,
+            dir,
+            up: match line.pair("up") {
+                None => V3::ZERO,
+                Some(u) => line.vec3(u)?,
+            },
+            size,
+            rotation: line.num_or("rot", 0.0)?,
+            shape,
+            color: match line.pair("color") {
+                None => Srgb::hex(0x202020),
+                Some(c) => self.color(line, c)?,
+            },
+            softness: line.num_or("soft", 0.15)?.clamp(0.0, 1.0),
+            facing: line.num_or("facing", 0.5)?.clamp(-1.0, 1.0),
+            depth: line.num_or("depth", 0.08)?.max(1e-4),
+        });
         Ok(())
     }
 
@@ -1627,6 +1725,18 @@ pub fn parse(src: &str) -> Result<Model> {
                 }));
             }
 
+            "texture" => {
+                b.close_block(line.number)?;
+                b.check_pairs(&line, &["res", "padding"])?;
+                let slot = r.first().cloned().unwrap_or_else(|| "cor".into());
+                b.open = Some(Open::Texture(TextureSpec {
+                    slot,
+                    size: line.count_or("res", 512)?.clamp(32, 4096),
+                    padding: line.count_or("padding", 4)?.clamp(0, 64),
+                    decals: Vec::new(),
+                }));
+            }
+
             "tiles" => {
                 b.close_block(line.number)?;
                 let name = r
@@ -1879,6 +1989,7 @@ barato: `lod 8000 3000 1000`",
                     Some(Open::Plant(_)) => PLANT_VERBS.contains(&verb.as_str()),
                     Some(Open::Cloth(_)) => CLOTH_VERBS.contains(&verb.as_str()),
                     Some(Open::Tiles(_)) => TILES_VERBS.contains(&verb.as_str()),
+                    Some(Open::Texture(_)) => TEXTURE_VERBS.contains(&verb.as_str()),
                     Some(Open::City(_)) => CITY_VERBS.contains(&verb.as_str()),
                     Some(Open::Skeleton(_)) => verb == "joint",
                     Some(Open::Clip(_)) => true,
@@ -1909,6 +2020,10 @@ barato: `lod 8000 3000 1000`",
                         Some(Open::City(mut cb)) => {
                             b.city_line(&line, &mut cb)?;
                             b.open = Some(Open::City(cb));
+                        }
+                        Some(Open::Texture(mut tx)) => {
+                            b.decal_line(&line, &mut tx)?;
+                            b.open = Some(Open::Texture(tx));
                         }
                         Some(Open::Tiles(mut tb)) => {
                             b.tiles_line(&line, &mut tb)?;
@@ -1951,6 +2066,7 @@ barato: `lod 8000 3000 1000`",
                         | Some(Open::Cloth(_))
                         | Some(Open::Tiles(_))
                         | Some(Open::City(_))
+                        | Some(Open::Texture(_))
                 ) {
                     let name = b.open.as_ref().expect("acabou de ser testado").name().to_string();
                     b.close_block(line.number)?;
@@ -3413,7 +3529,7 @@ model weld
         // depois.
         const ABRIDORES: &[&str] = &[
             "field", "voxel", "terrain", "prop", "place", "skeleton", "clip", "rig", "sweep",
-            "plant", "cloth", "tiles", "city", "part", "model", "meta", "palette", "lod", "collision",
+            "plant", "cloth", "tiles", "city", "texture", "part", "model", "meta", "palette", "lod", "collision",
         ];
         // `clip` do terreno é a exceção conhecida, resolvida por guarda.
         let perdoado = |lista: &str, verbo: &str| lista == "terreno" && verbo == "clip";
@@ -3425,6 +3541,7 @@ model weld
             ("cloth", CLOTH_VERBS),
             ("tiles", TILES_VERBS),
             ("city", CITY_VERBS),
+            ("texture", TEXTURE_VERBS),
         ] {
             for v in lista {
                 assert!(

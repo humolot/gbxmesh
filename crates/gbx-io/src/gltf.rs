@@ -58,6 +58,22 @@ pub struct GlbOptions {
     /// **skin** e a solda é DESLIGADA: os pesos são por vértice, e soldar
     /// mudaria a lista deles por baixo.
     pub skin: Option<SkinData>,
+    /// Texturas de cor base, por slot de material.
+    ///
+    /// O PNG vai DENTRO do GLB, como `bufferView` e `image`. Arquivo solto ao
+    /// lado chega quebrado em metade dos destinos: quem recebe um `.glb`
+    /// espera um arquivo, e um caminho relativo que valia na máquina de quem
+    /// exportou não vale na de quem importa.
+    pub textures: Vec<TextureData>,
+}
+
+/// Uma textura a embutir.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextureData {
+    /// Slot de material a que ela se aplica. Partes com este slot a recebem.
+    pub slot: String,
+    /// Os bytes de um PNG.
+    pub png: Vec<u8>,
 }
 
 /// O rig, em dado puro.
@@ -97,6 +113,7 @@ impl Default for GlbOptions {
             include_color: true,
             generator: format!("gbxmesh {}", env!("CARGO_PKG_VERSION")),
             skin: None,
+            textures: Vec::new(),
             metallic: 0.0,
             roughness: 0.85,
         }
@@ -229,6 +246,25 @@ pub fn to_glb(mesh: &Mesh, o: &GlbOptions) -> Result<Vec<u8>> {
         }
     })];
 
+    // As imagens entram antes das partes: o material precisa do índice da
+    // textura no momento em que é criado, e material é criado sob demanda.
+    let mut images: Vec<Value> = Vec::new();
+    let mut textures: Vec<Value> = Vec::new();
+    let mut textura_de_slot: BTreeMap<String, usize> = BTreeMap::new();
+    for t in &o.textures {
+        if t.png.is_empty() {
+            continue;
+        }
+        let view = blob.view(&t.png, None);
+        images.push(json!({
+            "name": t.slot,
+            "mimeType": "image/png",
+            "bufferView": view,
+        }));
+        textures.push(json!({ "sampler": 0, "source": images.len() - 1 }));
+        textura_de_slot.insert(t.slot.clone(), textures.len() - 1);
+    }
+
     for part in welded.parts_or_whole() {
         if part.triangle_count() == 0 {
             continue;
@@ -327,17 +363,29 @@ pub fn to_glb(mesh: &Mesh, o: &GlbOptions) -> Result<Vec<u8>> {
 
         let material = match &part.material {
             None => 0,
-            Some(slot) => *material_index.entry(slot.clone()).or_insert_with(|| {
-                materials.push(json!({
-                    "name": slot,
-                    "doubleSided": true,
-                    "pbrMetallicRoughness": {
+            Some(slot) => match material_index.get(slot) {
+                Some(i) => *i,
+                None => {
+                    let mut pbr = json!({
                         "metallicFactor": o.metallic,
                         "roughnessFactor": o.roughness,
+                    });
+                    if let Some(i) = textura_de_slot.get(slot) {
+                        pbr["baseColorTexture"] = json!({ "index": i, "texCoord": 0 });
+                        // A cor base vira branca quando há textura: o fator
+                        // MULTIPLICA a textura, e um fator colorido tingiria
+                        // o desenho inteiro.
+                        pbr["baseColorFactor"] = json!([1.0, 1.0, 1.0, 1.0]);
                     }
-                }));
-                materials.len() - 1
-            }),
+                    materials.push(json!({
+                        "name": slot,
+                        "doubleSided": true,
+                        "pbrMetallicRoughness": pbr,
+                    }));
+                    material_index.insert(slot.clone(), materials.len() - 1);
+                    materials.len() - 1
+                }
+            },
         };
 
         meshes.push(json!({
@@ -480,6 +528,16 @@ pub fn to_glb(mesh: &Mesh, o: &GlbOptions) -> Result<Vec<u8>> {
         "bufferViews": blob.views,
         "buffers": [{"byteLength": blob.data.len()}],
     });
+    if !textures.is_empty() {
+        doc["images"] = json!(images);
+        doc["textures"] = json!(textures);
+        // Um amostrador só, linear com repetição: é o que um atlas de cor
+        // quer. Filtragem por ponto deixaria o decalque serrilhado, e espelhar
+        // não faz sentido num atlas, onde fora do chart não há nada.
+        doc["samplers"] = json!([{
+            "magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497
+        }]);
+    }
     if !skins.is_empty() {
         doc["skins"] = json!(skins);
     }
@@ -770,5 +828,62 @@ mod skin_binary {
         let entrada = anim["samplers"][0]["input"].as_u64().unwrap() as usize;
         let t = read_f32(&doc, &bin, entrada, 1);
         assert!(t.windows(2).all(|p| p[1] > p[0]), "{t:?}");
+    }
+    #[test]
+    fn an_embedded_texture_travels_inside_the_glb() {
+        // PNG ao lado do `.glb` chega quebrado em metade dos destinos: quem
+        // recebe um arquivo espera um arquivo, e o caminho relativo que valia
+        // na máquina de quem exportou não vale na de quem importa.
+        let mut m = gbx_mesh::prims::cube(1.0, 1.0, 1.0, gbx_core::Srgb::WHITE);
+        m = m.with_material("pele");
+        let png = gbx_render::Image::new(4, 4, [255, 0, 0, 255]).to_png();
+        let o = GlbOptions {
+            textures: vec![TextureData {
+                slot: "pele".into(),
+                png: png.clone(),
+            }],
+            ..Default::default()
+        };
+        let bytes = to_glb(&m, &o).unwrap();
+        let (doc, buf) = unpack_glb(&bytes).unwrap();
+
+        let imgs = doc["images"].as_array().expect("sem images");
+        assert_eq!(imgs.len(), 1);
+        assert_eq!(imgs[0]["mimeType"], "image/png");
+        assert!(doc["samplers"].as_array().is_some_and(|s| s.len() == 1));
+        assert_eq!(doc["textures"].as_array().unwrap().len(), 1);
+
+        // O material da peça aponta para a textura, e a cor base vira branca:
+        // o fator MULTIPLICA a textura, e um fator colorido tingiria o
+        // desenho inteiro.
+        let mat = doc["materials"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["name"] == "pele")
+            .expect("sem material `pele`");
+        assert_eq!(mat["pbrMetallicRoughness"]["baseColorTexture"]["index"], 0);
+        assert_eq!(
+            mat["pbrMetallicRoughness"]["baseColorFactor"],
+            serde_json::json!([1.0, 1.0, 1.0, 1.0])
+        );
+
+        // E os bytes do PNG estão mesmo no buffer.
+        let view = &doc["bufferViews"][imgs[0]["bufferView"].as_u64().unwrap() as usize];
+        let off = view["byteOffset"].as_u64().unwrap() as usize;
+        let len = view["byteLength"].as_u64().unwrap() as usize;
+        assert_eq!(&buf[off..off + len], &png[..]);
+    }
+
+    #[test]
+    fn a_model_without_textures_gains_no_texture_fields() {
+        // Documento com `images: []` é documento com ruído, e alguns
+        // importadores reclamam de arranjo vazio.
+        let m = gbx_mesh::prims::cube(1.0, 1.0, 1.0, gbx_core::Srgb::WHITE);
+        let bytes = to_glb(&m, &GlbOptions::default()).unwrap();
+        let (doc, _) = unpack_glb(&bytes).unwrap();
+        assert!(doc.get("images").is_none());
+        assert!(doc.get("textures").is_none());
+        assert!(doc.get("samplers").is_none());
     }
 }

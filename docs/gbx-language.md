@@ -685,6 +685,80 @@ tortas.
 maciço sem rua. `too_small` alto não é cidade com praça: é `setback` grande
 para o `lot_max`.
 
+## Blocos `texture`: desenho autoral no atlas
+
+A cor de vértice não desenha sobrancelha. Para uma linha de dois milímetros num
+rosto de dezoito centímetros seria preciso malha densa o bastante para segurar
+a borda — e aí o orçamento se foi para pintar um traço.
+
+```gbx
+texture pele_atlas res=768 padding=5
+  decal olho_E   at=-0.034,1.632,0.078 dir=-0.25,0.05,1 size=0.030,0.022 color=branco
+  decal iris_E   at=-0.032,1.630,0.082 dir=-0.25,0.05,1 size=0.014,0.016 color=verde soft=0.2
+  decal sobranc_E at=-0.035,1.654,0.076 dir=-0.25,0.15,1 size=0.034,0.008 rot=7 shape=rect round=0.8 color=cabelo
+  decal boca     at=0,1.580,0.084 dir=0,-0.15,1 size=0.040,0.009 shape=rect round=1 color=boca
+```
+
+### O decalque é dito em metros, no mundo
+
+Esta é a decisão que define o bloco. Depois do desdobramento, a UV de uma
+cabeça é um retalho sem relação óbvia com o rosto: pedir ao autor que escreva
+"elipse preta em u=0,37 v=0,62" é pedir que ele leia o atlas e adivinhe — e
+mudar o desdobramento faria o rosto inteiro escorregar.
+
+Cada texel do atlas já sabe sua posição e sua normal no mundo. O decalque é
+testado contra o mundo e pintado no atlas. **O autor nunca toca numa
+coordenada de textura, e redesdobrar não move nada de lugar.**
+
+| parâmetro | o que faz |
+| --- | --- |
+| `at=x,y,z` | centro, em metros |
+| `dir=x,y,z` | a normal que a superfície precisa ter ali |
+| `size=w,h` | largura e altura, em metros |
+| `shape=` | `ellipse`, `rect` (com `round`) ou `ring` (com `inner`) |
+| `rot=` | giro em torno de `dir`, em graus |
+| `soft=` | borda macia, de 0 a 1 |
+| `facing=` | cosseno mínimo entre a normal do texel e `dir` |
+| `depth=` | meia-espessura da caixa de projeção, em metros |
+
+`facing` e `depth` são os dois freios de projeção de adesivo. Sem o primeiro, o
+olho aparece também **na nuca**, porque a nuca está dentro da caixa. O segundo
+existe porque `facing` sozinho não impede que uma segunda superfície paralela,
+atrás — uma mecha de cabelo — receba o mesmo desenho.
+
+### A cor de vértice continua sendo o fundo
+
+A textura não substitui o trabalho de cor já feito: o atlas nasce da cor de
+vértice assada, e os decalques entram por cima. O que a textura acrescenta é só
+o que a cor de vértice não consegue — o detalhe menor que um triângulo.
+
+A textura é do **modelo**, não da peça: um personagem tem um atlas, não um por
+parte. O PNG sai ao lado do modelo e vai também **dentro** do GLB, como
+`bufferView` e `image`; arquivo solto ao lado chega quebrado em metade dos
+destinos.
+
+### Decalque com zero texel errou o alvo
+
+```json
+"missed": ["olho_D"]
+```
+
+É o sinal que importa, e o mesmo do kit modular: zero não é "pouco", é "errou".
+Ou o ponto está dentro da malha, ou `dir` aponta para o lado errado, ou a peça
+não tem UV ali. **Nenhum desses dá erro sozinho** — o build termina, a textura
+sai, e o rosto simplesmente não tem olho.
+
+O relatório traz ainda a cobertura do atlas e o estiramento máximo do
+desdobramento, porque um decalque bem colocado num atlas mal desdobrado sai
+esticado e a culpa parece ser do decalque.
+
+### Ver é parte de fazer
+
+`gbxmesh render` refaz a textura e a amostra na prévia. Custa caro — desdobrar
+e assar a cada imagem — mas prévia que não mostra o rosto não serve para
+revisar, e um recurso que o próprio motor não enxerga é um recurso que ninguém
+revisa.
+
 ## Reaproveitamento
 
 | Instrução | Efeito |

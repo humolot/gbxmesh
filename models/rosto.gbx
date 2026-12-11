@@ -1,0 +1,68 @@
+// Rosto por decalque: o detalhe menor que um triângulo.
+//
+// A cor de vértice não desenha sobrancelha. Para uma linha de dois milímetros
+// num rosto de dezoito centímetros seria preciso malha densa o bastante para
+// segurar a borda — e aí o orçamento se foi para pintar um traço.
+//
+// O decalque é dito em METROS, no mundo. O autor nunca toca numa coordenada
+// de textura, e redesdobrar não move nada de lugar.
+meta title "Rosto"
+meta note "Decalque projetado em 3D, assado num atlas de 768; a cor de vertice e o fundo"
+
+palette pele     #E8C4A0
+palette cabelo   #4A3426
+palette camisa   #4F7FC9
+palette gola     #E9E6E0
+palette escuro   #241C16
+palette branco_o #F4F2EE
+palette iris     #5B8C3A
+palette boca_c   #B5726A
+
+// --------------------------------------------------------------- a cabeça
+
+field cabeca res=0.0055
+  ellipsoid 0,1.625,0     0.086,0.098,0.090  color=pele
+  ellipsoid 0,1.572,0.010 0.066,0.052,0.078  color=pele
+  ellipsoid 0,1.604,0.072 0.017,0.016,0.028  color=pele
+  smooth 34
+
+field cabelo res=0.006
+  ellipsoid 0,1.642,-0.004  0.093,0.102,0.096 color=cabelo
+  cut below_y 1.618
+  cut ellipsoid 0,1.612,0.072  0.072,0.060,0.062
+  smooth 34
+
+part pescoco
+  cylinder r=0.042 h=0.085 seg=14 color=pele
+  move 0 1.49 0
+
+field tronco res=0.008
+  cube 0,1.33,0  0.145,0.145,0.080 round=0.05 color=camisa
+  cube 0,1.44,0  0.090,0.045,0.062 round=0.04 color=camisa
+  smooth 26
+
+part colarinho
+  cylinder r=0.062 h=0.022 seg=18 color=gola
+  move 0 1.472 0.004
+
+// --------------------------------------------------------------- o rosto
+//
+// Tudo em metros. `dir` é a normal que a superfície precisa ter ali: sem ela,
+// o olho apareceria também na nuca, que está dentro da caixa de projeção.
+
+texture pele_atlas res=768 padding=5
+  decal olho_branco_E at=-0.034,1.632,0.078 dir=-0.25,0.05,1 size=0.030,0.022 color=branco_o soft=0.12
+  decal olho_branco_D at=0.034,1.632,0.078 dir=0.25,0.05,1 size=0.030,0.022 color=branco_o soft=0.12
+  decal iris_E        at=-0.032,1.630,0.082 dir=-0.25,0.05,1 size=0.014,0.016 color=iris     soft=0.2
+  decal iris_D        at=0.032,1.630,0.082 dir=0.25,0.05,1 size=0.014,0.016 color=iris     soft=0.2
+  decal pupila_E      at=-0.032,1.630,0.083 dir=-0.25,0.05,1 size=0.007,0.009 color=escuro   soft=0.25
+  decal pupila_D      at=0.032,1.630,0.083 dir=0.25,0.05,1 size=0.007,0.009 color=escuro   soft=0.25
+  decal cilio_E       at=-0.034,1.640,0.079 dir=-0.25,0.05,1 size=0.031,0.006 shape=rect round=0.9 color=escuro soft=0.3
+  decal cilio_D       at=0.034,1.640,0.079 dir=0.25,0.05,1 size=0.031,0.006 shape=rect round=0.9 color=escuro soft=0.3
+  decal sobranc_E     at=-0.035,1.654,0.076 dir=-0.25,0.15,1 size=0.034,0.008 rot=7  shape=rect round=0.8 color=cabelo soft=0.35
+  decal sobranc_D     at=0.035,1.654,0.076 dir=0.25,0.15,1 size=0.034,0.008 rot=-7 shape=rect round=0.8 color=cabelo soft=0.35
+  decal boca          at=0,1.580,0.084     dir=0,-0.15,1     size=0.040,0.009 shape=rect round=1 color=boca_c soft=0.4
+  decal bochecha_E    at=-0.058,1.600,0.055 dir=-0.6,0,1      size=0.030,0.022 color=#D99E8C soft=0.9
+  decal bochecha_D    at=0.058,1.600,0.055 dir=0.6,0,1      size=0.030,0.022 color=#D99E8C soft=0.9
+
+model weld

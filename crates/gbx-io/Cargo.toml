@@ -12,3 +12,6 @@ gbx-core = { workspace = true }
 gbx-mesh = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+
+[dev-dependencies]
+gbx-render = { workspace = true }

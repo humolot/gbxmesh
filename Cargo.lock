@@ -348,6 +348,7 @@ version = "0.1.0"
 dependencies = [
  "gbx-core",
  "gbx-mesh",
+ "gbx-render",
  "serde_json",
  "thiserror",
 ]
@@ -356,6 +357,7 @@ dependencies = [
 name = "gbx-lang"
 version = "0.1.0"
 dependencies = [
+ "gbx-bake",
  "gbx-city",
  "gbx-cloth",
  "gbx-core",
