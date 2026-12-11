@@ -96,6 +96,81 @@ que o autor leu.
 | `weld [tol]` | Solda vértices coincidentes |
 | `flat` / `smooth [graus]` | Normais planas / suaves com limite de quina (45 por padrão) |
 | `pivot x,y,z [parent <nome>]` | Ponto de articulação e pai, para hierarquia rígida |
+| `displace amp= freq= ...` | Desloca vértice por ruído: pedra, casca, veio |
+| `array radial n=` / `array line n=` | Repete a peça em roda ou ao longo de uma direção |
+
+### `displace`: a variação que primitiva nenhuma tem
+
+Uma esfera é uma esfera; uma esfera deslocada por ruído é um matacão.
+
+```gbx
+part pedra
+  icosphere r=0.42 sub=1 color=rocha
+  displace amp=0.1 freq=1.9 oct=3 seed=6 bias=0.25 along=radial
+  flat
+```
+
+`along` escolhe a direção: `normal` (o caso geral), `radial` (para fora do
+centro — melhor em casca fina e matacão) ou um eixo (`x`, `y`, `z`), para onda
+no chão e veio na parede. `bias` empurra o ruído para um lado: positivo só
+levanta, que é o que pedra quer, porque pedra é feita de bossa e não de
+cratera.
+
+**Vértice coincidente anda junto.** Malha de face viva guarda vários vértices
+na mesma posição, cada um com sua normal; deslocar cada um pela própria normal
+abriria a malha em todas as quinas. Aqui a direção é decidida por POSIÇÃO, uma
+só por lugar — é o mesmo cuidado que a pesagem do esqueleto precisou, pela
+mesma causa.
+
+O relatório traz `move_vs_edge`, o deslocamento máximo sobre a aresta mediana.
+Acima de uns **0,7** a superfície começa a dobrar sobre si mesma: o
+deslocamento passou a ser maior que o detalhe que a malha consegue
+representar. O remédio é malha mais fina ou amplitude menor, e o número diz
+qual dos dois está faltando.
+
+### `array`: um verticilo a partir de uma folha
+
+```gbx
+sweep franja hidden color=folha
+  profile ribbon 0.09
+  at 0,0,0
+  at 0.52,-0.04,0
+  smooth 4
+  scale 1 0.06
+  array radial n=14 tilt=-40 radius=0.03 start=13
+  array line n=9 step=0,0.145,0 scale=0.12 twist=230
+```
+
+Duas linhas: a primeira faz um verticilo de catorze franjas, a segunda empilha
+nove verticilos subindo. `scale` é a escala da ÚLTIMA cópia e a rampa
+interpola — **sem ela nove camadas empilhadas são um cilindro de folhas, não
+um pinheiro**. `start` desencontra os verticilos entre si.
+
+**A peça é construída ao longo do RAIO**, e o raio é o primeiro eixo que não é
+o de rotação: com `axis=y` a peça aponta para +X, com `axis=x` para +Y, com
+`axis=z` para +X. `tilt` negativo sempre a deita contra o eixo.
+
+Essa convenção está escrita porque a primeira versão não a tinha: o
+perpendicular saía de uma fórmula genérica, com `axis=y` o raio caía em −Z, a
+peça construída em +X ficava **em cima** do eixo de inclinação e `tilt` não
+fazia absolutamente nada. O render não denunciou, porque a queda que eu via
+vinha da curva da própria folha.
+
+`array` não substitui `scatter`: espalhamento pousa por raio sobre um alvo, o
+que é colocação no chão. `array` repete a própria peça, sem alvo.
+
+### `hidden`: o `prop` dos blocos geradores
+
+```gbx
+sweep franja hidden color=folha
+```
+
+`field`, `voxel`, `terrain`, `sweep`, `plant`, `cloth`, `tiles` e `city` criam
+peça que entra no modelo. Quando a peça é só matéria-prima — uma franja que
+vira copa, um perfil que vira tronco — `hidden` a mantém fora do modelo sem
+tirá-la do alcance pelo nome. É o que `prop` é para `part`.
+
+Sem isso a franja aparece **duas vezes**: dentro da copa e sozinha na origem.
 
 ## Regiões
 

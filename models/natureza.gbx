@@ -1,0 +1,140 @@
+// Pacote de natureza em baixa contagem.
+//
+// Três ferramentas novas fazem quase tudo aqui: `displace` dá à pedra a
+// variação que nenhuma primitiva tem, `array radial` monta um verticilo a
+// partir de uma folha só, e `array line` empilha verticilos com rampa de
+// escala — que é o que faz cone em vez de cilindro.
+meta title "Natureza"
+meta note "Baixa contagem, face viva; pedra por ruido, copa por repeticao"
+
+palette tronco   #6B4A32
+palette casca    #5A3E29
+palette folha_a  #9ACD32
+palette folha_b  #7CB518
+palette folha_c  #A8D83A
+palette rocha    #D6D8DD
+palette haste    #6FA82E
+palette petala   #4A7FD4
+
+// ------------------------------------------------- pinheiro de anéis
+//
+// Um cone, repetido sete vezes subindo com rampa de escala. Sem a rampa seriam
+// sete cones iguais: um cilindro de folhas.
+
+prop copa_anelada
+  cone r=0.62 h=0.46 seg=7 color=folha_b
+  flat
+  array line n=7 step=0,0.30,0 scale=0.14 twist=140
+  move 0 0.62 0
+
+prop toco
+  cylinder r=0.13 h=0.6 seg=6 color=tronco
+  move 0 0.3 0
+  flat
+
+prop pinheiro from toco copa_anelada
+
+// ------------------------------------------------- pinheiro de franjas
+//
+// Uma lâmina só, repetida em roda e depois empilhada. A referência tem doze
+// franjas por verticilo e seis verticilos: aqui são duas linhas.
+
+sweep franja hidden color=folha_c
+  profile ribbon 0.09
+  at 0,0,0
+  at 0.26,0.03,0
+  at 0.52,-0.04,0
+  at 0.72,-0.16,0
+  smooth 4
+  scale 1 0.06
+  array radial n=14 tilt=-40 radius=0.03 start=13
+  array line n=9 step=0,0.145,0 scale=0.12 twist=230
+  move 0 0.55 0
+
+prop toco_fino
+  cylinder r=0.1 h=0.56 seg=6 color=casca
+  move 0 0.28 0
+  flat
+
+prop conifera from toco_fino franja
+
+// ------------------------------------------------- árvore de pirulito
+//
+// Copa é elipsoide facetado; tronco é varredura numa curva de leve arco, que é
+// o que tira a rigidez do cilindro.
+
+prop copa_alta
+  icosphere r=0.46 sub=1 color=folha_a
+  scale 0.68 1.55 0.68
+  flat
+  move 0 2.05 0
+
+sweep caule hidden color=casca
+  profile circle 0.075 7
+  at 0,0,0
+  at 0.06,0.7,0.02
+  at 0.02,1.4,-0.01
+  at 0,1.95,0
+  smooth 5
+  scale 1 0.55
+
+prop pirulito from caule copa_alta
+
+// ------------------------------------------------- tufo de grama e flor
+
+sweep grama hidden color=haste
+  profile ribbon 0.05
+  at 0,0,0
+  at 0.03,0.14,0.01
+  at 0.09,0.24,0.02
+  smooth 4
+  scale 1 0.08
+  array radial n=6 tilt=-16 radius=0.015 twist=40
+
+prop talo
+  cylinder r=0.012 h=0.3 seg=5 color=haste
+  move 0 0.15 0
+  flat
+
+prop coroa
+  icosphere r=0.045 sub=0 color=petala
+  scale 1 0.45 1
+  flat
+  move 0.05 0.31 0
+  array radial n=5 tilt=-22
+
+prop flor from talo coroa
+
+// ------------------------------------------------- pedra
+//
+// Esfera + ruído. O relatório diz `move_vs_edge`: acima de uns 0,7 a
+// superfície dobra sobre si mesma, e aí falta malha, não amplitude.
+
+part pedra
+  icosphere r=0.42 sub=1 color=rocha
+  scale 1.25 0.72 1
+  displace amp=0.1 freq=1.9 oct=3 seed=6 bias=0.25 along=radial
+  flat
+  move 5.5 0.26 0
+
+// ------------------------------------------------- a cena
+
+part chao
+  plane w=14 d=7 color=#A8AE86
+  move 0.6 0 0
+
+place p1 from pinheiro  on chao
+  at -4.3,0 0
+place p2 from conifera  on chao
+  at -2.1,0 0
+place p3 from pirulito  on chao
+  at 1.0,0 0
+place p4 from pirulito  on chao
+  at 3.1,0.4 0
+  scale 0.62
+place g1 from grama     on chao
+  at 4.3,-0.5 0
+place f1 from flor      on chao
+  at 4.6,-0.1 0
+
+model weld

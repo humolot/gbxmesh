@@ -397,6 +397,7 @@ version = "0.1.0"
 dependencies = [
  "gbx-core",
  "glam",
+ "serde_json",
 ]
 
 [[package]]

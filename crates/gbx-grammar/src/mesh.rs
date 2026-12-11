@@ -16,6 +16,8 @@ pub struct PlantMesh {
     pub bark: Srgb,
     /// Tamanho da folha. Zero não desenha folha.
     pub leaf_size: f64,
+    /// Que forma a folha tem.
+    pub leaf_shape: LeafShape,
     pub leaf: Srgb,
     /// Só folhas a partir desta profundidade: folha no tronco fica estranha.
     pub leaf_from_depth: usize,
@@ -28,6 +30,7 @@ impl Default for PlantMesh {
             smooth: 2,
             bark: Srgb::hex(0x7A5230),
             leaf_size: 0.0,
+            leaf_shape: LeafShape::Cross,
             leaf: Srgb::hex(0x4E9E3E),
             leaf_from_depth: 1,
         }
@@ -39,6 +42,7 @@ impl PlantMesh {
         h.usize(self.sides)
             .usize(self.smooth)
             .f64(self.leaf_size)
+            .usize(self.leaf_shape as usize)
             .usize(self.leaf_from_depth)
             .f64(self.bark.r)
             .f64(self.bark.g)
@@ -61,6 +65,21 @@ impl PlantMesh {
 /// contagem de triângulos por tampa: um galho de seis passos vira seis tubos
 /// fechados em vez de um. Encadeando, o galho é uma curva só, e o
 /// transporte paralelo mantém o perfil alinhado de ponta a ponta.
+/// A forma de uma folha.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LeafShape {
+    /// Duas placas cruzadas. É a folha barata e serve para copa cheia, onde a
+    /// folha individual não é lida — só a massa.
+    #[default]
+    Cross,
+    /// Lâmina: tira que afina até a ponta, levemente arqueada.
+    ///
+    /// É o que a cruz não consegue: agulha de conífera, folha de grama, franja
+    /// de palmeira. Nessas plantas a folha É lida uma por uma, e duas placas
+    /// cruzadas aparecem como o que são, dois retângulos.
+    Blade,
+}
+
 pub fn chains(segments: &[Segment]) -> Vec<Vec<Segment>> {
     let mut usado = vec![false; segments.len()];
     // Quem começa onde: índice espacial grosseiro por posição arredondada.
@@ -179,6 +198,40 @@ fn mesh_leaves(leaves: &[Leaf], o: &PlantMesh) -> Mesh {
         if frente == V3::ZERO || lado == V3::ZERO {
             continue;
         }
+        if o.leaf_shape == LeafShape::Blade {
+            // Lâmina: quatro seções que afinam até a ponta, com um arco para
+            // baixo. Reta e sem afinar ela seria uma tira, e tira não lê como
+            // folha — o que o olho reconhece é a ponta.
+            const N: usize = 4;
+            let mut anel: Vec<[V3; 2]> = Vec::with_capacity(N + 1);
+            for k in 0..=N {
+                let u = k as f64 / N as f64;
+                // Largura: cheia no meio, zero na ponta, estreita na base.
+                let larg = s * 0.22 * (1.0 - u * u) * (0.45 + 0.55 * (u * 3.0).min(1.0));
+                let arco = -s * 0.34 * u * u;
+                let c = f.at + frente * (s * u) + cima * arco;
+                anel.push([c - lado * larg, c + lado * larg]);
+            }
+            let n = cima;
+            for k in 0..N {
+                let (a, bb) = (anel[k], anel[k + 1]);
+                for sinal in [1.0, -1.0] {
+                    let nn = n * sinal;
+                    let v: Vec<u32> = [a[0], a[1], bb[1], bb[0]]
+                        .iter()
+                        .map(|p| b.vertex(*p, nn, V2::ZERO, o.leaf))
+                        .collect();
+                    if sinal > 0.0 {
+                        b.triangle(v[0], v[1], v[2]);
+                        b.triangle(v[0], v[2], v[3]);
+                    } else {
+                        b.triangle(v[0], v[2], v[1]);
+                        b.triangle(v[0], v[3], v[2]);
+                    }
+                }
+            }
+            continue;
+        }
         // A folha nasce um pouco à frente da ponta do galho.
         let centro = f.at + frente * (s * 0.5);
         for (eixo, outro) in [(lado, cima), (cima, lado)] {
@@ -285,6 +338,7 @@ mod tests {
             &l,
             &PlantMesh {
                 leaf_size: 0.0,
+            leaf_shape: LeafShape::Cross,
                 ..Default::default()
             },
         );

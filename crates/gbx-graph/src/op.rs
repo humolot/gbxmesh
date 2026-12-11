@@ -67,6 +67,14 @@ pub enum Op {
     Tiles { spec: Box<gbx_wfc::Grid> },
     /// Cidade por subdivisão recursiva.
     City { spec: Box<gbx_city::City> },
+    /// Deslocamento de vértice por ruído.
+    Displace { options: Box<gbx_mesh::displace::DisplaceOptions> },
+    /// Repetição da peça em torno de um eixo ou ao longo de uma direção.
+    ///
+    /// `ArrayOp` e não `Array` porque `Array` colidiria com o nome do padrão
+    /// na linguagem, e dois nomes iguais em camadas diferentes é como erro
+    /// entra sem ninguém ver.
+    ArrayOp { options: Box<gbx_mesh::array::ArrayOptions> },
     /// Planta por L-system.
     Plant {
         system: Box<gbx_grammar::LSystem>,
@@ -187,6 +195,8 @@ impl Op {
             Cloth { .. } => "cloth",
             Tiles { .. } => "tiles",
             City { .. } => "city",
+            Displace { .. } => "displace",
+            ArrayOp { .. } => "array",
             Terrain { .. } => "terrain",
             Scatter { .. } => "scatter",
         }
@@ -351,6 +361,45 @@ impl Op {
             Cloth { spec } => spec.hash_into(h),
             Tiles { spec } => spec.hash_into(h),
             City { spec } => spec.hash_into(h),
+            Displace { options } => {
+                let o = options.as_ref();
+                h.str("displace")
+                    .f64(o.amplitude)
+                    .f64(o.frequency)
+                    .u32(o.octaves)
+                    .f64(o.gain)
+                    .f64(o.lacunarity)
+                    .i64(o.seed)
+                    .f64(o.bias);
+                match o.along {
+                    gbx_mesh::displace::Along::Normal => h.str("normal"),
+                    gbx_mesh::displace::Along::Radial => h.str("radial"),
+                    gbx_mesh::displace::Along::Axis(a) => h.str("axis").usize(a.index()),
+                };
+            }
+            ArrayOp { options } => {
+                let o = options.as_ref();
+                h.str("array").f64(o.scale).f64(o.twist);
+                match o.pattern {
+                    gbx_mesh::array::Pattern::Radial {
+                        count,
+                        axis,
+                        radius,
+                        tilt,
+                        start,
+                    } => {
+                        h.str("radial")
+                            .usize(count)
+                            .usize(axis.index())
+                            .f64(radius)
+                            .f64(tilt)
+                            .f64(start);
+                    }
+                    gbx_mesh::array::Pattern::Line { count, step } => {
+                        h.str("line").usize(count).f64(step.x).f64(step.y).f64(step.z);
+                    }
+                }
+            }
             Terrain { spec } => spec.hash_into(h),
             Scatter { options, name } => {
                 let o = options.as_ref();
@@ -404,6 +453,8 @@ impl Op {
                 | Op::Cloth { .. }
                 | Op::Tiles { .. }
                 | Op::City { .. }
+                | Op::Displace { .. }
+                | Op::ArrayOp { .. }
         )
     }
 
@@ -423,6 +474,18 @@ impl Op {
             Cloth { spec } => {
                 let (m, r) = spec.simulate();
                 (m, Some(r.to_json()))
+            }
+            Displace { options } => {
+                let (m, r) = gbx_mesh::displace::displace(&inputs[0], options);
+                let mut v = r.to_json();
+                v["kind"] = json!("displace");
+                (m, Some(v))
+            }
+            ArrayOp { options } => {
+                let (m, r) = gbx_mesh::array::array(&inputs[0], options);
+                let mut v = r.to_json();
+                v["kind"] = json!("array");
+                (m, Some(v))
             }
             City { spec } => {
                 let (m, r) = gbx_city::build(spec);
@@ -565,9 +628,13 @@ impl Op {
             FlatNormals => one().with_flat_normals(),
             SmoothNormals { crease_degrees } => one().with_smooth_normals(*crease_degrees),
             Pivot { pivot, parent } => set_pivot(&one(), *pivot, parent.as_deref()),
-            Decimate { .. } | Terrain { .. } | Cloth { .. } | Tiles { .. } | City { .. } => {
-                self.eval_reporting(inputs).0
-            }
+            Decimate { .. }
+            | Terrain { .. }
+            | Cloth { .. }
+            | Tiles { .. }
+            | City { .. }
+            | Displace { .. }
+            | ArrayOp { .. } => self.eval_reporting(inputs).0,
             Collide { kind } => {
                 let m = one();
                 // O nome da parte do proxy já diz o tipo; o nó do glTF sai com
@@ -677,6 +744,15 @@ impl Op {
                 "mesh": mesh.to_json(),
             }),
             Cloth { spec } => spec.to_json(),
+            Displace { options } => json!({
+                "amplitude": options.amplitude,
+                "frequency": options.frequency,
+                "octaves": options.octaves,
+            }),
+            ArrayOp { options } => json!({
+                "scale": options.scale,
+                "twist": options.twist,
+            }),
             City { spec } => json!({
                 "width": spec.width,
                 "depth": spec.depth,

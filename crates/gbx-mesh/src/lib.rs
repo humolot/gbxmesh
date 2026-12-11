@@ -33,6 +33,8 @@ use std::sync::{Arc, OnceLock};
 
 use gbx_core::{Aabb, Axis, ContentHash, Hasher, Rgba8, Srgb, Xform, V2, V3};
 
+pub mod array;
+pub mod displace;
 pub mod prims;
 pub mod topo;
 pub mod weld;

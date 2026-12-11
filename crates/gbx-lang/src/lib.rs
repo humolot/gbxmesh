@@ -388,7 +388,8 @@ const VOXEL_VERBS: &[&str] = &["pal", "layer", "row"];
 /// só um modificador de verdade fecha o bloco, e o resto é erro do bloco.
 const MODIFIER_VERBS: &[&str] = &[
     "move", "scale", "rotate", "mirror", "material", "paint", "drop", "ground", "center",
-    "standing", "flip", "outward", "weld", "flat", "smooth", "pivot", "budget",
+    "standing", "flip", "outward", "weld", "flat", "smooth", "pivot", "budget", "displace",
+    "array",
 ];
 
 struct Builder {
@@ -399,6 +400,13 @@ struct Builder {
     /// Ordem de declaração, que é a ordem no `join`.
     order: Vec<String>,
     open: Option<Open>,
+    /// Nomes marcados com `hidden`: existem como peça, não entram no modelo.
+    ///
+    /// É o que `prop` é para `part`, só que para os blocos geradores. Sem
+    /// isto, uma varredura usada como folha de uma copa aparece DUAS vezes:
+    /// dentro da copa e sozinha na origem. Um conjunto à parte, em vez de um
+    /// campo em cada tipo de bloco, porque a regra é uma só e vale para todos.
+    hidden: std::collections::BTreeSet<String>,
     skeletons: BTreeMap<String, gbx_rig::Skeleton>,
     clips: Vec<ClipCru>,
     rig: Option<(String, gbx_rig::BindOptions)>,
@@ -645,6 +653,80 @@ impl Builder {
                 }
             }
             "mirror" if r.len() == 1 => op::mirror(line.axis(&r[0])?),
+
+            // `displace amp freq` mais pares.
+            "displace" => {
+                self.check_pairs(
+                    line,
+                    &["amp", "freq", "oct", "gain", "seed", "along", "bias"],
+                )?;
+                let along = match line.pair("along") {
+                    None => gbx_mesh::displace::Along::Normal,
+                    Some("normal") => gbx_mesh::displace::Along::Normal,
+                    Some("radial") => gbx_mesh::displace::Along::Radial,
+                    Some(outro) => gbx_mesh::displace::Along::Axis(line.axis(outro)?),
+                };
+                Op::Displace {
+                    options: Box::new(gbx_mesh::displace::DisplaceOptions {
+                        amplitude: line.num_or("amp", 0.1)?,
+                        frequency: line.num_or("freq", 1.0)?.max(1e-6),
+                        octaves: line.count_or("oct", 3)?.clamp(1, 8) as u32,
+                        gain: line.num_or("gain", 0.5)?.clamp(0.05, 0.95),
+                        lacunarity: 2.0,
+                        seed: line.num_or("seed", 1.0)? as i64,
+                        along,
+                        bias: line.num_or("bias", 0.0)?.clamp(-1.0, 1.0),
+                    }),
+                }
+            }
+
+            // `array radial n=12 ...` ou `array line n=7 step=0,0.2,0`.
+            "array" => {
+                let modo = r
+                    .first()
+                    .map(|s| s.to_ascii_lowercase())
+                    .ok_or_else(|| line.error("`array` precisa de `radial` ou `line`"))?;
+                self.check_pairs(
+                    line,
+                    &["n", "axis", "radius", "tilt", "start", "step", "scale", "twist"],
+                )?;
+                let n = line.count_or("n", 6)?.clamp(1, 4096);
+                let pattern = match modo.as_str() {
+                    "radial" => gbx_mesh::array::Pattern::Radial {
+                        count: n,
+                        axis: match line.pair("axis") {
+                            None => Axis::Y,
+                            Some(a) => line.axis(a)?,
+                        },
+                        radius: line.num_or("radius", 0.0)?,
+                        tilt: line.num_or("tilt", 0.0)?,
+                        start: line.num_or("start", 0.0)?,
+                    },
+                    "line" => gbx_mesh::array::Pattern::Line {
+                        count: n,
+                        step: match line.pair("step") {
+                            None => {
+                                return Err(line
+                                    .error("`array line` precisa de `step=x,y,z`")
+                                    .into())
+                            }
+                            Some(s) => line.vec3(s)?,
+                        },
+                    },
+                    outro => {
+                        return Err(line
+                            .error(format!("`array {outro}`: use `radial` ou `line`"))
+                            .into())
+                    }
+                };
+                Op::ArrayOp {
+                    options: Box::new(gbx_mesh::array::ArrayOptions {
+                        pattern,
+                        scale: line.num_or("scale", 1.0)?.max(1e-4),
+                        twist: line.num_or("twist", 0.0)?,
+                    }),
+                }
+            }
             "material" => Op::Material(
                 r.first()
                     .ok_or_else(|| line.error("`material` precisa do nome do slot"))?
@@ -768,7 +850,7 @@ impl Builder {
         let open = self.open.take().expect("acabou de ser devolvido");
         let exported = match &open {
             Open::Part(b) => b.exported,
-            _ => true,
+            outro => !self.hidden.contains(outro.name()),
         };
         let (name, node) = match open {
             Open::Part(b) => {
@@ -1227,6 +1309,7 @@ pub fn parse(src: &str) -> Result<Model> {
         parts: BTreeMap::new(),
         order: Vec::new(),
         open: None,
+        hidden: Default::default(),
         skeletons: BTreeMap::new(),
         clips: Vec::new(),
         rig: None,
@@ -1234,9 +1317,26 @@ pub fn parse(src: &str) -> Result<Model> {
     // Operações finais sobre o modelo inteiro, na ordem em que aparecem.
     let mut model_ops: Vec<Op> = Vec::new();
 
+    /// Blocos que criam uma peça e aceitam `hidden`.
+    const GERADORES: &[&str] = &[
+        "field", "voxel", "terrain", "sweep", "plant", "cloth", "tiles", "city",
+    ];
+
     for line in lex::lines(src) {
         let verb = line.verb();
-        let r = line.rest().to_vec();
+        let mut r = line.rest().to_vec();
+        // `hidden` num cabeçalho de gerador: a peça existe e não entra no
+        // modelo. Tratado aqui, num lugar só, porque a regra é a mesma para os
+        // oito blocos — repetida em cada um, um deles ficaria de fora.
+        if GERADORES.contains(&verb.as_str()) {
+            if let Some(i) = r.iter().skip(1).position(|w| w == "hidden") {
+                r.remove(i + 1);
+                if let Some(nome) = r.first() {
+                    b.hidden.insert(nome.clone());
+                }
+            }
+        }
+        let r = r;
         match verb.as_str() {
             "meta" => {
                 b.close_block(line.number)?;
@@ -2603,6 +2703,15 @@ fn plant_line(
             if let Some(d) = w.get(1) {
                 pb.mesh.leaf_from_depth = line.number(d)?.max(0.0) as usize;
             }
+            pb.mesh.leaf_shape = match line.pair("shape") {
+                None | Some("cross") => gbx_grammar::mesh::LeafShape::Cross,
+                Some("blade") => gbx_grammar::mesh::LeafShape::Blade,
+                Some(outro) => {
+                    return Err(line
+                        .error(format!("folha `{outro}`: use cross ou blade"))
+                        .into())
+                }
+            };
         }
         outro => {
             return Err(line
@@ -3470,5 +3579,138 @@ model weld
             );
             assert_eq!(a.bounds(), b.bounds());
         }
+    }
+    #[test]
+    fn displace_roughens_without_opening_the_mesh() {
+        let m = build(
+            "\
+part pedra
+  icosphere r=0.5 sub=2 color=#cccccc
+  displace amp=0.1 freq=2 seed=3 along=radial
+  flat
+model weld
+",
+        );
+        let topo = m.topology();
+        assert!(
+            topo.is_closed(),
+            "a pedra rachou: {} bordas abertas",
+            topo.open_edges
+        );
+    }
+
+    #[test]
+    fn an_array_multiplies_the_piece() {
+        let um = build(
+            "\
+part folha
+  cube w=0.1 d=0.1 h=0.1 color=#00ff00
+  move 0.4 0 0
+model weld
+",
+        );
+        let doze = build(
+            "\
+part folha
+  cube w=0.1 d=0.1 h=0.1 color=#00ff00
+  move 0.4 0 0
+  array radial n=12
+model weld
+",
+        );
+        assert_eq!(doze.triangle_count(), um.triangle_count() * 12);
+        let b = doze.bounds().unwrap();
+        assert!(
+            (b.max.x + b.min.x).abs() < 1e-5,
+            "a roda não ficou simétrica: {b:?}"
+        );
+    }
+
+    #[test]
+    fn a_negative_tilt_leans_the_copies_down() {
+        // A convenção tem que valer pela linguagem também: a peça é construída
+        // no raio, e `tilt` negativo a deita contra o eixo. A primeira versão
+        // punha o raio em -Z com `axis=y`, a peça ficava em cima do eixo de
+        // inclinação e `tilt` não fazia nada.
+        let reto = build(
+            "\
+part f
+  cube w=0.4 d=0.05 h=0.05 color=#00ff00
+  move 0.5 0 0
+  array radial n=6
+model weld
+",
+        );
+        let caido = build(
+            "\
+part f
+  cube w=0.4 d=0.05 h=0.05 color=#00ff00
+  move 0.5 0 0
+  array radial n=6 tilt=-50
+model weld
+",
+        );
+        let (a, b) = (reto.bounds().unwrap(), caido.bounds().unwrap());
+        assert!(
+            b.min.y < a.min.y - 0.1,
+            "a inclinação não baixou nada: {} contra {}",
+            b.min.y,
+            a.min.y
+        );
+    }
+
+    #[test]
+    fn hidden_keeps_a_generator_out_of_the_model() {
+        // Uma varredura usada como folha de uma copa aparecia DUAS vezes:
+        // dentro da copa e sozinha na origem, porque todo bloco gerador nascia
+        // exportado. `hidden` é o que `prop` é para `part`.
+        let visivel = build(
+            "\
+sweep haste color=#00ff00
+  profile circle 0.05 6
+  at 0,0,0
+  at 0,1,0
+prop copa
+  sphere r=0.3 seg=8 rings=6 color=#00ff00
+  move 0 1.2 0
+model weld
+",
+        );
+        let escondida = build(
+            "\
+sweep haste hidden color=#00ff00
+  profile circle 0.05 6
+  at 0,0,0
+  at 0,1,0
+prop copa
+  sphere r=0.3 seg=8 rings=6 color=#00ff00
+  move 0 1.2 0
+model weld
+",
+        );
+        assert!(visivel.triangle_count() > 0);
+        assert_eq!(
+            escondida.triangle_count(),
+            0,
+            "com tudo escondido o modelo tinha que ficar vazio"
+        );
+    }
+
+    #[test]
+    fn a_hidden_generator_can_still_be_used_by_name() {
+        let m = build(
+            "\
+sweep haste hidden color=#00ff00
+  profile circle 0.05 6
+  at 0,0,0
+  at 0,1,0
+group tronco from haste
+model weld
+",
+        );
+        assert!(
+            m.triangle_count() > 0,
+            "a peça escondida não pôde ser reaproveitada"
+        );
     }
 }

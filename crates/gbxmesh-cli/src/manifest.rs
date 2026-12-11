@@ -117,6 +117,15 @@ pub fn build(
                 // Vários panos num modelo: cada um conta o seu.
                 Some("tiles") => v["tiles"] = r.clone(),
                 Some("city") => v["city"] = r.clone(),
+                // Vários na mesma peça: cada um conta o seu.
+                Some("displace") => v["displace"]
+                    .as_array_mut()
+                    .map(|a| a.push(r.clone()))
+                    .unwrap_or_else(|| v["displace"] = json!([r.clone()])),
+                Some("array") => v["array"]
+                    .as_array_mut()
+                    .map(|a| a.push(r.clone()))
+                    .unwrap_or_else(|| v["array"] = json!([r.clone()])),
                 Some("cloth") => v["cloth"]
                     .as_array_mut()
                     .map(|a| a.push(r.clone()))
