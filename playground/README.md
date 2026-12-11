@@ -8,7 +8,7 @@ servidor nenhum: a fonte, a geometria e o PNG ficam na aba.
 ```sh
 rustup target add wasm32-unknown-unknown        # uma vez
 cargo build --release -p gbx-wasm --target wasm32-unknown-unknown
-cp target/wasm32-unknown-unknown/release/gbxmesh.wasm playground/
+cp target/wasm32-unknown-unknown/release/gbxmesh_wasm.wasm playground/gbxmesh.wasm
 ```
 
 Depois é só servir a pasta por qualquer servidor estático:

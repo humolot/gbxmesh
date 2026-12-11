@@ -185,7 +185,7 @@ reconstruiria o modelo inteiro porque alguém moveu uma caixa.
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo build --release -p gbx-wasm --target wasm32-unknown-unknown
-cp target/wasm32-unknown-unknown/release/gbxmesh.wasm playground/
+cp target/wasm32-unknown-unknown/release/gbxmesh_wasm.wasm playground/gbxmesh.wasm
 python -m http.server -d playground 8080
 ```
 

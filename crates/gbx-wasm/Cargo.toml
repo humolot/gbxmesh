@@ -7,7 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [lib]
-name = "gbxmesh"
+name = "gbxmesh_wasm"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]

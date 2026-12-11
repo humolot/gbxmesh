@@ -12,6 +12,12 @@
 //! O preço: strings e vetores atravessam como par ponteiro/tamanho, e cabe ao
 //! JS liberar o que recebeu. É a mesma disciplina do `gbx-ffi`, pelas mesmas
 //! razões, e a cola em JS a encapsula.
+//!
+//! A biblioteca se chama `gbxmesh_wasm` e o arquivo é copiado para
+//! `playground/gbxmesh.wasm`. Três crates deste workspace produzem biblioteca
+//! dinâmica, e dois deles já tinham colidido no nome de saída — o Cargo avisa
+//! que a colisão vai virar erro, e o sintoma antes disso é o segundo `cargo
+//! build` decidir em silêncio qual arquivo sobra.
 
 use std::alloc::{alloc, dealloc, Layout};
 
