@@ -125,3 +125,74 @@ impl TriangleCount for Mesh {
         self.triangle_count()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    const FONTE: &str = "part caixa\n  cube w=1 d=1 h=1 color=#808080\nmodel weld\n";
+
+    /// Chama a ABI crua do wasm como o JS do playground a chama.
+    fn relatorio_do_wasm() -> serde_json::Value {
+        unsafe {
+            let n = FONTE.len();
+            let p = gbxmesh_wasm::gbx_alloc(n);
+            std::ptr::copy_nonoverlapping(FONTE.as_ptr(), p, n);
+            let codigo = gbxmesh_wasm::gbx_inspecionar(p, n);
+            let saida =
+                std::slice::from_raw_parts(gbxmesh_wasm::gbx_saida_ptr(), gbxmesh_wasm::gbx_saida_len())
+                    .to_vec();
+            gbxmesh_wasm::gbx_descartar();
+            gbxmesh_wasm::gbx_free(p, n);
+            assert_eq!(codigo, 0, "{}", String::from_utf8_lossy(&saida));
+            serde_json::from_slice(&saida).unwrap()
+        }
+    }
+
+    fn chaves(v: &serde_json::Value) -> BTreeSet<String> {
+        v.as_object().expect("o relatório é um objeto").keys().cloned().collect()
+    }
+
+    /// As superfícies entregam o MESMO relatório.
+    ///
+    /// Isto existe porque elas já discordaram. O módulo wasm escrevia
+    /// `triangulos`/`partes` enquanto a CLI, o Python e o C escreviam
+    /// `triangles`/`parts`, e nada reclamava: cada superfície montava o JSON à
+    /// mão e cada uma estava internamente certa. Quem lê o relatório é que
+    /// precisava saber de onde ele veio — e o valor de um relatório é
+    /// exatamente não precisar saber.
+    ///
+    /// Compara os relatórios DE VERDADE, construindo o mesmo modelo pelas
+    /// duas, em vez de conferir cada uma contra uma lista escrita aqui: lista
+    /// repetida em dois lugares sai de sincronia pelo mesmo motivo que o
+    /// defeito original.
+    #[test]
+    fn the_wasm_report_names_its_fields_like_the_cli() {
+        let modelo = gbx_lang::parse(FONTE).unwrap();
+        let malha = modelo.graph.eval_main(&gbx_graph::Cache::memory_only()).unwrap();
+        let cli = super::of(&malha.mesh);
+        let wasm = relatorio_do_wasm();
+
+        // O da CLI é o mais completo; o do navegador é um subconjunto, porque
+        // medida de topologia custa caro numa aba a cada tecla. O que não se
+        // admite é um nome DIFERENTE para o mesmo número.
+        let so_no_wasm: Vec<_> = chaves(&wasm)
+            .difference(&chaves(&cli))
+            .filter(|k| k.as_str() != "reports")
+            .cloned()
+            .collect();
+        assert!(
+            so_no_wasm.is_empty(),
+            "campos que só o wasm tem, logo com nome próprio: {so_no_wasm:?}"
+        );
+
+        // E os valores batem, não só os nomes.
+        for campo in ["triangles", "vertices"] {
+            assert_eq!(wasm[campo], cli[campo], "campo `{campo}`");
+        }
+        let (pw, pc) = (wasm["parts"].as_array().unwrap(), cli["parts"].as_array().unwrap());
+        assert_eq!(pw.len(), pc.len());
+        assert_eq!(pw[0]["name"], pc[0]["name"]);
+        assert_eq!(pw[0]["triangles"], pc[0]["triangles"]);
+    }
+}

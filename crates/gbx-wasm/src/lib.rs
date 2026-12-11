@@ -151,13 +151,17 @@ fn entregar(r: Result<Vec<u8>, String>) -> u32 {
 pub unsafe extern "C" fn gbx_inspecionar(ptr: *const u8, len: usize) -> u32 {
     entregar((|| {
         let fonte = texto(ptr, len)?;
-        let malha = avaliar(fonte)?;
+        let montado = montar(fonte)?;
+        // Os MESMOS nomes de campo que a CLI, o Python e o C usam. Uma
+        // superfície com nome próprio obriga quem lê o relatório a saber de
+        // onde ele veio, e o valor de um relatório é não precisar saber.
         Ok(serde_json::json!({
-            "triangulos": malha.triangle_count(),
-            "vertices": malha.vertex_count(),
-            "partes": malha.parts().iter().map(|p| serde_json::json!({
-                "nome": p.name, "triangulos": p.triangle_count(),
+            "triangles": montado.mesh.triangle_count(),
+            "vertices": montado.mesh.vertex_count(),
+            "parts": montado.mesh.parts().iter().map(|p| serde_json::json!({
+                "name": p.name, "triangles": p.triangle_count(),
             })).collect::<Vec<_>>(),
+            "reports": montado.reports,
         })
         .to_string()
         .into_bytes())
@@ -248,7 +252,8 @@ mod tests {
     fn inspecting_through_the_raw_abi() {
         let b = chamar(FONTE, |p, n| unsafe { gbx_inspecionar(p, n) }).unwrap();
         let v: serde_json::Value = serde_json::from_slice(&b).unwrap();
-        assert_eq!(v["triangulos"], 12);
+        assert_eq!(v["triangles"], 12);
+        assert_eq!(v["vertices"], 24);
     }
 
     #[test]
@@ -282,6 +287,29 @@ mod tests {
         gbx_descartar();
         assert!(gbx_saida_ptr().is_null());
         assert_eq!(gbx_saida_len(), 0);
+    }
+
+    /// Os onze símbolos que `playground/gbxmesh.js` chama PELO NOME.
+    ///
+    /// Renomear um deles compila, liga e publica sem reclamação nenhuma: o
+    /// módulo carrega, a página chama o nome antigo e recebe `undefined`. O
+    /// sintoma aparece no navegador, longe da causa. Este teste é o que
+    /// transforma isso em erro de compilação.
+    #[test]
+    fn the_symbols_the_playground_calls_by_name_all_exist() {
+        let _: [*const (); 11] = [
+            gbx_alloc as *const (),
+            gbx_free as *const (),
+            gbx_descartar as *const (),
+            gbx_saida_ptr as *const (),
+            gbx_saida_len as *const (),
+            gbx_saida_erro as *const (),
+            gbx_inspecionar as *const (),
+            gbx_render as *const (),
+            gbx_glb as *const (),
+            gbx_versao as *const (),
+            gbx_paralelo as *const (),
+        ];
     }
 
     #[test]

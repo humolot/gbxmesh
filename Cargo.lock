@@ -578,6 +578,7 @@ dependencies = [
  "gbx-render",
  "gbx-rig",
  "gbx-uv",
+ "gbx-wasm",
  "serde_json",
 ]
 

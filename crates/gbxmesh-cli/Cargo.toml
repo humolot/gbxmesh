@@ -36,3 +36,7 @@ default = ["parallel"]
 # não há thread sem cabeçalho de servidor, e exigir configuração de
 # servidor contradiz "abrir sem instalar nada".
 parallel = ["gbx-bake/parallel", "gbx-body/parallel", "gbx-field/parallel", "gbx-graph/parallel", "gbx-lang/parallel", "gbx-mcp/parallel", "gbx-ref/parallel", "gbx-remesh/parallel", "gbx-render/parallel", "gbx-rig/parallel", "gbx-uv/parallel"]
+
+[dev-dependencies]
+# Só para o teste que compara o relatório das duas superfícies.
+gbx-wasm = { path = "../gbx-wasm" }
