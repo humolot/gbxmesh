@@ -1,0 +1,76 @@
+# Validação externa
+
+O relatório do motor descreve **o que ele escreveu**, não o que o outro lado
+leu. Um importador aceita calado muita coisa incompleta, e nenhuma quantidade
+de teste próprio cobre essa diferença. Este documento registra o que foi
+verificado por ferramenta de fora, quando, e o que continua sem verificação.
+
+## Como repetir
+
+```sh
+blender --background --python tools/inspecionar_glb.py -- \
+  out/val/relatorio.json out/val/faisca.glb out/val/morfos.glb
+```
+
+O script grava o relatório em **arquivo**, não na saída padrão: o Blender
+escreve o próprio log nela, intercalado, e separar os dois depois falha de
+formas interessantes.
+
+## O que ele checa, e por quê
+
+Não é "o arquivo abre". É se o que o motor prometeu está lá **e funciona**:
+
+- Osso com o nome declarado, e nenhum vértice sem peso. Vértice sem peso não
+  deforma: fica parado enquanto o resto do corpo se move, e ninguém vê isso
+  num import bem-sucedido.
+- Animação aplicada num quadro do meio, medindo **quanto a malha se moveu**.
+  Canal que existe e não move é canal morto, e a contagem de canais sozinha
+  não distingue os dois.
+- Cada alvo de morph com peso cheio, um a um, medindo o deslocamento.
+- Textura ligada ao material, com o tamanho da imagem.
+
+## Resultado — Blender 5.3.0, 10 de dezembro de 2026
+
+Quatro modelos, importados sem ajuste manual nenhum.
+
+| arquivo | o que foi conferido | resultado |
+| --- | --- | --- |
+| `faisca.glb` | 10 malhas, 13.090 vértices, 26.000 triângulos | bate com o relatório do motor |
+| | 12 ossos, nomes preservados | `raiz`, `tronco`, `cabeca`, `orelha_L`… |
+| | vértices sem peso | **zero** |
+| | influências por vértice | 2,935 de média |
+| | animação `acena`, 16 canais, quadros 0–36 | **move a malha 9,65 cm** |
+| `morfos.glb` | 5 alvos com os nomes declarados | todos presentes |
+| | deslocamento de cada um | 0,074 / 0,050 / 0,086 / 0,269 / 0,188 m |
+| `rosto.glb` | textura ligada ao material | `pele_atlas`, 768×768 |
+| | UV | em todas as 5 malhas |
+| `elenco.glb` | 6 malhas, cor por vértice | todas |
+
+Os deslocamentos dos morphs batem **com três casas** com o que o manifesto do
+motor declarou antes de exportar (0,074 / 0,05 / 0,086 / 0,269 / 0,188). Duas
+ferramentas independentes chegaram ao mesmo número.
+
+## Uma hipótese errada que a validação quase produziu
+
+A primeira versão do script acusou **42 vértices sem peso** no personagem —
+contra o `orphans: 0` do motor. Parecia defeito do exportador.
+
+Não era. O importador do Blender cria uma icosfera de 42 vértices como
+**forma de exibição dos ossos**, oculta, na coleção `glTF_not_exported`.
+Contá-la como geometria do modelo é erro do instrumento, não do arquivo. O
+script agora ignora essa coleção, e o comentário no código explica por quê —
+senão alguém a remove daqui a seis meses.
+
+A lição vale além deste caso: ferramenta externa também mede errado, e a
+primeira discordância entre duas medidas não diz qual das duas está errada.
+
+## O que continua SEM verificação
+
+- **Unity e Godot.** Não estão instalados nesta máquina. O portão da fase 7
+  dizia "abrindo em Unity, Godot e Blender sem ajuste manual": **um terço
+  está cumprido**, e os outros dois não foram tentados.
+- **glTF-Validator oficial da Khronos.** Não rodou. O Blender é um consumidor
+  rigoroso, mas não é o validador do formato: ele aceita arquivos que violam a
+  especificação em pontos que o importador não usa.
+- **Motor de jogo em execução.** Importar não é rodar. Nada aqui diz como o
+  personagem se comporta num jogo.
