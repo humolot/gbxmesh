@@ -1,8 +1,16 @@
+# Tudo aqui é regenerável. Nada de artefato no repositório: um binário
+# versionado engorda o histórico para sempre, porque o git guarda cada versão
+# dele, e ninguém nunca remove.
 target/
 out/
+dist/
 .gbxcache/
+
+# Malhas e imagens de saída. As do README são regeradas pelos comandos que
+# ele mesmo mostra.
 *.glb
 *.obj
 *.stl
 *.ply
 *.png
+*.wasm
