@@ -12,3 +12,10 @@ gbx-core = { workspace = true }
 gbx-mesh = { workspace = true }
 gbx-field = { workspace = true }
 thiserror = { workspace = true }
+
+[features]
+default = ["parallel"]
+# Desligada, o crate compila em série. É o caminho do wasm: no navegador
+# não há thread sem cabeçalho de servidor, e exigir configuração de
+# servidor contradiz "abrir sem instalar nada".
+parallel = ["gbx-field/parallel"]

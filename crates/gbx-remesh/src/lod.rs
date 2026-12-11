@@ -16,7 +16,7 @@
 //! ficou acima do orçamento. A decisão é de quem lê o relatório, não do motor.
 
 use gbx_mesh::Mesh;
-use rayon::prelude::*;
+use gbx_par::prelude::*;
 
 use crate::decimate::{decimate_parts, DecimateOptions, DecimateReport};
 use crate::deviation::{measure, Deviation};

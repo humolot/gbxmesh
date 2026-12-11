@@ -22,4 +22,11 @@ gbx-city = { workspace = true }
 gbx-body = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-rayon = { workspace = true }
+gbx-par = { workspace = true }
+
+[features]
+default = ["parallel"]
+# Desligada, o crate compila em série. É o caminho do wasm: no navegador
+# não há thread sem cabeçalho de servidor, e exigir configuração de
+# servidor contradiz "abrir sem instalar nada".
+parallel = ["gbx-par/parallel", "gbx-body/parallel", "gbx-field/parallel", "gbx-remesh/parallel", "gbx-terrain/parallel", "gbx-voxel/parallel"]

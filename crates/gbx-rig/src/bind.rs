@@ -20,7 +20,7 @@
 use gbx_core::{Hasher, V3};
 use gbx_mesh::Mesh;
 use gbx_remesh::Bvh;
-use rayon::prelude::*;
+use gbx_par::prelude::*;
 use serde_json::{json, Value};
 
 use crate::skeleton::{skin_matrices, Pose, Skeleton};

@@ -10,27 +10,28 @@ rust-version = "1.80"
 authors = ["Gianck"]
 
 [workspace.dependencies]
+gbx-par = { path = "crates/gbx-par", default-features = false }
 gbx-core = { path = "crates/gbx-core" }
 gbx-mesh = { path = "crates/gbx-mesh" }
 gbx-io    = { path = "crates/gbx-io" }
-gbx-graph = { path = "crates/gbx-graph" }
-gbx-field = { path = "crates/gbx-field" }
-gbx-voxel = { path = "crates/gbx-voxel" }
-gbx-remesh = { path = "crates/gbx-remesh" }
-gbx-terrain = { path = "crates/gbx-terrain" }
-gbx-rig = { path = "crates/gbx-rig" }
+gbx-graph = { path = "crates/gbx-graph", default-features = false }
+gbx-field = { path = "crates/gbx-field", default-features = false }
+gbx-voxel = { path = "crates/gbx-voxel", default-features = false }
+gbx-remesh = { path = "crates/gbx-remesh", default-features = false }
+gbx-terrain = { path = "crates/gbx-terrain", default-features = false }
+gbx-rig = { path = "crates/gbx-rig", default-features = false }
 gbx-curve = { path = "crates/gbx-curve" }
 gbx-grammar = { path = "crates/gbx-grammar" }
 gbx-cloth = { path = "crates/gbx-cloth" }
 gbx-wfc = { path = "crates/gbx-wfc" }
 gbx-city = { path = "crates/gbx-city" }
-gbx-body = { path = "crates/gbx-body" }
-gbx-render = { path = "crates/gbx-render" }
-gbx-uv = { path = "crates/gbx-uv" }
-gbx-ref = { path = "crates/gbx-ref" }
-gbx-bake = { path = "crates/gbx-bake" }
-gbx-mcp = { path = "crates/gbx-mcp" }
-gbx-lang  = { path = "crates/gbx-lang" }
+gbx-body = { path = "crates/gbx-body", default-features = false }
+gbx-render = { path = "crates/gbx-render", default-features = false }
+gbx-uv = { path = "crates/gbx-uv", default-features = false }
+gbx-ref = { path = "crates/gbx-ref", default-features = false }
+gbx-bake = { path = "crates/gbx-bake", default-features = false }
+gbx-mcp = { path = "crates/gbx-mcp", default-features = false }
+gbx-lang  = { path = "crates/gbx-lang", default-features = false }
 
 glam = { version = "0.29", default-features = false, features = ["std"] }
 rayon = "1"

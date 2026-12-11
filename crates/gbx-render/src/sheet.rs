@@ -13,7 +13,7 @@
 
 use gbx_core::Aabb;
 use gbx_mesh::Mesh;
-use rayon::prelude::*;
+use gbx_par::prelude::*;
 
 use crate::image::{Image, Rgba};
 use crate::raster::{render, Camera, RenderOptions, Style};

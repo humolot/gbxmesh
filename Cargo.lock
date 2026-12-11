@@ -259,11 +259,11 @@ version = "0.1.0"
 dependencies = [
  "gbx-core",
  "gbx-mesh",
+ "gbx-par",
  "gbx-ref",
  "gbx-remesh",
  "gbx-render",
  "gbx-uv",
- "rayon",
  "serde_json",
 ]
 
@@ -318,8 +318,8 @@ version = "0.1.0"
 dependencies = [
  "gbx-core",
  "gbx-mesh",
+ "gbx-par",
  "glam",
- "rayon",
 ]
 
 [[package]]
@@ -344,11 +344,11 @@ dependencies = [
  "gbx-field",
  "gbx-grammar",
  "gbx-mesh",
+ "gbx-par",
  "gbx-remesh",
  "gbx-terrain",
  "gbx-voxel",
  "gbx-wfc",
- "rayon",
  "serde_json",
  "thiserror",
 ]
@@ -415,6 +415,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gbx-par"
+version = "0.1.0"
+dependencies = [
+ "rayon",
+]
+
+[[package]]
 name = "gbx-ref"
 version = "0.1.0"
 dependencies = [
@@ -433,8 +440,8 @@ version = "0.1.0"
 dependencies = [
  "gbx-core",
  "gbx-mesh",
+ "gbx-par",
  "glam",
- "rayon",
 ]
 
 [[package]]
@@ -444,9 +451,9 @@ dependencies = [
  "font8x8",
  "gbx-core",
  "gbx-mesh",
+ "gbx-par",
  "gbx-remesh",
  "png",
- "rayon",
 ]
 
 [[package]]
@@ -456,9 +463,9 @@ dependencies = [
  "gbx-core",
  "gbx-io",
  "gbx-mesh",
+ "gbx-par",
  "gbx-remesh",
  "glam",
- "rayon",
  "serde_json",
 ]
 
@@ -468,7 +475,7 @@ version = "0.1.0"
 dependencies = [
  "gbx-core",
  "gbx-mesh",
- "rayon",
+ "gbx-par",
  "serde_json",
 ]
 
@@ -478,7 +485,7 @@ version = "0.1.0"
 dependencies = [
  "gbx-core",
  "gbx-mesh",
- "rayon",
+ "gbx-par",
  "serde_json",
 ]
 

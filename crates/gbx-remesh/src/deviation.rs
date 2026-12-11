@@ -21,7 +21,7 @@
 
 use gbx_core::{Aabb, Rng, V3};
 use gbx_mesh::Mesh;
-use rayon::prelude::*;
+use gbx_par::prelude::*;
 
 /// Árvore de volumes envolventes sobre os triângulos de uma malha.
 ///

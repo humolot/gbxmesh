@@ -24,7 +24,7 @@ pub mod solver;
 
 use gbx_core::{Rgba8, V2, V3};
 use gbx_mesh::{Mesh, Part};
-use rayon::prelude::*;
+use gbx_par::prelude::*;
 
 pub use atlas::{pack, singular_values, Placement, UvReport};
 pub use chart::{Chart, ChartOptions};

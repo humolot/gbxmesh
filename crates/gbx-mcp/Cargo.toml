@@ -20,3 +20,10 @@ gbx-uv = { workspace = true }
 gbx-bake = { workspace = true }
 gbx-io = { workspace = true }
 serde_json = { workspace = true }
+
+[features]
+default = ["parallel"]
+# Desligada, o crate compila em série. É o caminho do wasm: no navegador
+# não há thread sem cabeçalho de servidor, e exigir configuração de
+# servidor contradiz "abrir sem instalar nada".
+parallel = ["gbx-bake/parallel", "gbx-field/parallel", "gbx-graph/parallel", "gbx-lang/parallel", "gbx-ref/parallel", "gbx-remesh/parallel", "gbx-render/parallel", "gbx-uv/parallel"]

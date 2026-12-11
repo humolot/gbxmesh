@@ -22,7 +22,7 @@ pub mod mask;
 use gbx_core::noise::Fbm;
 use gbx_core::{Hasher, Rgba8, Srgb, V2, V3};
 use gbx_mesh::{Builder, Mesh};
-use rayon::prelude::*;
+use gbx_par::prelude::*;
 use serde_json::{json, Value};
 
 pub use erode::{ErodeOptions, ErodeReport};

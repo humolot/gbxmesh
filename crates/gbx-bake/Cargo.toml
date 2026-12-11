@@ -15,7 +15,14 @@ gbx-render = { workspace = true }
 gbx-ref = { workspace = true }
 
 serde_json = { workspace = true }
-rayon = { workspace = true }
+gbx-par = { workspace = true }
 
 [dev-dependencies]
 gbx-uv = { workspace = true }
+
+[features]
+default = ["parallel"]
+# Desligada, o crate compila em série. É o caminho do wasm: no navegador
+# não há thread sem cabeçalho de servidor, e exigir configuração de
+# servidor contradiz "abrir sem instalar nada".
+parallel = ["gbx-par/parallel", "gbx-ref/parallel", "gbx-remesh/parallel", "gbx-render/parallel"]

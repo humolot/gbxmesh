@@ -31,7 +31,7 @@ use std::time::Instant;
 
 use gbx_core::{ContentHash, Hasher};
 use gbx_mesh::Mesh;
-use rayon::prelude::*;
+use gbx_par::prelude::*;
 use serde_json::{json, Value};
 
 pub mod cache;

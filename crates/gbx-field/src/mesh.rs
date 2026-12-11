@@ -46,7 +46,7 @@ use std::collections::HashMap;
 use gbx_core::{Aabb, Srgb, V3};
 use gbx_mesh::{Mesh, Part};
 use glam::DMat3;
-use rayon::prelude::*;
+use gbx_par::prelude::*;
 
 use crate::tape::Tape;
 

@@ -25,7 +25,7 @@
 use gbx_core::{Aabb, Axis, Rgba8, Srgb, Xform, V3};
 use gbx_mesh::Mesh;
 use gbx_remesh::Bvh;
-use rayon::prelude::*;
+use gbx_par::prelude::*;
 
 use crate::image::{Image, Rgba};
 

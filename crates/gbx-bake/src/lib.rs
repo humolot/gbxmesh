@@ -23,7 +23,7 @@ use gbx_core::{color, Srgb, V2, V3};
 use gbx_mesh::Mesh;
 use gbx_remesh::Bvh;
 use gbx_render::Image;
-use rayon::prelude::*;
+use gbx_par::prelude::*;
 use serde_json::{json, Value};
 
 /// Posição, normal e validade por texel do atlas.
