@@ -1,0 +1,4 @@
+# O módulo construído é artefato, não fonte: sai de  em vinte e
+# quatro segundos, e versioná-lo encheria o histórico de um megabyte por
+# mudança no motor.
+gbxmesh.wasm

@@ -762,7 +762,7 @@ tem um portão numérico que os confirma ou os derruba.
 | **7. Rig e deformação** | Esqueleto compatível com Humanoid da Unity, skinning rígido → pesos suaves, skins/animações glTF, morphs no núcleo | Personagem animado abrindo em Unity, Godot e Blender sem ajuste manual — **cumprido só no Blender**, ver [validação externa](docs/validacao-externa.md) |
 | **8. Ajuste por referência** | Nível 3 de §2.3.7: otimizador sobre o vetor de morphs contra as silhuetas | Ajuste determinístico em ≤ 10 s; IoU médio ≥ 0,9 em 4 vistas num caso de teste declarado |
 | **9. Geração nova** | L-system, WFC, grafo→cidade, curvas (sweep/loft/revolve), física de pano, erosão | Cada gerador com um exemplo que passa o portão de revisão |
-| **10. Superfícies** | wasm, pyo3, C ABI, editor de nós **sobre a fonte** (ver abaixo) | Playground no navegador sem instalação — **escrito, falta construir o .wasm**; biblioteca de morfologia rodando sobre o núcleo Rust — **cumprido** |
+| **10. Superfícies** | wasm, pyo3, C ABI, editor de nós **sobre a fonte**, não sobre o `.gbxg` | **Cumprido e medido**: playground em 1,08 MB rodando numa aba sem instalação, e morfologia em Python sobre o núcleo Rust. Ver [validação externa](docs/validacao-externa.md) |
 
 Leitura do roteiro:
 
