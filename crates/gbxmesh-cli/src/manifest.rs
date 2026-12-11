@@ -114,6 +114,11 @@ pub fn build(
                 Some("budget") => v["budget"] = r.clone(),
                 Some("terrain") => v["terrain"] = r.clone(),
                 Some("skin") => v["rig"] = r.clone(),
+                // Vários panos num modelo: cada um conta o seu.
+                Some("cloth") => v["cloth"]
+                    .as_array_mut()
+                    .map(|a| a.push(r.clone()))
+                    .unwrap_or_else(|| v["cloth"] = json!([r.clone()])),
                 Some("scatter") => v["scatter"]
                     .as_array_mut()
                     .map(|a| a.push(r.clone()))

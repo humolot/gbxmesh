@@ -244,7 +244,19 @@ enum Open {
     Clip(ClipBlock),
     Sweep(SweepBlock),
     Plant(PlantBlock),
+    Cloth(ClothBlock),
 }
+
+/// Bloco `cloth`.
+struct ClothBlock {
+    name: String,
+    spec: gbx_cloth::Cloth,
+}
+
+const CLOTH_VERBS: &[&str] = &[
+    "pin", "gravity", "wind", "gust", "steps", "relax", "stiffness", "damping", "friction",
+    "sphere", "floor", "height", "upright", "gather",
+];
 
 /// Bloco `sweep`: perfil, caminho e parâmetros.
 struct SweepBlock {
@@ -325,6 +337,7 @@ impl Open {
             Open::Clip(c) => &c.name,
             Open::Sweep(s) => &s.name,
             Open::Plant(p) => &p.name,
+            Open::Cloth(c) => &c.name,
         }
     }
 }
@@ -811,6 +824,14 @@ impl Builder {
                 let node = self.graph.modify(node, Op::Name(name.clone()))?;
                 (name, node)
             }
+            Open::Cloth(c) => {
+                let name = c.name;
+                let node = self.graph.source(Op::Cloth {
+                    spec: Box::new(c.spec),
+                })?;
+                let node = self.graph.modify(node, Op::Name(name.clone()))?;
+                (name, node)
+            }
             Open::Plant(p) => {
                 if p.system.rules.is_empty() {
                     return Err(fail(format!(
@@ -1199,7 +1220,15 @@ pub fn parse(src: &str) -> Result<Model> {
                 b.open = Some(Open::Skeleton(SkeletonBlock { name, skel }));
             }
 
-            "clip" => {
+            // `clip` é a ÚNICA palavra que abre bloco e também é verbo de um
+            // bloco: no terreno ela corta a borda, no esqueleto ela abre uma
+            // animação. Sem esta guarda, `clip disc 0,0 42 0` dentro de um
+            // terreno abria uma animação chamada `disc`, e a linha seguinte
+            // virava "abra um `frame` antes de girar um osso" — erro a duas
+            // linhas de distância da causa. A ilha e a montanha ficaram
+            // quebradas assim desde que a fase 7 trouxe animação, porque eu
+            // não as reconstruí depois.
+            "clip" if !matches!(b.open, Some(Open::Terrain(_))) => {
                 b.close_block(line.number)?;
                 let name = r
                     .first()
@@ -1278,6 +1307,32 @@ pub fn parse(src: &str) -> Result<Model> {
                     to: None,
                     options: gbx_curve::SweepOptions::default(),
                     color,
+                }));
+            }
+
+            "cloth" => {
+                b.close_block(line.number)?;
+                let name = r
+                    .first()
+                    .ok_or_else(|| line.error("`cloth` precisa de um nome"))?
+                    .clone();
+                b.check_name(&line, &name)?;
+                b.check_pairs(&line, &["w", "d", "nx", "nz", "seed", "color"])?;
+                let color = match line.pair("color") {
+                    None => Srgb::hex(0xC9C4B8),
+                    Some(c) => b.color(&line, c)?,
+                };
+                b.open = Some(Open::Cloth(ClothBlock {
+                    name,
+                    spec: gbx_cloth::Cloth {
+                        width: line.num_or("w", 1.0)?,
+                        depth: line.num_or("d", 1.0)?,
+                        nx: line.count_or("nx", 20)?,
+                        nz: line.count_or("nz", 20)?,
+                        seed: line.num_or("seed", 1.0)?.max(0.0) as u64,
+                        color,
+                        ..Default::default()
+                    },
                 }));
             }
 
@@ -1483,6 +1538,7 @@ barato: `lod 8000 3000 1000`",
                     // errado.
                     Some(Open::Sweep(_)) => SWEEP_VERBS.contains(&verb.as_str()),
                     Some(Open::Plant(_)) => PLANT_VERBS.contains(&verb.as_str()),
+                    Some(Open::Cloth(_)) => CLOTH_VERBS.contains(&verb.as_str()),
                     Some(Open::Skeleton(_)) => verb == "joint",
                     Some(Open::Clip(_)) => true,
                     _ => false,
@@ -1508,6 +1564,10 @@ barato: `lod 8000 3000 1000`",
                         Some(Open::Sweep(mut sb)) => {
                             sweep_line(&line, &mut sb, &b.meta.palette)?;
                             b.open = Some(Open::Sweep(sb));
+                        }
+                        Some(Open::Cloth(mut cb)) => {
+                            cloth_line(&line, &mut cb)?;
+                            b.open = Some(Open::Cloth(cb));
                         }
                         Some(Open::Plant(mut pb)) => {
                             plant_line(&line, &mut pb, &b.meta.palette)?;
@@ -1539,6 +1599,7 @@ barato: `lod 8000 3000 1000`",
                         | Some(Open::Clip(_))
                         | Some(Open::Sweep(_))
                         | Some(Open::Plant(_))
+                        | Some(Open::Cloth(_))
                 ) {
                     let name = b.open.as_ref().expect("acabou de ser testado").name().to_string();
                     b.close_block(line.number)?;
@@ -2068,6 +2129,68 @@ fn scatter_line(line: &Line, s: &mut ScatterBlock) -> Result<()> {
                     "`{other}` não é parâmetro de `scatter`; use count, seed, spacing, \
 size, yaw, sink, slope, tilt ou area"
                 ))
+                .into())
+        }
+    }
+    Ok(())
+}
+
+/// Uma linha dentro de um bloco `cloth`.
+fn cloth_line(line: &Line, cb: &mut ClothBlock) -> Result<()> {
+    let verb = line.verb();
+    let w = line.rest().to_vec();
+    let n = |i: usize| -> Result<f64> {
+        let s = w
+            .get(i)
+            .ok_or_else(|| line.error(format!("`{verb}` precisa de um número")))?;
+        Ok(line.number(s)?)
+    };
+    match verb.as_str() {
+        "pin" => {
+            let s = w
+                .first()
+                .ok_or_else(|| line.error("`pin` precisa de uma borda"))?;
+            cb.spec.pin = gbx_cloth::Pin::parse(s).ok_or_else(|| {
+                line.error(format!(
+                    "`pin {s}`: use -x, +x, -z, +z, corners-x, corners-z ou none"
+                ))
+            })?;
+        }
+        "gravity" => {
+            cb.spec.gravity = line.vec3(
+                w.first()
+                    .ok_or_else(|| line.error("`gravity` precisa de `x,y,z`"))?,
+            )?
+        }
+        "wind" => {
+            cb.spec.wind = line.vec3(
+                w.first()
+                    .ok_or_else(|| line.error("`wind` precisa de `x,y,z`"))?,
+            )?
+        }
+        "gust" => cb.spec.gust = n(0)?.clamp(0.0, 4.0),
+        "steps" => cb.spec.steps = n(0)?.clamp(1.0, 20_000.0) as usize,
+        "relax" => cb.spec.relax = n(0)?.clamp(1.0, 64.0) as usize,
+        "stiffness" => cb.spec.stiffness = n(0)?.clamp(0.05, 1.0),
+        "damping" => cb.spec.damping = n(0)?.clamp(0.0, 0.5),
+        "friction" => cb.spec.friction = n(0)?.clamp(0.0, 1.0),
+        "gather" => cb.spec.gather = n(0)?.clamp(0.05, 1.0),
+        "height" => cb.spec.height = n(0)?,
+        "upright" => cb.spec.upright = w.first().map(|s| s != "false").unwrap_or(true),
+        "floor" => cb.spec.floor = Some(n(0)?),
+        "sphere" => {
+            let c = line.vec3(
+                w.first()
+                    .ok_or_else(|| line.error("`sphere` precisa de centro `x,y,z` e raio"))?,
+            )?;
+            cb.spec.spheres.push(gbx_cloth::Sphere {
+                center: c,
+                radius: n(1)?.max(1e-4),
+            });
+        }
+        outro => {
+            return Err(line
+                .error(format!("`{outro}` não é parâmetro de `cloth`"))
                 .into())
         }
     }
@@ -2906,6 +3029,48 @@ collision hull
         let b = build(MASCOTE);
         assert_eq!(a.hash(), b.hash());
     }
+    #[test]
+    fn terrain_clip_is_not_mistaken_for_an_animation_clip() {
+        // `clip` abre animação no topo e corta borda dentro de um terreno. A
+        // ilha e a montanha ficaram quebradas por isso desde que a fase 7
+        // trouxe animação, e o erro aparecia DUAS linhas depois da causa.
+        let fonte = "\
+terrain chao w=20 d=20 res=48 seed=1
+  add 1.2 disc 0,0 7 3
+  clip disc 0,0 8 0
+  skirt -2
+model weld
+";
+        let m = build(fonte);
+        assert!(m.triangle_count() > 0, "o terreno saiu vazio");
+    }
+
+    #[test]
+    fn no_other_block_verb_shadows_a_block_keyword() {
+        // A colisão de `clip` passou despercebida porque nada a procurava.
+        // Esta lista é a guarda: quem acrescentar um verbo de bloco com nome
+        // de abridor descobre aqui, e não num modelo que quebra calado meses
+        // depois.
+        const ABRIDORES: &[&str] = &[
+            "field", "voxel", "terrain", "prop", "place", "skeleton", "clip", "rig", "sweep",
+            "plant", "cloth", "part", "model", "meta", "palette", "lod", "collision",
+        ];
+        // `clip` do terreno é a exceção conhecida, resolvida por guarda.
+        let perdoado = |lista: &str, verbo: &str| lista == "terreno" && verbo == "clip";
+        for (nome, lista) in [
+            ("terreno", TERRAIN_VERBS),
+            ("scatter", SCATTER_VERBS),
+            ("sweep", SWEEP_VERBS),
+            ("plant", PLANT_VERBS),
+            ("cloth", CLOTH_VERBS),
+        ] {
+            for v in lista {
+                assert!(
+                    !ABRIDORES.contains(v) || perdoado(nome, v),
+                    "o verbo `{v}` do bloco `{nome}` tem nome de abridor de bloco: \
+                     ou renomeie o verbo, ou ponha uma guarda como a de `clip`"
+                );
+            }
+        }
+    }
 }
-
-

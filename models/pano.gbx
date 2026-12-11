@@ -1,0 +1,62 @@
+// Pano por simulação: três situações que a mesma física resolve.
+//
+// É resultado ASSADO — a simulação roda aqui e sai uma malha parada. Pano que
+// balança no jogo é outra coisa, e o motor não promete isso.
+meta title "Pano"
+meta note "Verlet com relaxacao de restricoes; resultado assado, nao simulado em tempo real"
+
+palette pano_a  #C94F4F
+palette pano_b  #4F7FC9
+palette pano_c  #D8CFA8
+palette pedra   #8F8A80
+palette poste   #6B5A3E
+
+// Bandeira: nasce EM PÉ e é presa na borda inteira junto ao mastro — a
+// adriça. Presa só em duas quinas, 1,8 m de pano enrola e pende; bandeira não
+// pende porque a adriça segura a altura toda.
+cloth bandeira w=1.1 d=0.8 nx=26 nz=20 seed=3 color=pano_a
+  upright
+  pin -x
+  height 2.9
+  wind 9,0,5
+  gust 0.5
+  steps 420
+  relax 32
+  move -2.1 0 0
+
+part mastro
+  cylinder r=0.05 h=3.2 seg=10 color=poste
+  move -2.65 1.6 0
+
+// Drapeado: pano largado sobre uma esfera. O atrito é o que faz ele ficar lá
+// em vez de escorregar inteiro para o chão.
+cloth drapeado w=1.5 d=1.5 nx=34 nz=34 seed=5 color=pano_b
+  pin none
+  height 1.08
+  floor 0
+  sphere 0,0.52,0 0.46
+  friction 0.85
+  damping 0.08
+  steps 520
+  relax 20
+part pedestal
+  sphere r=0.46 seg=22 rings=14 color=pedra
+  move 0 0.52 0
+part base
+  cylinder r=0.3 h=0.52 seg=16 color=pedra
+  move 0 0.26 0
+
+// Cortina: nasce EM PÉ e é presa no alto. Deitada, prender uma borda daria
+// toalha — a dobra de um pano pendurado é outra.
+cloth cortina w=1.5 d=1.9 nx=30 nz=26 seed=7 color=pano_c
+  upright
+  pin gathered:4
+  gather 0.72
+  height 2.5
+  wind 0,0,1.2
+  gust 0.25
+  steps 400
+  relax 12
+  move 2.6 0 0
+
+model weld

@@ -367,6 +367,134 @@ distância mínima de 3,3 m numa área que comporta 80 rende 80. O relatório tr
 `asked`, `placed` e `complete` para cada um — pedir o que não cabe e o motor
 calar seria o defeito.
 
+## Blocos `sweep`: varrer um perfil por um caminho
+
+Varredura é como se fazem corda, cano, tronco, corrimão, trilho e tentáculo:
+uma forma plana percorre uma curva e deixa a casca atrás de si.
+
+```gbx
+sweep corda color=fibra
+  profile circle 8 r=0.03
+  to 0,0,0
+  to 0.4,0.9,0.2
+  to 1.1,1.2,-0.3
+  smooth 12
+  scale 1 0.6
+  twist 180
+  caps true
+```
+
+`to` acrescenta um ponto do caminho; `smooth n` interpola entre eles com uma
+Catmull-Rom centrípeta, que é a variante que não dá laço em curva fechada.
+`profile` aceita `circle`, `polygon`, `star` e `ribbon`. `scale a b` afina do
+começo ao fim, `twist` gira o perfil ao longo do caminho, `close` fecha o
+caminho em anel.
+
+O referencial é transportado paralelamente ponto a ponto, não recalculado por
+produto vetorial com um eixo fixo: um caminho que suba na vertical não tem
+referencial degenerado, e o perfil não dá um giro súbito no meio da curva.
+
+`loft` costura perfis diferentes em vez de repetir um só, e serve para uma
+seção que muda de forma, não só de tamanho.
+
+## Blocos `plant`: gramática que vira galho
+
+Uma L-system reescreve uma palavra repetidas vezes e uma tartaruga 3D anda
+sobre o resultado. É a forma barata de ter uma árvore que não é a mesma
+árvore.
+
+```gbx
+plant arvore seed=4 color=casca
+  axiom A
+  rule A -> !F[&>B]/////[&>B]///////[&>B]
+  rule B -> !F[-FL][+FL]>A
+  iterations 5
+  angle 24
+  step 0.42
+  radius 0.09
+  thin 0.78
+  shorten 0.88
+  gravity 0.06
+  leaf 0.13 verde
+  sides 7
+```
+
+`F` anda desenhando, `+ - & ^ \ /` giram, `[` e `]` guardam e devolvem a
+posição, `!` afina, `<` e `>` encurtam e alongam, `L` deixa uma folha.
+
+Duas coisas valem saber:
+
+- `rule A -> X | Y` escolhe entre alternativas pela semente, e é isso que faz
+  duas árvores da mesma gramática diferirem.
+- Há um teto de símbolos. Uma gramática que cresça exponencialmente estoura a
+  memória antes de estourar a paciência, e o relatório diz quando o teto
+  cortou — número pequeno demais de galhos quase sempre é isto.
+
+Cuidado com a regra do tronco: `F -> FF[...]` dobra o **tronco** a cada
+iteração, e cinco iterações dão um poste de sete metros. Quem deve crescer é a
+ponta, não o caminho até ela.
+
+## Blocos `cloth`: pano por simulação
+
+O pano é simulado por Verlet com relaxação de restrições e o resultado é
+**assado**: sai uma malha parada. Pano que balança no jogo é outra coisa, e o
+motor não promete isso.
+
+```gbx
+cloth bandeira w=1.1 d=0.8 nx=26 nz=20 seed=3 color=tecido
+  upright
+  pin -x
+  height 2.9
+  wind 9,0,5
+  gust 0.5
+  steps 420
+  relax 32
+```
+
+- `pin` escolhe o que fica preso: `-x`, `+x`, `-z`, `+z`, `corners-x`,
+  `corners-z`, `gathered:n` ou `none`.
+- `upright` faz o pano nascer **em pé**, no plano XY. Deitado, prender uma
+  borda dá toalha ou bandeira de varal; cortina, estandarte e capa precisam
+  nascer na vertical, porque a dobra de um pano em pé é outra. Girar o
+  resultado depois não resolve: daria um pano deitado virado de lado.
+- `gather` comprime a borda presa. É o que faz a prega existir: cortina só tem
+  prega porque o tecido é mais largo que o trilho. Com `gather 0.72` sobram 28%
+  de pano para dobrar.
+- `wind` é **velocidade do ar em m/s**, não aceleração: 5 é brisa, 15 é
+  vendaval. O ar empurra o que está parado em relação a ele e larga o que já o
+  acompanha, e resiste sempre — sem ar o pano cairia como pedra.
+- `sphere c r` põe obstáculo, `floor y` põe chão, `friction` é o que segura o
+  pano em cima do obstáculo em vez de deixá-lo escorregar todo para o chão.
+
+### Como ler o relatório do pano
+
+O manifesto traz, por pano:
+
+| campo | o que diz |
+| --- | --- |
+| `stretch_p99` | estiramento estrutural do percentil 99 — **este é o número** |
+| `max_stretch` | a pior aresta estrutural |
+| `max_shear`, `max_bend` | diagonais e dobra, separadas |
+| `clamped_steps` | passos em que o teto de deslocamento agiu |
+| `settled` | se o pano parou de se mexer |
+
+Acima de uns 10% de `stretch_p99` o tecido está elástico demais e parece
+borracha. O **máximo** pode passar disso sem que o pano esteja errado: franzir
+é comprimir, e tecido comprimido flamba, o que concentra tensão em poucas
+arestas. Um pano de mil e quinhentas arestas com uma esticada 40% numa prega
+está certo; julgá-lo pelo máximo seria julgá-lo por uma aresta.
+
+`clamped_steps` alto quer dizer que as forças são grandes para o espaçamento e
+que o resultado é o que o teto deixou passar, não o que a física diria.
+
+### A geometria importa mais que o parâmetro
+
+Uma bandeira presa em duas quinas enrola e pende, por mais que se mexa em
+`relax`, `stiffness` e `damping` — foram quatro rodadas de ajuste até medir.
+Presa na adriça inteira, a borda junto ao mastro, o mesmo pano passou de 8,4%
+para 3,2% de `stretch_p99`. Quando o número não melhora com parâmetro, o
+errado costuma ser a montagem.
+
 ## Reaproveitamento
 
 | Instrução | Efeito |

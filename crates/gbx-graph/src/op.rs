@@ -57,6 +57,8 @@ pub enum Op {
         options: Box<gbx_curve::SweepOptions>,
         color: Srgb,
     },
+    /// Pano assado por simulação.
+    Cloth { spec: Box<gbx_cloth::Cloth> },
     /// Planta por L-system.
     Plant {
         system: Box<gbx_grammar::LSystem>,
@@ -126,7 +128,7 @@ impl Op {
             Cube { .. } | Plane { .. } | Grid { .. } | Sphere { .. } | Icosphere { .. }
             | Cylinder { .. } | Cone { .. } | Frustum { .. } | Capsule { .. } | Torus { .. }
             | Lathe { .. } | Tube { .. } | Roof { .. } | Sweep { .. } | Plant { .. }
-            | Field { .. } | Voxels { .. } | Terrain { .. } => {
+            | Cloth { .. } | Field { .. } | Voxels { .. } | Terrain { .. } => {
                 Arity::Source
             }
             Join => Arity::Variadic,
@@ -174,6 +176,7 @@ impl Op {
             Roof { .. } => "roof",
             Sweep { .. } => "sweep",
             Plant { .. } => "plant",
+            Cloth { .. } => "cloth",
             Terrain { .. } => "terrain",
             Scatter { .. } => "scatter",
         }
@@ -335,6 +338,7 @@ impl Op {
                 turtle.hash_into(h);
                 mesh.hash_into(h);
             }
+            Cloth { spec } => spec.hash_into(h),
             Terrain { spec } => spec.hash_into(h),
             Scatter { options, name } => {
                 let o = options.as_ref();
@@ -382,7 +386,7 @@ impl Op {
     pub fn reports(&self) -> bool {
         matches!(
             self,
-            Op::Scatter { .. } | Op::Decimate { .. } | Op::Terrain { .. }
+            Op::Scatter { .. } | Op::Decimate { .. } | Op::Terrain { .. } | Op::Cloth { .. }
         )
     }
 
@@ -397,6 +401,10 @@ impl Op {
         match self {
             Terrain { spec } => {
                 let (m, r) = spec.build();
+                (m, Some(r.to_json()))
+            }
+            Cloth { spec } => {
+                let (m, r) = spec.simulate();
                 (m, Some(r.to_json()))
             }
             Scatter { options, name } => {
@@ -506,7 +514,7 @@ impl Op {
             FlatNormals => one().with_flat_normals(),
             SmoothNormals { crease_degrees } => one().with_smooth_normals(*crease_degrees),
             Pivot { pivot, parent } => set_pivot(&one(), *pivot, parent.as_deref()),
-            Decimate { .. } | Terrain { .. } => self.eval_reporting(inputs).0,
+            Decimate { .. } | Terrain { .. } | Cloth { .. } => self.eval_reporting(inputs).0,
             Collide { kind } => {
                 let m = one();
                 // O nome da parte do proxy já diz o tipo; o nó do glTF sai com
@@ -615,6 +623,7 @@ impl Op {
                 "turtle": turtle.to_json(),
                 "mesh": mesh.to_json(),
             }),
+            Cloth { spec } => spec.to_json(),
             Terrain { spec } => spec.to_json(),
             Scatter { options, name } => json!({
                 "name": name,

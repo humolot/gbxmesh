@@ -16,6 +16,7 @@ gbx-remesh = { workspace = true }
 gbx-terrain = { workspace = true }
 gbx-curve = { workspace = true }
 gbx-grammar = { workspace = true }
+gbx-cloth = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 rayon = { workspace = true }

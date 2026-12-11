@@ -54,7 +54,7 @@ const VERSION: u16 = 1;
 /// **Suba este número em toda mudança que altere a geometria produzida.** Ele
 /// entra no caminho do blob, então versões diferentes nunca se misturam e o
 /// cache velho fica inerte em vez de errado.
-pub const ALGO_VERSION: u32 = 19;
+pub const ALGO_VERSION: u32 = 20;
 const F_NORMAL: u16 = 1 << 0;
 const F_UV: u16 = 1 << 1;
 const F_COLOR: u16 = 1 << 2;
