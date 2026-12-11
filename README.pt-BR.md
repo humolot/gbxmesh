@@ -11,18 +11,53 @@ navegador, sem Python, sem Blender.
 > que devolve imagem), entrada por imagem de referência, UV com baking, terreno com
 > erosão e **rig com skinning**. O plano completo, com portão numérico por fase, está em [`GBXMESH.md`](GBXMESH.md).
 
+## Instalação
+
+Você precisa do [Rust](https://rustup.rs) 1.80 ou mais novo; nada além disso.
+Sem GPU, sem navegador, sem Python, sem Blender.
+
+```sh
+git clone https://github.com/humolot/gbxmesh.git
+cd gbxmesh
+cargo install --locked --path crates/gbxmesh-cli
+```
+
+Isso põe um comando `gbxmesh` no PATH, e **o resto deste README conta com
+ele**. Leva cerca de um minuto compilando; o motor tem poucas dependências de
+propósito.
+
+Para experimentar sem instalar nada, rode a partir do clone e leia `gbxmesh`
+como `cargo run --release -p gbxmesh-cli --` em todos os exemplos abaixo:
+
+```sh
+cargo run --release -p gbxmesh-cli -- --help
+```
+
+Para remover: `cargo uninstall gbxmesh-cli`.
+
+Dois extras, cada um só para a sua superfície:
+
+```sh
+rustup target add wasm32-unknown-unknown    # para o playground no navegador
+cargo build --release -p gbx-py             # para o módulo Python
+```
+
+**O que ainda não existe:** o gbxmesh não está no crates.io e não há binário
+pronto na página de releases. Compilar da fonte é o único caminho hoje, então
+todo mundo precisa da toolchain do Rust.
+
 ## O que já funciona
 
 ```sh
-cargo run --release -p gbxmesh-cli -- build models/mascote.gbx --out out --formats glb,obj
-cargo run --release -p gbxmesh-cli -- inspect models/torre.gbx
-cargo run --release -p gbxmesh-cli -- graph models/robot.gbx -o out/robot.gbxg
-cargo run --release -p gbxmesh-cli -- sheet models/criatura.gbx -o out/criatura.png
-cargo run --release -p gbxmesh-cli -- render models/criatura.gbx -o out/frente.png --view front
-cargo run --release -p gbxmesh-cli -- mcp --workspace . --allow-write
-cargo run --release -p gbxmesh-cli -- verify models/criatura.gbx
-cargo run --release -p gbxmesh-cli -- cache stats --dir models/.gbxcache
-cargo run --release -p gbxmesh-cli -- prim capsule --radius 0.2 --height 0.6 -o out/membro.glb
+gbxmesh build models/mascote.gbx --out out --formats glb,obj
+gbxmesh inspect models/torre.gbx
+gbxmesh graph models/robot.gbx -o out/robot.gbxg
+gbxmesh sheet models/criatura.gbx -o out/criatura.png
+gbxmesh render models/criatura.gbx -o out/frente.png --view front
+gbxmesh mcp --workspace . --allow-write
+gbxmesh verify models/criatura.gbx
+gbxmesh cache stats --dir models/.gbxcache
+gbxmesh prim capsule --radius 0.2 --height 0.6 -o out/membro.glb
 ```
 
 O modelo é um arquivo [`.gbx`](docs/gbx-language.pt-BR.md): declarativo, uma instrução

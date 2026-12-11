@@ -16,15 +16,50 @@ Python, no Blender.
 >
 > [Leia em português](README.pt-BR.md).
 
+## Install
+
+You need [Rust](https://rustup.rs) 1.80 or newer; nothing else. No GPU, no
+browser, no Python, no Blender.
+
+```sh
+git clone https://github.com/humolot/gbxmesh.git
+cd gbxmesh
+cargo install --locked --path crates/gbxmesh-cli
+```
+
+That puts a `gbxmesh` command on your PATH, and **the rest of this README
+assumes it**. Roughly a minute of compiling; the engine has few dependencies
+on purpose.
+
+To try it without installing anything, run it from the clone instead and read
+`gbxmesh` as `cargo run --release -p gbxmesh-cli --` everywhere below:
+
+```sh
+cargo run --release -p gbxmesh-cli -- --help
+```
+
+To remove it: `cargo uninstall gbxmesh-cli`.
+
+Two extras, each needed only for its own surface:
+
+```sh
+rustup target add wasm32-unknown-unknown    # for the browser playground
+cargo build --release -p gbx-py             # for the Python module
+```
+
+**What does not exist yet:** gbxmesh is not on crates.io, and there are no
+prebuilt binaries on the releases page. Building from source is the only way
+in today, so everyone needs a Rust toolchain.
+
 ## What works today
 
 ```sh
-cargo run --release -p gbxmesh-cli -- build models/mascote.gbx --out out --formats glb,obj
-cargo run --release -p gbxmesh-cli -- inspect models/torre.gbx
-cargo run --release -p gbxmesh-cli -- sheet models/criatura.gbx -o out/sheet.png
-cargo run --release -p gbxmesh-cli -- edit models/natureza.gbx      # node editor
-cargo run --release -p gbxmesh-cli -- fit --image front=ref/f.png --height 1.78
-cargo run --release -p gbxmesh-cli -- mcp --workspace . --allow-write
+gbxmesh build models/mascote.gbx --out out --formats glb,obj
+gbxmesh inspect models/torre.gbx
+gbxmesh sheet models/criatura.gbx -o out/sheet.png
+gbxmesh edit models/natureza.gbx      # node editor
+gbxmesh fit --image front=ref/f.png --height 1.78
+gbxmesh mcp --workspace . --allow-write
 ```
 
 A model is a [`.gbx`](docs/gbx-language.md) file: declarative, one instruction
@@ -281,7 +316,7 @@ owner; the visual vocabulary does not.
 ## Verification
 
 ```sh
-cargo test --workspace            # 520 tests
+cargo test --workspace            # 522 tests
 cargo clippy --workspace --all-targets
 ```
 

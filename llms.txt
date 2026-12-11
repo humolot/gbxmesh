@@ -21,6 +21,13 @@ for 1.80 shows both numbers.
 
 ## How an agent uses it
 
+Install once (Rust 1.80+ is the only prerequisite); there is no package on
+crates.io and no prebuilt binary:
+
+```sh
+cargo install --locked --path crates/gbxmesh-cli
+```
+
 ```sh
 gbxmesh mcp --workspace .      # MCP over stdio, read-only
 gbxmesh mcp --workspace . --allow-write

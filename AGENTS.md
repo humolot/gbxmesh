@@ -43,11 +43,18 @@ tested** — the phase 7 gate asked for three engines and only one was done.
 
 ## First commands
 
+Install the CLI once; everything below, and the MCP server, assumes a
+`gbxmesh` command on PATH. Rust 1.80 or newer is the only prerequisite.
+
 ```sh
-cargo test --workspace            # 520 tests
+cargo install --locked --path crates/gbxmesh-cli
+```
+
+```sh
+cargo test --workspace            # 522 tests
 cargo clippy --workspace --all-targets
-cargo run --release -p gbxmesh-cli -- build models/mascote.gbx --out out
-cargo run --release -p gbxmesh-cli -- sheet models/faisca.gbx -o out/f.png
+gbxmesh build models/mascote.gbx --out out
+gbxmesh sheet models/faisca.gbx -o out/f.png
 ```
 
 As an **agent**, the normal path is not the command line — it is MCP:
