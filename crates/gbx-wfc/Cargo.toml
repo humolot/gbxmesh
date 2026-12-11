@@ -1,5 +1,6 @@
 [package]
 name = "gbx-wfc"
+description = "gbxmesh: wave function collapse on a grid, for modular kits."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

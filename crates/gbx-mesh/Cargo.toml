@@ -1,6 +1,6 @@
 [package]
 name = "gbx-mesh"
-description = "gbxmesh: malha indexada com atributos, cópia sob escrita, partes nomeadas e adjacência sob demanda."
+description = "gbxmesh: indexed mesh with per-vertex attributes, copy-on-write, primitives."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

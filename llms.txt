@@ -1,46 +1,50 @@
 # gbxmesh
 
-> Motor de geometria como código, em Rust. Escreve-se `.gbx` e sai malha,
-> glTF, render e relatório. Determinístico: a mesma fonte dá o mesmo byte.
+> A geometry engine as code, in Rust. You write `.gbx` and get mesh, glTF,
+> renders and a report. Deterministic: the same source gives the same bytes.
 
-Feito para ser usado por agente: toda saída é JSON, as ferramentas de imagem
-devolvem a imagem, e cada relatório diz **o que não deu certo** em vez de
-calar. Um decalque que pintou zero texel aparece em `missed`; uma grade que
-não fechou diz quantas tentativas gastou; um corpo que mede 1,84 quando se
-pediu 1,80 mostra os dois números.
+Built to be used by agents: every output is JSON, the image tools return the
+image, and each report says **what did not work** instead of staying quiet. A
+decal that painted zero texels shows up in `missed`; a grid that failed to
+close says how many attempts it burned; a body measuring 1.84 when you asked
+for 1.80 shows both numbers.
 
-## Começe aqui
+## Start here
 
-- [AGENTS.md](AGENTS.md): o que existe no checkout, o que não existe, e as
-  regras de contribuição. Leia antes de escrever código.
-- [docs/gbx-language.md](docs/gbx-language.md): a linguagem `.gbx` inteira,
-  com o que cada número significa e por que os padrões são o que são.
-- [docs/validacao-externa.md](docs/validacao-externa.md): o que foi conferido
-  por ferramenta de fora, com números, e o que **não** foi.
-- [GBXMESH.md](GBXMESH.md): o plano por fases, com os portões.
+- [AGENTS.md](AGENTS.md): what exists in the checkout, what does not, and the
+  contribution rules. Read it before writing code.
+- [docs/gbx-language.md](docs/gbx-language.md): the whole `.gbx` language,
+  with what each number means and why the defaults are what they are.
+- [docs/validacao-externa.md](docs/validacao-externa.md): what outside tools
+  confirmed, with numbers, and what they did **not**.
+- [README.md](README.md): measurements and the phase gates.
 
-## Como um agente usa
+## How an agent uses it
 
 ```sh
-gbxmesh mcp --workspace .      # MCP por stdio, leitura
+gbxmesh mcp --workspace .      # MCP over stdio, read-only
 gbxmesh mcp --workspace . --allow-write
 ```
 
-Dezesseis ferramentas. `list_api` devolve a linguagem como dado; `eval` avalia
-texto `.gbx` sem escrever arquivo; `render`, `sheet`, `turntable`, `zoom` e
-`diff` devolvem imagem com o custo em tokens declarado; `validate` confere o
-contrato `meta expect`.
+Sixteen tools. `list_api` returns the language as data; `eval` evaluates `.gbx`
+text without writing a file; `render`, `sheet`, `turntable`, `zoom` and `diff`
+return images with the token cost declared; `validate` checks the `meta expect`
+contract.
 
-## Sem MCP
+**Caveat:** the MCP tools cover phases 0 through 6. Rig, parametric bodies,
+decal textures and silhouette fitting exist only on the command line and the
+other surfaces.
 
-- Linha de comando: `gbxmesh build|inspect|render|sheet|uv|rig|fit|edit`
-- Python: `import gbxmesh; gbxmesh.build(fonte)`
+## Without MCP
+
+- Command line: `gbxmesh build|inspect|render|sheet|uv|rig|fit|edit`
+- Python: `import gbxmesh; gbxmesh.build(source)`
 - C: `include/gbxmesh.h`
-- Navegador: `playground/` por WebAssembly, 1,08 MB
+- Browser: `playground/` over WebAssembly, 1.08 MB
 
-## O que ele NÃO é
+## What it is NOT
 
-Não há modelo treinado em lugar nenhum. "Referência por imagem" é silhueta,
-registro e paleta — não é imagem-para-3D. Ajuste contra silhueta é busca, e
-entrega um corpo que COBRE as referências, o que não é a mesma coisa que
-parâmetros certos.
+There is no trained model anywhere. "Reference by image" means silhouette,
+registration and palette — it is not image-to-3D. Silhouette fitting is a
+search, and it delivers a body that **covers** the references, which is not
+the same as correct parameters.

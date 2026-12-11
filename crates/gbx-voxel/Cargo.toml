@@ -1,6 +1,6 @@
 [package]
 name = "gbx-voxel"
-description = "gbxmesh: grade de voxels, greedy meshing e conversão de campo para voxel."
+description = "gbxmesh: voxel grid with greedy meshing and field conversion."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

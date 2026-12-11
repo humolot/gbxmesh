@@ -1,6 +1,6 @@
 [package]
 name = "gbx-graph"
-description = "gbxmesh: grafo de operações hash-consed, avaliação paralela e cache endereçado por conteúdo."
+description = "gbxmesh: hash-consed operation graph with a content-addressed cache."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

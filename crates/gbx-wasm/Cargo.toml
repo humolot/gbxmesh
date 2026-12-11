@@ -1,6 +1,6 @@
 [package]
 name = "gbx-wasm"
-description = "gbxmesh: núcleo compilado para o navegador."
+description = "gbxmesh: the engine in the browser, raw ABI, no wasm-bindgen."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

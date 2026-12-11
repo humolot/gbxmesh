@@ -1,6 +1,6 @@
 [package]
 name = "gbx-remesh"
-description = "gbxmesh: decimação QEM com orçamento, medição de desvio, cadeia de LOD e proxies de colisão."
+description = "gbxmesh: QEM decimation with per-part budget, LOD chain and collision proxies."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

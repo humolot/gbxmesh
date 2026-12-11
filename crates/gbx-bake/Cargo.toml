@@ -1,6 +1,6 @@
 [package]
 name = "gbx-bake"
-description = "gbxmesh: baking para o atlas — albedo, oclusão, curvatura, normal e projeção de referência."
+description = "gbxmesh: atlas baking — albedo, occlusion, curvature, normal and 3D decals."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

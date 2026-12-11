@@ -1,5 +1,6 @@
 [package]
 name = "gbx-terrain"
+description = "gbxmesh: layered height field with masks and hydraulic erosion."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

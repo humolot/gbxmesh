@@ -1,5 +1,6 @@
 [package]
 name = "gbx-curve"
+description = "gbxmesh: Catmull-Rom curves, sweep and loft with parallel transport."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

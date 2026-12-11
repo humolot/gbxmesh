@@ -1,6 +1,6 @@
 [package]
 name = "gbx-field"
-description = "gbxmesh: campos de distância compilados em tape, malhagem esparsa e dual contouring."
+description = "gbxmesh: distance fields compiled to a tape, sparse meshing and dual contouring."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

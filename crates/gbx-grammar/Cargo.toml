@@ -1,5 +1,6 @@
 [package]
 name = "gbx-grammar"
+description = "gbxmesh: L-system and a 3D turtle, for plants and branching structures."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

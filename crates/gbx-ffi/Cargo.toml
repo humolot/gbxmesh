@@ -1,6 +1,6 @@
 [package]
 name = "gbx-ffi"
-description = "gbxmesh: superfície C para quem não é Rust."
+description = "gbxmesh: C ABI for callers that are neither Rust nor Python."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

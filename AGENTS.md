@@ -1,317 +1,391 @@
-# gbxmesh — ponto de entrada para agentes
+# gbxmesh — entry point for agents
 
-Motor de geometria como código, em Rust. Leia `GBXMESH.md` para o plano completo
-e os portões por fase; leia este arquivo antes de escrever código.
+A geometry engine as code, in Rust. Read [`GBXMESH.md`](GBXMESH.md) for the
+full plan and the per-phase gates (Portuguese; it is the design record, not
+reference material). Read this file before writing code.
 
-## Estado real
+## Actual state
 
-**Fases 0 a 10, todas com portão medido.** Vinte e um crates. O que existe, em
-grupos:
+**Phases 0 through 10, all with a measured gate.** Twenty-five crates. What
+exists, in groups:
 
-| área | crates | o que dá para fazer |
+| area | crates | what you can do |
 | --- | --- | --- |
-| núcleo | `gbx-core`, `gbx-mesh`, `gbx-graph`, `gbx-par` | malha com atributos e cópia-ao-escrever, grafo endereçado por conteúdo com cache em disco, paralelismo que liga e desliga |
-| geração | `gbx-field`, `gbx-voxel`, `gbx-terrain`, `gbx-curve`, `gbx-grammar`, `gbx-cloth`, `gbx-wfc`, `gbx-city`, `gbx-body` | campo de distância em tape, voxel com greedy meshing, relevo com erosão, varredura e loft, L-system, pano por Verlet, kit modular por encaixe, cidade por subdivisão, corpo humanoide paramétrico |
-| saída | `gbx-remesh`, `gbx-uv`, `gbx-bake`, `gbx-io` | decimação QEM com orçamento por parte, LOD com desvio medido, colisão, desdobramento LSCM, atlas e decalque, glTF com skin, textura e morph |
-| visão | `gbx-render`, `gbx-ref` | renderizador CPU determinístico com AO e sombra, entrada por imagem de referência com IoU |
-| superfícies | `gbxmesh-cli`, `gbx-mcp`, `gbx-ffi`, `gbx-py`, `gbx-wasm` | linha de comando, MCP por stdio, ABI C, módulo Python, WebAssembly |
+| core | `gbx-core`, `gbx-mesh`, `gbx-graph`, `gbx-par` | mesh with attributes and copy-on-write, content-addressed graph with a disk cache, parallelism that switches off |
+| generation | `gbx-field`, `gbx-voxel`, `gbx-terrain`, `gbx-curve`, `gbx-grammar`, `gbx-cloth`, `gbx-wfc`, `gbx-city`, `gbx-body` | distance field on a tape, voxels with greedy meshing, terrain with erosion, sweep and loft, L-system, Verlet cloth, modular kit by sockets, city by subdivision, parametric humanoid body |
+| output | `gbx-remesh`, `gbx-uv`, `gbx-bake`, `gbx-io` | QEM decimation with per-part budget, LOD with measured deviation, collision, LSCM unwrap, atlas and decals, glTF with skin, texture and morphs |
+| vision | `gbx-render`, `gbx-ref` | deterministic CPU renderer with AO and shadow, reference-image input with IoU |
+| surfaces | `gbxmesh-cli`, `gbx-mcp`, `gbx-ffi`, `gbx-py`, `gbx-wasm` | command line, MCP over stdio, C ABI, Python module, WebAssembly |
 
-A linguagem `.gbx` tem os blocos `part`, `prop`, `group`, `field`, `voxel`,
+The `.gbx` language has the blocks `part`, `prop`, `group`, `field`, `voxel`,
 `terrain`, `sweep`, `plant`, `cloth`, `tiles`, `city`, `body`, `texture`,
-`skeleton`, `clip`, `rig`, `place`, `scatter`, `lod`, `collision` e `model`.
-Leia `docs/gbx-language.md` antes de escrever um modelo: ele traz a sintaxe E
-o que cada número quer dizer.
+`skeleton`, `clip`, `rig`, `place`, `scatter`, `lod`, `collision` and `model`.
+Read [`docs/gbx-language.md`](docs/gbx-language.md) before writing a model: it
+carries the syntax **and** what each number means.
 
-**Não existe ainda**: `.gbxs` (script com fórmula, laço e importação), render
-em GPU, transporte MCP por HTTP/SSE, resolução adaptativa do campo,
-decomposição convexa aproximada (V-HACD), pacote nativo de engine, e leitura
-do `.gbxg` de volta — ele continua de mão única, um resumo para inspeção e
-não um formato de intercâmbio. Não escreva código como se existissem, e não
-documente capacidade que o checkout não tem.
+**What does not exist yet**: `.gbxs` (scripting with formulas, loops and
+imports), GPU rendering, MCP over HTTP/SSE, adaptive field resolution,
+approximate convex decomposition (V-HACD), native engine packages, and reading
+`.gbxg` back — it stays one-way, a summary for inspection and not an
+interchange format. Do not write code as if these existed, and do not document
+a capability the checkout does not have.
 
-**O que não funciona junto**: `texture` com `morph`. O desdobramento de UV
-parte vértice na costura, o delta de morph deixa de valer, e o motor os
-descarta dizendo por quê. Está em `docs/validacao-externa.md`.
+**What does not work together**: `texture` with `morph`. UV unwrapping splits
+vertices along seams, the morph delta stops being valid, and the engine drops
+the morphs saying why. See `docs/validacao-externa.md`.
 
-**O que foi conferido por ferramenta de fora**, com números, em
-`docs/validacao-externa.md`: Blender 5.3 importando rig, animação, morph e
-textura; um programa em C ligando contra a biblioteca; `pip install` de uma
-wheel; e o motor rodando numa aba por WebAssembly. **Unity, Godot e o
-glTF-Validator da Khronos não foram testados** — o portão da fase 7 pedia os
-três motores e só um foi.
+**What outside tools confirmed**, with numbers, in
+[`docs/validacao-externa.md`](docs/validacao-externa.md): Blender 5.3
+importing rig, animation, morphs and texture; a C program linking against the
+library; a `pip install` of a wheel; and the engine running in a browser tab
+over WebAssembly. **Unity, Godot and the Khronos glTF-Validator were not
+tested** — the phase 7 gate asked for three engines and only one was done.
 
-## Primeiros comandos
+## First commands
 
 ```sh
-cargo test --workspace            # 520 testes
+cargo test --workspace            # 520 tests
 cargo clippy --workspace --all-targets
 cargo run --release -p gbxmesh-cli -- build models/mascote.gbx --out out
 cargo run --release -p gbxmesh-cli -- sheet models/faisca.gbx -o out/f.png
 ```
 
-Como **agente**, o caminho normal não é a linha de comando: é o MCP.
+As an **agent**, the normal path is not the command line — it is MCP:
 
 ```sh
-gbxmesh mcp --workspace .          # leitura; acrescente --allow-write para gravar
+gbxmesh mcp --workspace .          # read-only; add --allow-write to write
 ```
 
-Dezesseis ferramentas, e as de imagem **devolvem a imagem** junto com o JSON,
-com o custo aproximado em tokens declarado. `list_api` devolve a linguagem
-inteira como dado, que é por onde começar. Veja "Distribuição" no `README.md`.
+Sixteen tools, and the image ones **return the image** alongside the JSON,
+with the approximate token cost declared. `list_api` returns the whole
+language as data; that is where to start.
 
-## Regras de código
+## Code rules
 
-- **Convenções de espaço**: metro, Y para cima, frente em +Z, `.L` em +X.
-  Primitiva nasce centrada; apoiar é `.on_ground()`.
-- **`f64` na autoria, `f32` no armazenamento.** Não guarde `f64` na malha e não
-  calcule geometria em `f32`.
-- **Nada de aleatoriedade implícita.** Semente sempre explícita, fluxo sempre
-  nomeado (`Rng::stream`).
-- **Cópia sob escrita.** Não adicione método de `Mesh` que clone os dados sem
-  necessidade; use o padrão `fn x(mut self, ...) -> Mesh` com `self.edit()`.
-- **Cor por vértice**, nunca por face. Mancha, listra e marcação são
-  `painted_where`, não volume separado atravessando o corpo.
-- **Todo atributo novo na malha** entra no `hash()` e nas funções que copiam
-  fluxo (`subset_tris`, `join`, `weld`, normais). Esquecer uma delas produz
-  bug silencioso.
-- **Teste de forma nova** verifica topologia *e* volume assinado, como os
-  existentes em `crates/gbx-mesh/src/lib.rs`. Volume negativo é normal apontando
-  para dentro.
-- **Compare float com tolerância declarada**, nunca por igualdade. Em `Hasher`,
-  `-0.0` é `0.0` e todo `NaN` é o mesmo padrão.
-- **Nenhum `unwrap` em caminho de erro de usuário**: `anyhow::Context` no CLI,
-  `thiserror` nas bibliotecas. `assert!` só para invariante de programação, com
-  mensagem que diz o que foi violado.
-- **Malha vazia é entrada válida** em toda função pública. Sem pânico, sem caixa
-  envolvente inventada na origem: `Option`.
-- **Toda `Op` nova** precisa de quatro coisas, e esquecer qualquer uma produz bug
-  silencioso: aridade em `arity()`, nome em `kind()`, campos em `hash_into()` e
-  avaliação em `eval()`. O nome da variante entra no hash **primeiro e sempre**,
-  senão duas operações diferentes com os mesmos números colidem e o cache serve
-  a malha errada.
-- **Nada de closure em `Op` nem em `Region`.** Máscara e predicado são dado: é
-  isso que permite hash, cache, serialização e relatório. Precisa de um teste que
-  as formas não cobrem? Acrescente uma variante de `Region`.
-- **A chave de um nó não é o hash da malha.** O nó é identificado pela operação
-  com as entradas; duas operações diferentes podem dar a mesma malha. Confundir
-  as duas já causou um bug de cache que não dava sintoma nenhum além de lentidão.
-- **Parâmetro desconhecido na linguagem é erro**, nunca aviso nem padrão
-  silencioso. Um `segs=` em vez de `seg=` aceito em silêncio deixa o modelo
-  diferente do que o autor leu, e nada aponta para a causa.
-- **Mensagem de erro de sintaxe carrega o número da linha** e diz o que é aceito,
-  não só o que está errado. Num bloco `field` ou `voxel`, só um modificador de
-  malha encerra o bloco: a regra ingênua ("qualquer verbo que não é meu fecha")
-  transforma todo erro de digitação dentro do bloco na mensagem errada.
-- **Toda forma nova de campo precisa ser 1-Lipschitz**, com teste numérico como
-  os de `gbx-field/src/shape.rs`. A poda por bola depende disso; uma forma
-  frouxa abre buraco na malha longe da causa. Escala não uniforme multiplica a
-  distância pelo **menor** fator de escala — subestimar é seguro, superestimar
-  não é.
-- **Saída de malhador é canônica**: função apenas do campo e da resolução, nunca
-  da decomposição em blocos nem da ordem em que o `rayon` devolve. Ordene as
-  chaves antes de numerar vértices e de emitir triângulos, senão o endereço de
-  conteúdo muda sem a geometria mudar e o cache do grafo deixa de servir.
-- **Otimização de malhagem se compara contra `reference`**, por IoU de silhueta,
-  não por teste de unidade: contagem bate, topologia fecha, volume fica perto, e
-  a forma pode estar errada.
-- **Nenhuma redução acontece em silêncio.** Toda função que reduz devolve o que
-  fez: orçamento pedido, resultado, recusas por motivo, desvio em metros. Baixar
-  o orçamento sem avisar ou declarar atingido o que a topologia não permitiu são
-  as duas piores saídas, e as mais tentadoras.
-- **Campo de relatório que não foi medido é `None`, não zero.** Um número
-  fabricado no manifesto é pior que a ausência dele: quem lê não tem como saber
-  que não vale.
-- **Decimação trabalha sobre a malha soldada por posição.** Soldar por chave
-  completa deixa a costura de UV como duas bordas coincidentes, e o algoritmo as
-  colapsa independentemente: a saída vem com arestas de três faces, e o defeito
-  só aparece no relatório de topologia do resultado.
-- **Proxy de colisão nunca pode ficar menor que o objeto.** O casco calculado de
-  pontos extremos é inscrito; a margem de segurança que o corrige é geométrica e
-  provada, não um fator escolhido a dedo.
-- **Distância ponto-geometria tem teste por região**, conferida contra força
-  bruta. Cada ramo dessas rotinas devolve valor plausível quando está errado.
-- **Render é determinístico até o byte.** Nada de amostragem aleatória em tempo
-  de execução: a oclusão usa direções derivadas de semente fixa. Ruído de
-  renderizador contamina toda comparação entre revisões.
-- **Anotação na imagem tem de ser verdadeira ou não existir.** Régua de altura
-  parte da base do modelo e só aparece em vista sem inclinação; numa vista
-  inclinada ela mediria outra coisa. Escala, cota e rótulo errados são piores
-  que ausentes, porque parecem medição.
-- **Olhe a imagem.** Os dois defeitos de anotação desta fase passariam por
-  qualquer teste de unidade. Depois de mexer no renderizador, abra o PNG.
-- **Ferramenta de MCP que produz imagem devolve imagem**, não caminho de
-  arquivo: o agente não consegue abrir arquivo. E reporta o custo aproximado em
-  token junto, porque esse é o limite real de quem consome.
-- **Imagem de referência tem dono.** Nenhum caminho aceita referência sem
-  `source` declarado, e o SHA-256 de cada arquivo vai para o registro de
-  auditoria. SHA-256 e não BLAKE3 aqui de propósito: procedência precisa ser
-  conferível contra o mundo.
-- **Nada aqui é image-to-3D.** Nenhum passo usa modelo treinado, e o aviso sai
-  no registro de auditoria. Não documente de outro jeito.
-- **Extração de máscara reporta a própria confiança.** Máscara ruim é pior que
-  máscara nenhuma: o agente passa a perseguir uma silhueta errada sem saber.
-- **Semeadura de agrupamento não pode vir de regra de índice.** Pixels chegam em
-  ordem de linha; espaçamento regular numa imagem de três faixas verticais põe
-  as três sementes na primeira faixa. Use ponto mais distante.
-- **Distorção de UV é teorema, não defeito.** Superfície curva não tem
-  desdobramento isométrico. Não prometa zero: escolha onde a distorção cai,
-  meça, e declare o limite.
-- **LSCM não garante injetividade.** Um chart côncavo pode dobrar sobre si
-  mesmo. Sobreposição de texel é medida e limitada, nunca prometida como zero.
-- **Separe o que a implementação controla do que o método impõe.** A dispersão
-  de densidade entre charts é consequência da normalização e tem de ser pequena;
-  a dispersão dentro de um chart é inerente ao mapa conforme. Reportar as duas
-  somadas esconde qual é qual.
-- **Meça antes de ajustar.** Quatro rodadas mexendo em `falloff` e `ratio`
-  olhando o render não acharam nada; a primeira medida — triângulos invertidos
-  por pose — mostrou a causa num experimento. Um defeito que o olho vê é um
-  defeito; um número diz quantos, onde, e se melhorou.
-- **Métrica errada é pior que nenhuma.** A primeira versão da medida comparava
-  triângulo a triângulo usando a lista de índices da malha de REPOUSO, e a
-  posada tinha outra porque recalcular normais divide vértice: ela acusou 47%
-  de triângulos invertidos que não existiam.
-- **Tuning contra UMA amostra conclui errado.** Medindo só em `acena@0.75`,
-  skinning rígido parecia melhor que suave. Em cinco poses, suave ganha em
-  quatro e com um quinto da distorção de área.
-- **Teste de "ponto dentro da malha" por paridade exige volumes fechados que
-  não se sobrepõem.** Personagem é o contrário: corpo e cauda se
-  interpenetram, olho e boca são sólidos soltos. A resposta vira ruído.
-- **Um padrão escrito em dois lugares vai discordar.** O padrão em Rust dizia
-  "desligado" e o da linguagem dizia "ligado"; quem mandava era a linguagem, e
-  a medida não mexia.
-- **Campo de peso descontínuo RASGA a malha ao posar.** Visibilidade binária
-  liga e desliga de um vértice para o vizinho; a fenda aparece só na pose e
-  parece defeito de geometria quando é defeito de peso. Suavize os pesos, e
-  faça vértices COINCIDENTES concordarem — a malha tem duplicado em toda quina
-  viva, e dois duplicados com ossos diferentes abrem ao longo de cada quina.
-- **Raio que parte ao longo da NORMAL separa vértices coincidentes.** Numa
-  quina viva as normais diferem, os raios vão para lados diferentes, e a
-  resposta de visibilidade diverge. Parta em direção ao alvo.
-- **Vértice órfão preso 100% a um osso rasga contra o vizinho** que tem peso
-  repartido. Órfão precisa de peso suave tanto quanto os outros; o que ele não
-  tem é a garantia de que o osso está do lado certo da carne.
-- **A dose de suavização depende da densidade da malha.** Num cubo de oito
-  vértices cada um tem três vizinhos, e duas passadas levam o cotovelo até o
-  ombro. Teste rig em malha densa, não em caixa.
-- **Peso de skin é f32 porque o glTF é f32.** A pose de repouso é identidade
-  até a precisão de f32, não exata: quatro f32 que somam um em f32 somam
-  1 ± 1e-7 em f64. Exigir exatidão é exigir outro formato.
-- **O lexer minuscula o verbo, e às vezes o verbo é um NOME.** Dentro de um
-  `clip` a primeira palavra é osso: `orelha_L` virava `orelha_l`.
-- **Pesos são calculados sobre a malha FINAL**, depois do orçamento, e a solda
-  é desligada: pesos são por vértice, e soldar troca a lista por baixo deles.
-- **Parâmetro clássico vem com escala embutida.** O algoritmo de erosão por
-  gotícula pressupõe mapa de altura em [0,1] com célula unitária. Em metros,
-  com célula de 42 cm e morro de 16 m, o declive por célula passa de 2 — cem
-  vezes o previsto. A capacidade explodiu, a erosão se realimentou, e o terreno
-  saiu com ESTALACTITES de centenas de metros. Normalize antes, desfaça depois.
-- **Contabilidade de massa tem de fechar.** A gotícula que seca ainda
-  carregando sedimento o DEPOSITA; ele não evapora com a água. Sem isso o
-  terreno perdia massa em silêncio e só a soma denunciava.
-- **Contador sem denominador não informa.** "A trava mordeu 331 mil vezes"
-  assusta até sair o "de 16,7 milhões de retiradas" — 2%, que é rede de
-  segurança funcionando. Publique a fração.
-- **Trava contra realimentação precisa ser reportada.** Se ela morde muito, ela
-  virou a forma do terreno em vez de proteger contra o caso raro, e o número
-  tem de deixar isso visível.
-- **Normalizar por um divisor que varia com a posição cria o artefato que você
-  queria remover.** Amortecer oitava de ruído e depois dividir pela amplitude
-  amortecida devolve a oitava para cima — a aspereza SUBIU. Normalize pela
-  amplitude crua e aceite a faixa mais estreita.
-- **Erosão precisa de relevo.** Em seis metros ela só achata. O que ela dá —
-  canal, divisor, sedimento no pé — pede montanha.
-- **Raio que desce em cima da linha da grade escapa entre os dois triângulos.**
-  As coordenadas baricêntricas são adimensionais, mas saem de diferenças entre
-  coordenadas de dezenas de metros, e o cancelamento come os últimos dígitos.
-  Com folga de 1e-9 o templo da ilha, pedido em `at 0,2`, não pousava em lugar
-  nenhum — e número redondo cai em linha de grade com frequência
-  desconfortável.
-- **Normal e ENROLAMENTO têm de concordar.** A saia do terreno tinha a normal
-  para fora e o enrolamento para dentro: o render usa a normal, então saía
-  perfeito, e o descarte de face num motor de jogo apagaria a borda da ilha
-  inteira. `consistently_oriented` no relatório de topologia é o teste.
-- **Altura absoluta não funciona em terreno procedural.** A cota sai do ruído e
-  muda com a semente. Platô com número escrito à mão vira cratera quando o
-  chute erra para baixo; `flatten auto` mede a cota que encontrou.
-- **Máscara é peso, região é predicado.** Recorte binário em terreno cria
-  parede vertical na borda do círculo. A borda macia é o motivo de a máscara
-  existir, e por isso ela é obrigatória em toda forma.
-- **Vértice que nenhum triângulo usa não é geometria, é lixo com coordenada.**
-  Ele não aparece, mas entra na caixa envolvente: a ilha recortada em raio 18
-  media 40 de lado.
-- **Busca linear por aresta de borda é custo quadrático.** Guarde o índice da
-  grade, não procure o id do vértice numa lista.
-- **Relatório calculado e não entregue é relatório que não existe.** O motor
-  media quantas árvores plantou e qual orçamento atingiu, e `Op::eval` devolvia
-  só a malha — os dois relatórios morriam ali, e a seção `budget` do manifesto
-  nunca era preenchida. "Nada em silêncio" é encanamento, não intenção.
-- **O QEM é cego para a COR do vértice.** Num terreno plano pintado, todo
-  colapso custa zero — o plano é o mesmo — então a decimação apaga as trilhas
-  de graça e abre leques de dezenas de metros. Aresta que separa duas cores não
-  colapsa; região de cor uniforme colapsa à vontade.
-- **Espalhar é sortear onde pode dar certo.** Sorteando na caixa do terreno
-  inteiro, uma área de 27 m numa ilha de 90 aceita um dardo em dez e as
-  tentativas acabam antes das árvores. A caixa da região recorta o sorteio;
-  `Region::bounds` é conservadora, então o recorte de verdade continua sendo o
-  teste.
-- **`lathe` fecha a tampa por padrão.** A tampa da falésia da ilha cobriu o
-  terreno inteiro, e o mundo saiu um disco preto com a geometria correta.
-- **Em `match`, o braço geral engole o específico.** `"prop"` escrito antes de
-  `"prop" if ... "from"` fazia a peça composta virar "parte sem geometria".
-- **Cache por conteúdo tem de versionar o ALGORITMO, não só o pedido.** A chave
-  descreve o que foi pedido; trocar o malhador muda o que o motor entrega sem
-  mudar a chave. Numa caça a defeito, três experimentos seguidos deram imagens
-  idênticas ao byte porque o disco respondia antes do código novo rodar, e a
-  conclusão de cada um estava errada. `ALGO_VERSION` entra no caminho do blob;
-  suba em toda mudança que altere geometria. **Ao investigar, limpe o cache
-  primeiro** — o do modelo E o da pasta de rascunho.
-- **Iluminação por vértice precisa de vértice onde a luz muda.** Um cone tem
-  dois anéis: base e ponta. Com a base enterrada na aba do chapéu e a ponta sob
-  a estrela, nenhum vértice fica livre e a peça sai PRETA com a geometria
-  perfeita. `lathe` com seis anéis resolve. Nenhuma heurística substitui ter
-  amostra onde a resposta varia.
-- **Oclusão de ambiente é contato, não ambiente global.** Alcance a 25% do
-  modelo faz toda junta virar buraco preto. 10% marca onde as peças se tocam.
-- **Limiar de profundidade do contorno tem de ser proporcional à inclinação.**
-  Fixo, ele marca superfície rasante como silhueta e risca de traços finos uma
-  tampa cilíndrica — com a malha estanque e zero aresta aberta.
-- **Orçamento proporcional pune a peça que já está na densidade certa.** Uma
-  moeda de 40 triângulos num asset de 280 mil recebia 12 e deixava de ser
-  cilindro, economizando 0,01% do custo. Parte abaixo de 0,5% do total passa
-  intacta, e o relatório marca quais.
-- **Decimação é local: ela NÃO evita auto-interseção.** Em parede fina
-  decimada demais, a face de dentro atravessa a de fora e a superfície fica
-  pontilhada de z-fighting. **O desvio não denuncia isso** — ele deu 0,4 mm,
-  porque os vértices continuam no plano da parede. Desvio mede distância, não
-  cruzamento. Meça o orçamento olhando a imagem, não só o número.
-- **Hipótese errada custa caro: meça antes de consertar.** Supus que o defeito
-  era triângulo-lasca e implementei a recusa de colapso por qualidade de forma.
-  Piorou muito, e foi revertida. O que achou a causa foi bissecção — tirar uma
-  peça por vez, com o cache limpo a cada passo.
-- **Duas peças nunca são cortadas no mesmo plano.** Faces exatamente coplanares
-  brigam pelo pixel e aparece mancha pontilhada, em algumas câmeras só. Dê 6 mm
-  de diferença e o problema não existe.
-- **Dobradiça fica acima e atrás do canto, não no canto.** No canto exato a
-  tampa varre a própria madeira pela parede ao girar.
-- **Cor de campo vem da primitiva mais próxima, e perto da fusão ela alterna.**
-  Ponta de orelha sai listrada, pé sai borrado. `paint ... where <região>` é
-  posição pura: borda limpa e previsível.
-- **Ordem de iteração de `HashMap` não pode vazar para a geometria.** Ordene
-  listas de adjacência antes de usá-las: sem isso os charts mudam entre
-  execuções, mesma malha, atlas diferente.
+Every rule below is here because something broke. They are the project's
+memory, not style preferences.
 
-## Procedência
+### Space and numbers
 
-O GeoMeshy (MIT © Lucas Luchetta) foi **estudado**, não copiado: método,
-convenções e limites medidos. Nenhum arquivo, função ou trecho de documentação
-vem de lá. Não introduza identificador `geomeshy`, `meshcraft` ou `.geo`, e não
-leia esses formatos.
+- **Space conventions**: metre, Y up, front at +Z, `.L` at +X. A primitive is
+  born centred; resting is `.on_ground()`.
+- **`f64` when authoring, `f32` in storage.** Do not store `f64` in the mesh
+  and do not compute geometry in `f32`.
+- **No implicit randomness.** Always an explicit seed, always a named stream
+  (`Rng::stream`).
+- **Compare floats with a declared tolerance**, never by equality. In `Hasher`,
+  `-0.0` is `0.0` and every `NaN` is the same pattern.
 
-Imagem de referência tem dono: quando a entrada por imagem entrar (fase 5),
-hash e origem vão no relatório de auditoria, sem exceção.
+### Mesh
 
-## Honestidade de relatório
+- **Copy-on-write.** Do not add a `Mesh` method that clones data needlessly;
+  use the `fn x(mut self, ...) -> Mesh` pattern with `self.edit()`.
+- **Colour per vertex**, never per face. A patch, a stripe or a marking is
+  `painted_where`, not a separate volume crossing the body.
+- **Every new mesh attribute** goes into `hash()` and into every function that
+  copies streams (`subset_tris`, `join`, `weld`, normals). Forgetting one
+  produces a silent bug.
+- **A new shape's test** checks topology *and* signed volume, like the ones in
+  `crates/gbx-mesh/src/lib.rs`. Negative volume means normals point inward.
+- **An empty mesh is valid input** to every public function. No panic, no
+  bounding box invented at the origin: `Option`.
+- **A vertex no triangle uses is not geometry, it is litter with
+  coordinates.** It does not render, but it enters the bounding box: an island
+  clipped to radius 18 measured 40 across.
 
-Relate o que foi executado, o que falhou e o que não foi coberto. "Os testes
-existem" não é "os testes passaram". Portão de fase é número verificável, não
-impressão.
+### Graph and cache
+
+- **Every new `Op`** needs four things, and missing any one produces a silent
+  bug: arity in `arity()`, name in `kind()`, fields in `hash_into()`, and
+  evaluation in `eval()`. The variant name enters the hash **first and
+  always**, otherwise two different operations with the same numbers collide
+  and the cache serves the wrong mesh.
+- **No closures in `Op` or `Region`.** Masks and predicates are data: that is
+  what makes hashing, caching, serialization and reporting possible. Need a
+  test the shapes do not cover? Add a `Region` variant.
+- **A node's key is not the hash of the mesh.** A node is identified by its
+  operation with its inputs; two different operations can produce the same
+  mesh. Confusing the two already caused a cache bug with no symptom beyond
+  slowness.
+- **A content-addressed cache must version the ALGORITHM, not just the
+  request.** The key describes what was asked; changing the mesher changes what
+  the engine delivers without changing the key. During one bug hunt three
+  consecutive experiments returned byte-identical images because the disk
+  answered before the new code ran, and every conclusion was wrong.
+  `ALGO_VERSION` goes into the blob path; bump it on any change that alters
+  geometry. **When investigating, clear the cache first** — the model's and the
+  scratch folder's.
+- **A report that is computed and not delivered is a report that does not
+  exist.** The engine measured how many trees it planted and which budget it
+  hit, and `Op::eval` returned only the mesh — both reports died there.
+  "Nothing in silence" is plumbing, not intent.
+
+### Language
+
+- **An unknown parameter is an error**, never a warning or a silent default. A
+  `segs=` instead of `seg=` accepted quietly leaves the model different from
+  what the author read, and nothing points at the cause.
+- **A syntax error message carries the line number** and says what is accepted,
+  not only what is wrong. Inside a `field` or `voxel` block only a mesh
+  modifier closes the block: the naive rule ("any verb that is not mine closes
+  it") turns every typo inside the block into the wrong message.
+- **In a `match`, the general arm swallows the specific one.** `"prop"` written
+  before `"prop" if ... "from"` made a composed part become "part without
+  geometry".
+- **The lexer lowercases the verb, and sometimes the verb is a NAME.** Inside a
+  `clip` the first word is a bone: `orelha_L` became `orelha_l`.
+- **A default written in two places will disagree.** The Rust default said
+  "off" and the language's said "on"; the language won, and the measurement did
+  not move.
+- **One word that opens a block must not also be a verb inside one.** `clip`
+  opens an animation at the top level and clips the border inside `terrain`;
+  without a guard, the island broke silently and the error appeared two lines
+  from the cause. There is a test that fails if anyone adds another.
+
+### Distance fields
+
+- **Every new field shape must be 1-Lipschitz**, with a numeric test like the
+  ones in `gbx-field/src/shape.rs`. Ball pruning depends on it; a loose shape
+  opens a hole far from the cause. Non-uniform scale multiplies distance by the
+  **smallest** scale factor — underestimating is safe, overestimating is not.
+- **Mesher output is canonical**: a function of the field and the resolution
+  only, never of the block decomposition nor of the order `rayon` returns
+  results. Sort keys before numbering vertices and emitting triangles,
+  otherwise the content address changes without the geometry changing.
+- **Meshing optimizations are compared against `reference`**, by silhouette
+  IoU, not by unit test: the count can match, the topology can close, the
+  volume can be close, and the shape can still be wrong.
+- **Field colour comes from the nearest primitive, and near a blend it
+  alternates.** An ear tip comes out striped, a foot comes out smeared.
+  `paint ... where <region>` is pure position: a clean, predictable border.
+
+### Output and reduction
+
+- **No reduction happens in silence.** Every function that reduces returns what
+  it did: budget asked, result, refusals by reason, deviation in metres.
+  Lowering the budget without saying so, or declaring as reached what the
+  topology did not allow, are the two worst outcomes and the most tempting.
+- **A report field that was not measured is `None`, not zero.** A fabricated
+  number in the manifest is worse than its absence: the reader has no way to
+  know it does not hold.
+- **A counter without a denominator does not inform.** "The clamp bit 331
+  thousand times" is alarming until "out of 16.7 million withdrawals" arrives —
+  2%, which is a safety net working. Publish the fraction.
+- **Decimation works on the position-welded mesh.** Welding by full key leaves
+  a UV seam as two coincident borders, and the algorithm collapses them
+  independently: the output has edges with three faces.
+- **QEM is blind to vertex COLOUR.** On a flat painted terrain every collapse
+  costs zero — the plane is the same — so decimation erases the paths for free.
+  An edge separating two colours does not collapse.
+- **Proportional budget punishes the part that is already at the right
+  density.** A 40-triangle coin in a 280k asset got 12 and stopped being a
+  cylinder, saving 0.01% of the cost. Parts below 0.5% of the total pass
+  through intact, and the report marks which.
+- **Decimation is local: it does NOT avoid self-intersection.** In a thin wall
+  decimated too far, the inner face crosses the outer one and the surface fills
+  with z-fighting. **Deviation does not catch this** — it read 0.4 mm, because
+  the vertices stay in the wall's plane. Deviation measures distance, not
+  crossing. Judge a budget by looking at the image, not only at the number.
+- **A collision proxy can never be smaller than the object.** The hull computed
+  from extreme points is inscribed; the safety margin that corrects it is
+  geometric and proven, not a factor picked by hand.
+- **Normals and WINDING must agree.** The terrain skirt had the normal facing
+  out and the winding facing in: the renderer uses the normal, so it looked
+  perfect, and backface culling in a game engine would erase the island's whole
+  edge. `consistently_oriented` in the topology report is the test.
+
+### Rendering and images
+
+- **Rendering is deterministic to the byte.** No random sampling at run time:
+  occlusion uses directions derived from a fixed seed. Renderer noise
+  contaminates every comparison between revisions.
+- **An annotation on an image must be true or not exist.** A height ruler
+  starts at the model's base and only appears in an untilted view; in a tilted
+  view it would measure something else. A wrong scale, dimension or label is
+  worse than none, because it looks like measurement.
+- **Look at the image.** Two annotation defects would have passed any unit
+  test. After touching the renderer, open the PNG.
+- **Per-vertex lighting needs a vertex where the light changes.** A cone has
+  two rings: base and tip. With the base buried in a hat brim and the tip under
+  a star, no vertex is free and the piece comes out BLACK with perfect
+  geometry. No heuristic substitutes for having a sample where the answer
+  varies.
+- **Ambient occlusion is contact, not global ambient.** A radius at 25% of the
+  model turns every joint into a black hole. 10% marks where pieces touch.
+- **The outline's depth threshold must be proportional to slope.** Fixed, it
+  marks a grazing surface as silhouette and scratches a cylindrical lid with
+  thin strokes — with a watertight mesh and zero open edges.
+- **Two pieces are never cut on the same plane.** Exactly coplanar faces fight
+  for the pixel and a dotted smear appears, in some cameras only. Give them
+  6 mm of difference and the problem does not exist.
+- **An MCP tool that produces an image returns the image**, not a file path:
+  the agent cannot open a file. And it reports the approximate token cost,
+  because that is the real limit for whoever consumes it.
+- **`HashMap` iteration order must not leak into geometry.** Sort adjacency
+  lists before using them: without that, charts change between runs — same
+  mesh, different atlas.
+
+### Reference images
+
+- **A reference image has an owner.** No path accepts a reference without a
+  declared `source`, and each file's SHA-256 goes into the audit record.
+  SHA-256 and not BLAKE3 on purpose here: provenance must be checkable against
+  the world.
+- **Nothing here is image-to-3D.** No step uses a trained model, and the
+  warning goes into the audit record. Do not document it otherwise.
+- **Mask extraction reports its own confidence.** A bad mask is worse than no
+  mask: the agent starts chasing the wrong silhouette without knowing.
+- **Cluster seeding must not come from an index rule.** Pixels arrive in row
+  order; regular spacing on an image with three vertical bands puts all three
+  seeds in the first band. Use farthest-point.
+
+### UV and texture
+
+- **UV distortion is a theorem, not a defect.** A curved surface has no
+  isometric unwrapping. Do not promise zero: choose where the distortion
+  lands, measure it, and declare the limit.
+- **LSCM does not guarantee injectivity.** A concave chart can fold onto
+  itself. Texel overlap is measured and bounded, never promised as zero.
+- **Separate what the implementation controls from what the method imposes.**
+  Density spread between charts is a consequence of normalization and must be
+  small; spread within a chart is inherent to the conformal map. Reporting them
+  summed hides which is which.
+- **A decal is said in METRES, in world space**, never in UV coordinates. After
+  unwrapping, a head's UV is a patchwork with no obvious relation to the face,
+  and re-unwrapping would slide everything. Each texel knows its world position
+  and normal; the decal is tested against the world.
+- **A decal with zero texels missed the target, it was not "a little".** The
+  point is inside the mesh, `dir` points the wrong way, or the part has no UV
+  there. None of those raise an error on their own.
+- **UV unwrapping SPLITS vertices at seams** — a 273-vertex sphere becomes 302.
+  Anything per-vertex downstream (skin weights, morph deltas) must be computed
+  **after** it.
+
+### Rig and deformation
+
+- **Measure before tuning.** Four rounds adjusting `falloff` and `ratio` by
+  looking at the render found nothing; the first measurement — inverted
+  triangles per pose — found the cause in one experiment.
+- **A wrong metric is worse than none.** The first version compared triangles
+  using the REST mesh's index list while the posed one had another, because
+  recomputing normals splits vertices: it reported 47% inverted triangles that
+  did not exist.
+- **Tuning against ONE sample concludes wrongly.** Measured only at
+  `acena@0.75`, rigid skinning looked better than smooth. Across five poses
+  smooth wins four, with a fifth of the area distortion.
+- **The "point inside the mesh" test by parity requires closed,
+  non-overlapping volumes.** A character is the opposite: body and tail
+  interpenetrate, eyes and mouth are loose solids. The answer becomes noise.
+- **A discontinuous weight field TEARS the mesh when posed.** Binary visibility
+  switches on and off from one vertex to its neighbour; the gap appears only in
+  the pose and looks like a geometry defect when it is a weight defect. Smooth
+  the weights, and make COINCIDENT vertices agree — the mesh has duplicates at
+  every hard edge, and two duplicates with different bones open along it.
+- **A ray cast along the NORMAL separates coincident vertices.** At a hard edge
+  the normals differ, the rays go different ways, and the visibility answer
+  diverges. Cast toward the target.
+- **An orphan vertex pinned 100% to one bone tears against the neighbour** that
+  has split weights. An orphan needs smooth weights as much as the others.
+- **The amount of smoothing depends on mesh density.** On an eight-vertex cube
+  each vertex has three neighbours, and two passes carry the elbow to the
+  shoulder. Test rigs on a dense mesh, not on a box.
+- **Skin weights are f32 because glTF is f32.** The rest pose is identity to
+  f32 precision, not exact: four f32 summing to one in f32 sum to 1 ± 1e-7 in
+  f64.
+- **Weights are computed on the FINAL mesh**, after the budget and after
+  unwrapping, and welding is switched off: weights are per vertex, and welding
+  swaps the list underneath them.
+- **"More rings at the joint" did not apply here.** Flanking the elbow with two
+  extra rings made it **worse** — 10 inverted triangles against 5 — and cost
+  192 triangles. Linear blending collapses in a band around the joint, and an
+  extra ring inside that band is just more surface to fold.
+
+### Terrain and procedural generation
+
+- **A classic parameter comes with a built-in scale.** The droplet erosion
+  algorithm assumes a height map in [0,1] with unit cells. In metres, with a
+  42 cm cell and a 16 m hill, the slope per cell exceeds 2 — a hundred times
+  what was expected. The terrain came out with STALACTITES hundreds of metres
+  long. Normalize first, undo after.
+- **Mass accounting must balance.** A droplet that dries up still carrying
+  sediment DEPOSITS it; it does not evaporate with the water.
+- **A clamp against feedback must be reported.** If it bites often, it has
+  become the terrain's shape instead of protecting against the rare case.
+- **Normalizing by a divisor that varies with position creates the artefact you
+  wanted to remove.** Damping a noise octave and then dividing by the damped
+  amplitude puts the octave back — roughness went UP.
+- **Erosion needs relief.** In six metres it only flattens.
+- **A ray landing exactly on a grid line escapes between the two triangles.**
+  Barycentric coordinates are dimensionless, but they come from differences
+  between coordinates of tens of metres, and cancellation eats the last digits.
+  Round numbers land on grid lines uncomfortably often.
+- **Absolute height does not work in procedural terrain.** The elevation comes
+  from noise and changes with the seed. A plateau with a hand-written number
+  becomes a crater when the guess is low; `flatten auto` measures the elevation
+  it found.
+- **A mask is a weight, a region is a predicate.** A binary cut in terrain
+  creates a vertical wall at the circle's border.
+- **Scattering means sampling where it can succeed.** Sampling the whole
+  terrain's box, a 27 m area on a 90 m island accepts one dart in ten and the
+  attempts run out before the trees do.
+- **`lathe` caps the end by default.** The island cliff's cap covered the whole
+  terrain, and the world came out a black disc with correct geometry.
+- **A socket that lies about the geometry does not raise an error, it produces
+  an empty map.** The ruin kit declared `a` (open) on the side where the wall
+  is; the solver obeyed and delivered a map of solid blocks with zero walls and
+  zero floors — valid, solved on the first attempt, and useless. That is why
+  the report counts usage per tile: a tile with zero is the first thing to look
+  at.
+- **Optimal overlap does not mean correct parameters.** In a silhouette fit
+  against a target the engine itself generated, `shoulders` and `chest` ended
+  0.2 off with a near-perfect silhouette. What the command delivers is a body
+  that COVERS the references.
+
+### Surfaces
+
+- **One assembly, not four.** The texture, skeleton, animation and morph
+  pipeline lived inside the CLI, and the browser, Python and C surfaces called
+  `to_glb` directly on the raw mesh — they dropped all of it **in silence**.
+  Four surfaces assembling the same thing by hand guarantees three fall behind.
+  Everything goes through `Model::assemble`.
+- **Two crates must not produce the same library name.** `gbx-ffi`, `gbx-py`
+  and `gbx-wasm` all tried to emit `gbxmesh.dll`; Cargo warns that the
+  collision will become an error, and before that the symptom is the second
+  `cargo build` silently deciding which file survives.
+- **In a workspace before Rust 1.99, `default-features = false` on a MEMBER is
+  ignored** unless `[workspace.dependencies]` says the same. The warning is
+  there, lost among sixty identical ones.
+- **`cargo tree` does not answer whether a feature is on.** In a workspace it
+  unifies features across members. The only reliable source is the command
+  rustc receives.
+- **`Instant::now()` PANICS on `wasm32-unknown-unknown`.** The platform has no
+  clock and the target does not pretend otherwise. In wasm a panic becomes
+  `unreachable`: no message, no line.
+- **Panics must not cross a C boundary.** Wrap every public entry point in
+  `catch_unwind`. And whoever returns null writes the reason — "it returned
+  null" does not help anyone fix a `.gbx`.
+- **Every returned thing has exactly one function that frees it.** Nothing
+  hands memory to the caller's `free()`.
+- **In wasm, free the previous output when publishing the next.** Linear memory
+  only GROWS; without that, every keystroke in the playground leaves a PNG
+  behind.
+- **JS glue must COPY the output before using it.** Linear memory can be
+  reallocated on the next call, and a view over it becomes garbage silently.
+- **A rename that only tests cover is not covered.** Eleven symbols are called
+  by name from `playground/gbxmesh.js`, and no Rust test touches that. Rename
+  in Rust, all tests pass, and the playground breaks quietly in the browser.
+
+## Provenance
+
+GeoMeshy (MIT © Lucas Luchetta) was **studied**, not copied: method,
+conventions and measured limits. No file, function or passage of documentation
+comes from it. Do not introduce a `geomeshy`, `meshcraft` or `.geo` identifier,
+and do not read those formats.
+
+Reference images have owners: the hash and the origin go into the audit record,
+without exception.
+
+## Honest reporting
+
+Report what was run, what failed and what was not covered. "The tests exist" is
+not "the tests passed". A phase gate is a verifiable number, not an impression.

@@ -1,5 +1,6 @@
 [package]
 name = "gbx-par"
+description = "gbxmesh: swappable parallelism — rayon with threads, plain iterators without."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "gbx-io"
-description = "gbxmesh: exportação indexada para glTF/GLB, OBJ, STL e PLY."
+description = "gbxmesh: indexed glTF/GLB with skin, texture and morph targets; OBJ, STL, PLY."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

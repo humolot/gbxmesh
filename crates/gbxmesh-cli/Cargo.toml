@@ -1,6 +1,6 @@
 [package]
 name = "gbxmesh-cli"
-description = "gbxmesh: a linha de comando."
+description = "gbxmesh: the command line, node editor and silhouette fitter."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

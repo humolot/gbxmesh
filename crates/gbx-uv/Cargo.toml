@@ -1,6 +1,6 @@
 [package]
 name = "gbx-uv"
-description = "gbxmesh: desdobramento de UV — segmentação, parametrização conforme, empacotamento e métricas."
+description = "gbxmesh: UV unwrapping — charts, conformal parameterization, packing and metrics."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

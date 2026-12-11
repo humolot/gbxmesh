@@ -1,5 +1,6 @@
 [package]
 name = "gbx-rig"
+description = "gbxmesh: humanoid skeleton, skin weights and glTF animation export."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

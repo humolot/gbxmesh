@@ -1,5 +1,6 @@
 [package]
 name = "gbx-cloth"
+description = "gbxmesh: Verlet cloth with constraint relaxation, obstacles and friction."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

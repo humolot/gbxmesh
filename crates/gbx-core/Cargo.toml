@@ -1,6 +1,6 @@
 [package]
 name = "gbx-core"
-description = "gbxmesh: tipos de geometria, transformações, RNG determinístico, ruído e cor."
+description = "gbxmesh: geometry types, transforms, deterministic RNG, noise and colour."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

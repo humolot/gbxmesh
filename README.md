@@ -1,287 +1,328 @@
 # gbxmesh
 
-**Motor de geometria como código.** Modelos 3D descritos em código, medidos por
-números, exportados em formato que uma engine carrega. Sem GPU obrigatória, sem
-navegador, sem Python, sem Blender.
+**A geometry engine as code.** 3D models described in code, measured in
+numbers, exported in a format an engine loads. No GPU required, no browser, no
+Python, no Blender.
 
-> Estado: **fases 0 a 7 de 10** — fundação de malha e exportação, grafo de
-> operações com cache, linguagem `.gbx`, malhadores rápidos (campo de distância
-> em banda estreita e voxel), saída pronta (orçamento, LOD com desvio medido,
-> colisão, manifesto), **visão** (renderizador CPU determinístico e servidor MCP
-> que devolve imagem), entrada por imagem de referência, UV com baking, terreno com
-> erosão e **rig com skinning**. O plano completo, com portão numérico por fase, está em [`GBXMESH.md`](GBXMESH.md).
+> Status: **phases 0 through 10, all with a measured gate.** Mesh and export
+> foundation, operation graph with content-addressed cache, the `.gbx`
+> language, fast meshers (narrow-band distance field and voxel), production
+> output (budget, LOD with measured deviation, collision, manifest), **vision**
+> (deterministic CPU renderer and an MCP server that returns images),
+> reference-image input, UV with baking, terrain with erosion, rig with
+> skinning, parametric bodies with morph targets, and four foreign surfaces —
+> CLI, C ABI, Python, WebAssembly. The full plan with a numeric gate per phase
+> is in [`GBXMESH.md`](GBXMESH.md) (Portuguese).
+>
+> [Leia em português](README.pt-BR.md).
 
-## O que já funciona
+## What works today
 
 ```sh
 cargo run --release -p gbxmesh-cli -- build models/mascote.gbx --out out --formats glb,obj
 cargo run --release -p gbxmesh-cli -- inspect models/torre.gbx
-cargo run --release -p gbxmesh-cli -- graph models/robot.gbx -o out/robot.gbxg
-cargo run --release -p gbxmesh-cli -- sheet models/criatura.gbx -o out/criatura.png
-cargo run --release -p gbxmesh-cli -- render models/criatura.gbx -o out/frente.png --view front
+cargo run --release -p gbxmesh-cli -- sheet models/criatura.gbx -o out/sheet.png
+cargo run --release -p gbxmesh-cli -- edit models/natureza.gbx      # node editor
+cargo run --release -p gbxmesh-cli -- fit --image front=ref/f.png --height 1.78
 cargo run --release -p gbxmesh-cli -- mcp --workspace . --allow-write
-cargo run --release -p gbxmesh-cli -- verify models/criatura.gbx
-cargo run --release -p gbxmesh-cli -- cache stats --dir models/.gbxcache
-cargo run --release -p gbxmesh-cli -- prim capsule --radius 0.2 --height 0.6 -o out/membro.glb
 ```
 
-O modelo é um arquivo [`.gbx`](docs/gbx-language.md): declarativo, uma instrução
-por linha, com contrato numérico (`meta expect`) que o relatório confere e que
-faz o processo sair com código 1 quando falha.
+A model is a [`.gbx`](docs/gbx-language.md) file: declarative, one instruction
+per line, with a numeric contract (`meta expect`) that the report checks and
+that makes the process exit with code 1 when it fails.
 
-`build` e `inspect` imprimem JSON: triângulos, vértices, partes, tamanho em
-metros, área, volume, topologia (componentes, arestas abertas, não-manifold,
-invertidas, Euler), contrato `expect` medido, custo do grafo e bytes por
-triângulo de cada artefato.
+`build` and `inspect` print JSON: triangles, vertices, parts, size in metres,
+area, volume, topology (components, open edges, non-manifold, flipped, Euler),
+the measured `expect` contract, graph cost, and bytes per triangle for every
+artefact.
 
-## Medições
+## For AI agents
 
-Nesta máquina, binário `--release`. `aval` é o tempo de avaliação do grafo;
-`recalc` é quantos nós foram realmente calculados, o resto veio do cache.
+The intended channel is **MCP over stdio**, not the command line:
 
-| Modelo | Tris | Partes | Nós | GLB | B/tri | aval frio | aval quente |
+```sh
+gbxmesh mcp --workspace .                  # read-only
+gbxmesh mcp --workspace . --allow-write    # lets it write artefacts
+```
+
+Sixteen tools. The image ones **return the image** alongside the JSON, with
+the approximate token cost declared. `list_api` returns the whole language as
+data — that is where an agent starts.
+
+Start with [`llms.txt`](llms.txt) and [`AGENTS.md`](AGENTS.md): what exists,
+what does **not** exist, and what does not work together.
+
+## Measurements
+
+On this machine, `--release` binary. `eval` is graph evaluation time;
+`recalc` is how many nodes were actually computed — the rest came from cache.
+
+| Model | Tris | Parts | Nodes | GLB | B/tri | cold eval | warm eval |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `cube` | 12 | 1 | 4 | 2,1 KB | 175,0 | 1,47 ms | 1,30 ms |
-| `boneco` (voxel) | 504 | 1 | 3 | 39 KB | 80,4 | 8,65 ms | **1,32 ms** |
-| `robot` | 2.360 | 7 | 34 | 73 KB | 32,4 | 11,12 ms | **2,57 ms** |
-| `torre` | 2.448 | 11 | 46 | 83 KB | 35,5 | 10,27 ms | **2,85 ms** |
-| `mascote` | 6.220 | 13 | 44 | 177 KB | 29,8 | 12,22 ms | **3,34 ms** |
-| `criatura` (campo) | 35.984 | 1 | 5 | 688 KB | 20,1 | 205,80 ms | **4,17 ms** |
-| `denso` | 170.568 | 6 | 17 | 3,97 MB | 24,4 | 111,05 ms | **16,81 ms** |
+| `cube` | 12 | 1 | 4 | 2.1 KB | 175.0 | 1.47 ms | 1.30 ms |
+| `boneco` (voxel) | 504 | 1 | 3 | 39 KB | 80.4 | 8.65 ms | **1.32 ms** |
+| `robot` | 2,360 | 7 | 34 | 73 KB | 32.4 | 11.12 ms | **2.57 ms** |
+| `torre` | 2,448 | 11 | 46 | 83 KB | 35.5 | 10.27 ms | **2.85 ms** |
+| `mascote` | 6,220 | 13 | 44 | 177 KB | 29.8 | 12.22 ms | **3.34 ms** |
+| `criatura` (field) | 35,984 | 1 | 5 | 688 KB | 20.1 | 205.80 ms | **4.17 ms** |
+| `denso` | 170,568 | 6 | 17 | 3.97 MB | 24.4 | 111.05 ms | **16.81 ms** |
 
-Binário: **1,4 MB**. Dependências diretas: 11 crates.
+**Phase 0 gate** — at most 4 MB for roughly 100k triangles: a 230² grid gives
+105,800 triangles in **2.44 MB**. The baseline this replaces (unindexed mesh,
+position+normal+colour in `f32`, 108 B/tri) would be 10.9 MB: **4.47× fewer
+bytes**, through indexing, welding, 16-bit indices and four-byte normalized
+colour.
 
-**Portão da fase 0** — no máximo 4 MB para cerca de 100 mil triângulos: uma grade
-de 230² dá 105.800 triângulos em **2,44 MB**. A linha de base que isto substitui
-(malha sem índice, posição+normal+cor em `f32`, 108 B/tri) daria 10,9 MB: são
-**4,47× menos bytes**, por indexação, soldagem, índice de 16 bits e cor em quatro
-bytes normalizados.
+**Phase 1 gate** — rebuild after changing one part in at most 100 ms: editing
+the column of `denso` and rebuilding costs **26.9 ms** of evaluation, with 3 of
+17 nodes coming from disk. `denso` also shows content deduplication: its four
+identical spheres are **one** node, and the three repeated inserts show up in
+the report as `deduped_inserts: 3`. The cache pays off most in the distance
+field: `criatura` drops from 205.80 ms to **4.17 ms**, 49× faster.
 
-**Portão da fase 1** — rebuild depois de trocar uma peça em no máximo 100 ms:
-editar a coluna do `denso` e reconstruir custa **26,9 ms** de avaliação, com 3 de
-17 nós vindos do disco. O `denso` também mostra a deduplicação por conteúdo: suas
-quatro esferas idênticas são **um** nó, e as três inserções repetidas aparecem no
-relatório como `deduped_inserts: 3`. Onde o cache mais rende é no campo de
-distância: a `criatura` cai de 205,80 ms para **4,17 ms**, 49× mais rápido.
+**Phase 2 gate** — an organic figure in at most 0.5 s, up to 200k triangles,
+and a silhouette IoU of at least 0.98 against the reference mesher.
+`gbxmesh verify models/criatura.gbx`, with 31 field instructions at 1.2 cm:
 
-**Portão da fase 2** — figura orgânica em no máximo 0,5 s, até 200 mil
-triângulos, e IoU de silhueta de pelo menos 0,98 contra o malhador de referência.
-`gbxmesh verify models/criatura.gbx`, com 31 instruções de campo a 1,2 cm:
-
-| | triângulos | tempo | amostras de campo |
+| | triangles | time | field samples |
 | --- | ---: | ---: | ---: |
-| rápido | 35.984 | **155,2 ms** | 296.517 |
-| referência (grade densa) | 35.984 | 1.180,0 ms | 3.536.808 |
+| fast | 35,984 | **155.2 ms** | 296,517 |
+| reference (dense grid) | 35,984 | 1,180.0 ms | 3,536,808 |
 
-**7,6× mais rápido**, com **93,8% dos blocos podados** e **10,5× menos
-amostras**. A 0,8 cm a vantagem cresce: 379 ms contra 3.559 ms, **9,4×**, com
-95,3% podados e 80.920 triângulos.
+**7.6× faster**, with **93.8% of blocks pruned** and **10.5× fewer samples**.
 
-O IoU é **1,0**, e vale dizer por quê: os dois malhadores produzem exatamente os
-mesmos 35.984 triângulos. O rápido não é uma aproximação do lento — é o mesmo
-resultado com as regiões provadamente vazias nunca amostradas. O arnês de IoU
-existe para as fases em que isso **deixa** de valer (decimação, resolução
-adaptativa, ajuste por referência).
+The IoU is **1.0**, and it is worth saying why: both meshers produce exactly
+the same 35,984 triangles. The fast one is not an approximation of the slow
+one — it is the same result with the provably empty regions never sampled. The
+IoU harness exists for the phases where that **stops** being true (decimation,
+adaptive resolution, reference fitting).
 
-**Portão da fase 3** — orçamento por parte respeitado com desvio reportado, e
-artefatos de um personagem em no máximo 12 MB. A `criatura` com
-`model budget 24000`, `lod 8000 3000 1000` e `collision auto`:
+**Phase 3 gate** — per-part budget respected with reported deviation, and a
+character's artefacts in at most 12 MB. `criatura` with `model budget 24000`,
+`lod 8000 3000 1000` and `collision auto`:
 
-| saída | triângulos | arquivo | desvio máximo | relativo |
+| output | triangles | file | max deviation | relative |
 | --- | ---: | ---: | ---: | ---: |
-| `model` | 24.000 | 552 KB | — | — |
-| `lod1` | 8.000 | 185 KB | **1,29 mm** | 0,075% |
-| `lod2` | 3.000 | 71 KB | **2,24 mm** | 0,130% |
-| `lod3` | 1.000 | 27 KB | **5,50 mm** | 0,319% |
-| `collision` | 866 | 94 KB | casco, inflação 2,59 | — |
+| `model` | 24,000 | 552 KB | — | — |
+| `lod1` | 8,000 | 185 KB | **1.29 mm** | 0.075% |
+| `lod2` | 3,000 | 71 KB | **2.24 mm** | 0.130% |
+| `lod3` | 1,000 | 27 KB | **5.50 mm** | 0.319% |
+| `collision` | 866 | 94 KB | hull, inflation 2.59 | — |
 
-**Total: 0,93 MB** contra o teto de 12 MB. No `robot`, de sete partes, o
-orçamento de 900 triângulos é dividido pela contagem de cada parte e respeitado
-parte por parte, com o piso de 12 triângulos (uma caixa fechada) aplicado às
-peças pequenas e registrado no relatório.
+**Total: 0.93 MB** against the 12 MB ceiling.
 
-O desvio é uma **cota inferior da distância de Hausdorff**, por amostragem de
-área nos dois sentidos — amostrar mais pontos só pode aumentar o valor. Chamá-lo
-de "Hausdorff" sem qualificar seria impreciso.
+The deviation is a **lower bound on the Hausdorff distance**, by area sampling
+in both directions — sampling more points can only raise it. Calling it
+"Hausdorff" without that qualifier would be imprecise.
 
-**Portão da fase 4** — um agente conclui o loop do método **só por MCP**, vendo
-os renders, com a folha em no máximo 1.500 tokens e sem nenhuma dependência de
-navegador. O teste `an_agent_completes_the_method_loop_over_mcp_alone` percorre
-os seis passos — descobrir a API, construir, **olhar**, medir, criticar, corrigir
-— e exige que `sheet` e `diff` voltem com conteúdo de imagem de verdade.
+**Phase 4 gate** — an agent completes the method loop **over MCP alone**,
+seeing the renders, with the contact sheet at most 1,500 tokens and no browser
+dependency. The test `an_agent_completes_the_method_loop_over_mcp_alone` walks
+the six steps — discover the API, build, **look**, measure, critique, fix — and
+requires `sheet` and `diff` to come back with real image content.
 
-| folha de contato | pixels | tokens |
+| contact sheet | pixels | tokens |
 | --- | ---: | ---: |
-| painel de 256 px | 1030 × 256 | **352** |
-| painel de 320 px (padrão) | 1286 × 320 | **549** |
-| painel de 512 px | 2054 × 512 | **1403** |
+| 256 px panels | 1030 × 256 | **352** |
+| 320 px panels (default) | 1286 × 320 | **549** |
+| 512 px panels | 2054 × 512 | **1403** |
 
-Quatro chamadas de `render` a 840 px custariam cerca de 3.800 tokens pelo mesmo
-conteúdo, e sem a escala compartilhada que torna os painéis comparáveis.
+Four `render` calls at 840 px would cost about 3,800 tokens for the same
+content, and without the shared scale that makes the panels comparable.
 
-**Portão da fase 5** — IoU de silhueta por vista, erro de registro reportado, e
-procedência obrigatória no registro de auditoria. Quatro referências sintéticas
-da `criatura`, com a altura real declarada em 1,7205 m:
+**Phase 5 gate** — silhouette IoU per view, reported registration error, and
+mandatory provenance in the audit record. Four synthetic references of
+`criatura`, real height declared as 1.7205 m:
 
-| | valor |
+| | value |
 | --- | --- |
-| largura derivada | 0,9217 m (medida: 0,921) |
-| profundidade derivada | 0,2827 m (medida: 0,285) |
-| erro de registro | 0,0 |
-| IoU por vista, modelo contra as próprias referências | 0,969 a 0,971 |
-| IoU do mesmo modelo com o tronco afinado | **0,907** na vista de frente |
+| derived width | 0.9217 m (measured: 0.921) |
+| derived depth | 0.2827 m (measured: 0.285) |
+| registration error | 0.0 |
+| IoU per view, model against its own references | 0.969 to 0.971 |
+| IoU of the same model with a thinned torso | **0.907** in the front view |
 
-Nesse último caso o relatório diz onde está o erro: *falta* 0,086 contra *sobra*
-0,009, e a nota sai pronta — "na vista `front` falta mais do que sobra: o modelo
-está magro ou curto demais".
+In that last case the report says where the error is: *missing* 0.086 against
+*extra* 0.009, and the note writes itself — "in the `front` view there is more
+missing than extra: the model is too thin or too short".
 
-**Portão da fase 6** — distorção e sobreposição de UV dentro do limite
-declarado, densidade de texel reportada. A `criatura` de 24.000 triângulos, em
-atlas de 1024:
+**Phase 6 gate** — UV distortion and overlap within the declared limit, texel
+density reported. The 24,000-triangle `criatura`, in a 1024 atlas:
 
-| | valor |
+| | value |
 | --- | --- |
 | charts | 55 |
-| estiramento | médio **1,01**, máximo **1,17** |
-| sobreposição | **2 de 275.042 texels** (0,0007%, limite 0,01%) |
-| densidade de texel | 373/m, dispersão **entre charts 0,059** |
-| ocupação do atlas | 0,586 |
-| tempo | desdobrar 1,35 s, assar 0,75 s |
+| stretch | mean **1.01**, max **1.17** |
+| overlap | **2 of 275,042 texels** (0.0007%, limit 0.01%) |
+| texel density | 373/m, spread **between charts 0.059** |
+| atlas occupancy | 0.586 |
+| time | unwrap 1.35 s, bake 0.75 s |
 
-Duas dispersões de densidade, e a diferença importa: **entre charts** é 0,059 —
-a normalização de escala funcionou, todos os charts têm a mesma resolução média.
-**Por triângulo** é 0,82, e isso não é defeito: um mapa conforme preserva ângulo
-e deixa a escala variar dentro do chart. É a troca do método, não um ajuste
-faltando, e o relatório separa as duas em vez de somar numa só.
+Two density spreads, and the difference matters: **between charts** it is
+0.059 — scale normalization worked, every chart has the same mean resolution.
+**Per triangle** it is 0.82, and that is not a defect: a conformal map
+preserves angle and lets scale vary inside the chart. It is the method's
+trade-off, not a missing adjustment, and the report keeps the two apart
+instead of folding them into one number.
 
-A sobreposição não é zero porque **o LSCM não garante injetividade** — um chart
-côncavo pode dobrar sobre si mesmo. Prometer zero absoluto seria falso; o motor
-aperta os charts e tenta de novo, e o limite é declarado.
+Overlap is not zero because **LSCM does not guarantee injectivity** — a
+concave chart can fold onto itself. Promising absolute zero would be false;
+the engine tightens the charts and retries, and the limit is declared.
 
-E o casco visual mede, vista a vista, quanto cada foto realmente restringiu:
+**Phase 7 gate** — an animated character opening in Unity, Godot and Blender
+without manual adjustment. **One of the three is done**: Blender 5.3 imports
+`faisca.glb` with 12 named bones, **zero unweighted vertices**, 2.935
+influences per vertex, and the `acena` action moving the mesh by 9.65 cm.
+Unity and Godot are not installed on this machine and were not tried. See
+[`docs/validacao-externa.md`](docs/validacao-externa.md).
 
-```
-redução marginal por vista: [0.6238, 0.3728, 0.0, 0.0]
-nota: a vista 2 removeu menos de 1% do volume: ela não acrescentou restrição
-nota: a vista 3 removeu menos de 1% do volume: ela não acrescentou restrição
-```
+**Phase 8 gate** — deterministic fit in at most 10 s, mean IoU of at least 0.9
+across four views. Fitting a body against silhouettes the engine itself
+generated: IoU **0.813 → 0.954** in 2.3 s. But the target scores **0.959**
+against its own silhouette — the registration pipeline costs a few hundredths
+— so the search is within 0.005 of what is attainable. And optimal overlap
+does **not** mean correct parameters: `shoulders` and `chest` ended 0.2 off
+with a near-perfect silhouette, because with the arm in T-pose covering the
+shoulder, the difference those two make is smaller than the registration
+noise. What the command delivers is a body that **covers** the references.
 
-Frente tirou 62% do volume, lado tirou 37%, **costas e direita tiraram zero** —
-porque têm a mesma silhueta das opostas. Quatro fotos axiais não são quatro
-restrições, e o motor mede isso em vez de deixar supor.
+**Phase 9 gate** — every generator with an example that passes review.
+L-system, WFC, graph-to-city, curves, cloth and erosion each have one in
+`models/`.
 
-## Convenções
+**Phase 10 gate** — a playground in the browser with no install, and a
+morphology library running on the Rust core. Both done and measured: a
+**1.08 MB** wasm module (413 KB compressed) builds, renders and exports GLB in
+a tab; a 835 KB Python wheel installs with `pip` and generates a cast of
+bodies.
 
-- **Metro**, **Y para cima**, **frente em +Z**.
-- Personagem encara +Z, então a esquerda dele é **+X**: peça e osso `.L` em +X.
-- **Toda primitiva nasce centrada na origem.** Apoiar é explícito:
-  `.on_ground()`, `.standing()`, `.centered()`. Não existe primitiva que nasce
-  apoiada e outra que nasce centrada — essa inconsistência é um erro silencioso
-  por uso.
-- Autoria em `f64`, armazenamento em `f32`. Precisão onde se calcula, memória
-  onde se guarda.
-- Aleatoriedade sempre com semente explícita, e por **fluxo nomeado**:
-  `Rng::stream(semente, "braco.L")` devolve sempre a mesma sequência, qualquer
-  que seja a ordem das chamadas. Inserir uma peça nova no meio do modelo não
-  desloca o resto.
+| in the browser | triangles | build | render 560 px |
+| --- | ---: | ---: | ---: |
+| example tree | 124 | 1 ms | 184 ms |
+| parametric body | 1,168 | 4 ms | 158 ms |
+| terrain 40 m | 12,800 | 8 ms | 280 ms |
+| sphere subdivided 5× | 20,480 | 10 ms | 746 ms |
+| SDF body | 56,292 | 501 ms | 2,013 ms |
 
-## Estrutura
+## Conventions
 
-| Crate | Responsabilidade |
+- **Metre**, **Y up**, **front at +Z**.
+- A character faces +Z, so its left is **+X**: `.L` parts and bones live at +X.
+- **Every primitive is born centred at the origin.** Resting on the ground is
+  explicit: `.on_ground()`, `.standing()`, `.centered()`. There is no primitive
+  that is born resting and another born centred — that inconsistency is a
+  silent error waiting to happen.
+- Authoring in `f64`, storage in `f32`. Precision where you compute, memory
+  where you store.
+- Randomness always with an explicit seed, and by **named stream**:
+  `Rng::stream(seed, "arm.L")` always returns the same sequence regardless of
+  call order. Inserting a new part in the middle of a model does not shift the
+  rest.
+
+## Layout
+
+| Crate | Responsibility |
 | --- | --- |
-| `gbx-core` | Vetor, transformação afim, caixa envolvente, RNG PCG64 com fluxo nomeado, ruído, cor, hash de conteúdo |
-| `gbx-mesh` | Malha indexada com atributos por vértice, cópia sob escrita, partes nomeadas, adjacência sob demanda, soldagem, primitivas |
-| `gbx-graph` | Grafo de operações hash-consed, regiões como dado, avaliação paralela por nível, cache de memória e disco |
-| `gbx-field` | Campo de distância compilado em tape, poda por bola de Lipschitz, dual contouring com QEF, silhueta e IoU |
-| `gbx-voxel` | Grade de voxels, malhagem de fronteira, greedy meshing, conversão de campo para voxel |
-| `gbx-remesh` | Decimação QEM com orçamento por parte, desvio de superfície por BVH, cadeia de LOD, casco convexo e caixas de colisão |
-| `gbx-render` | Renderizador CPU determinístico: z-buffer, oclusão de ambiente e sombra por traçado de raio, contorno de tinta, régua e cotas desenhadas, folha de contato, turntable, diff e sobreposição |
-### Galeria
+| `gbx-core` | Vector, affine transform, bounding box, PCG64 RNG with named streams, noise, colour, content hash |
+| `gbx-mesh` | Indexed mesh with per-vertex attributes, copy-on-write, named parts, on-demand adjacency, welding, primitives, noise displacement, arrays |
+| `gbx-graph` | Hash-consed operation graph, regions as data, level-wise parallel evaluation, memory and disk cache |
+| `gbx-par` | Swappable parallelism: rayon where there are threads, plain iterators where there are not |
+| `gbx-field` | Distance field compiled to a tape, Lipschitz-ball pruning, dual contouring with QEF, silhouette and IoU |
+| `gbx-voxel` | Voxel grid, boundary meshing, greedy meshing, field-to-voxel conversion |
+| `gbx-terrain` | Layered height field: noise, dome, falloff, plateau, terrace and **hydraulic erosion**; soft-edged masks; colour by height and slope |
+| `gbx-curve` | Catmull-Rom curves, sweep and loft with parallel transport |
+| `gbx-grammar` | L-system with weighted alternatives and a 3D turtle |
+| `gbx-cloth` | Verlet cloth with constraint relaxation, obstacles, friction and gathering |
+| `gbx-wfc` | Wave function collapse on a grid: sockets, rotations, weighted entropy |
+| `gbx-city` | City by recursive subdivision: street hierarchy, blocks, lots, skyline |
+| `gbx-body` | Parametric humanoid body by rings over the skeleton, with loop topology at the joints |
+| `gbx-remesh` | QEM decimation with per-part budget, BVH surface deviation, LOD chain, convex hull and collision boxes |
+| `gbx-rig` | Humanoid skeleton in three naming conventions (Unity, Rigify, Mixamo), bone-distance weights, CPU posing with a quality metric, glTF skin and animation export |
+| `gbx-uv` | Unwrapping: chart segmentation, conformal least-squares parameterization, packing, distortion, overlap and texel density |
+| `gbx-bake` | Atlas baking: albedo, ray-traced ambient occlusion, curvature, normal map, reference projection, and 3D-anchored decals |
+| `gbx-ref` | Image input: mask with reported confidence, registration by declared height, palette, visual hull and IoU critique, with SHA-256 provenance |
+| `gbx-io` | Indexed glTF/GLB with skin, embedded texture and morph targets; OBJ, STL, PLY |
+| `gbx-lang` | The `.gbx` language, and the assembly that turns a model into a complete GLB |
+| `gbx-mcp` | MCP server over stdio, with tools that return images |
+| `gbx-ffi` | C ABI: opaque handles, one free per allocation, panics that do not cross |
+| `gbx-py` | Python module over pyo3 |
+| `gbx-wasm` | The engine in the browser, raw ABI, no `wasm-bindgen` |
+| `gbxmesh-cli` | The command line, the node editor and the silhouette fitter |
 
-Três assets feitos com o motor, em `models/`, cada um exercitando um caminho
-diferente — e cada um descobriu um defeito de verdade, listado em `AGENTS.md`.
+## Gallery
 
-| Modelo | O que exercita | Triângulos | glTF |
-| --- | --- | --- | --- |
-| `faisca.gbx` — criatura elétrica | corpo fundido por campo, cauda em degraus, cor por região | 26.000 | 0,61 MB |
-| `bau.gbx` — baú de tesouro aberto | hard-surface, caixa oca, tampa em meio-cilindro, ferragem curva por casca | 48.000 | 1,37 MB |
-| `corujo.gbx` — coruja feiticeira | campo macio com chapéu de primitivas duras, perfil por `lathe` | 24.000 | 0,59 MB |
-| `ilha.gbx` — ilha do templo | **mundo**: terreno com relevo e erosão, 300 peças de vegetação espalhadas, construções pousadas por raio | 70.000 | 2,29 MB |
-| `montanha.gbx` — serra erodida | erosão hidráulica por gotícula: canal de drenagem, divisor e sedimento no pé | 68.000 | — |
+Each of these exercises a different path through the engine — and each one
+found a real defect, listed in `AGENTS.md`.
+
+| Model | What it exercises | Triangles |
+| --- | --- | ---: |
+| `faisca.gbx` — electric creature | field-fused body, stepped tail, colour by region, rig with animation | 26,000 |
+| `bau.gbx` — open treasure chest | hard-surface, hollow box, half-cylinder lid, curved hardware by shell | 48,000 |
+| `corujo.gbx` — owl wizard | soft field with a hard-primitive hat, `lathe` profile | 24,000 |
+| `ilha.gbx` — temple island | **a world**: terrain with relief and erosion, 300 scattered plants, buildings landed by ray | 70,000 |
+| `pano.gbx` — cloth | flag, drape over a sphere, gathered curtain | 5,254 |
+| `ruina.gbx` — modular kit | wave function collapse: the author writes the sockets, not the map | 5,344 |
+| `cidade.gbx` — city | recursive subdivision: avenues, blocks, lots, skyline | 16,260 |
+| `natureza.gbx` — nature pack | noise displacement, radial arrays, blade leaves | 14,492 |
+| `rosto.gbx` — face | authored texture: thirteen decals placed in metres, in world space | 29,488 |
+| `elenco.gbx` — a cast | five people from one generator, 888 triangles each | 4,442 |
+| `morfos.gbx` — morph targets | one body, five controls, shipped as glTF targets | 1,028 |
 
 ```sh
-gbxmesh build models/bau.gbx --out out/galeria --formats glb,obj
+gbxmesh build models/bau.gbx --out out/gallery --formats glb,obj
 gbxmesh sheet models/corujo.gbx -o out/corujo.png --size 520
-gbxmesh render models/faisca.gbx -o out/zoom.png --view 28,-12 --zoom 2.6
+gbxmesh render models/morfos.gbx -o out/strong.png --morph forte@1
 ```
 
-A **ilha** é o teste que achou mais defeito: ela precisou de duas operações que
-o motor não tinha. `.gbx` não tem laço, e um mundo tem trezentas árvores — daí
-`scatter`, que pousa cada cópia na superfície por raio. E a primeira ilha era
-um disco perfeitamente plano, o que não era estilo e sim falta de ferramenta —
-daí `terrain`, que monta o campo de altura por camadas.
+`faisca` is **original**, inspired by the pocket-monster genre: pear body,
+dark-tipped ears, electric cheeks, lightning tail. Nintendo's character has an
+owner; the visual vocabulary does not.
 
-As duas juntas trazem uma consequência: com relevo, a cota de cada ponto sai do
-ruído e muda quando a semente muda. Escrever a altura de um templo à mão é um
-número que para de valer na primeira mexida, então toda construção é pousada
-com `place`, pelo mesmo raio do espalhamento.
-
-A Faísca é **original**, inspirada no gênero de monstrinho de bolso: corpo em
-pera, orelha de ponta escura, bochecha elétrica, cauda em raio. O personagem da
-Nintendo tem dono; o vocabulário visual, não.
-
-| `gbx-terrain` | Campo de altura por camadas: ruído, domo, queda, platô, degrau e **erosão hidráulica**; máscaras com borda macia; cor por altura e por inclinação |
-| `gbx-rig` | Esqueleto humanoide em três convenções de nome (Unity, Rigify, Mixamo), pesos por distância ao osso, pose na CPU com métrica de qualidade, e exportação de skin e animação em glTF |
-| `gbx-uv` | Desdobramento: segmentação em charts, parametrização conforme por mínimos quadrados esparsos, empacotamento, distorção, sobreposição e densidade de texel |
-| `gbx-bake` | Baking no atlas: albedo, oclusão de ambiente por raio, curvatura, mapa de normal e projeção de referência, com alargamento de borda |
-| `gbx-ref` | Entrada por imagem: máscara com confiança reportada, registro por altura declarada, paleta, casco visual e crítica por IoU, com SHA-256 de procedência |
-| `gbx-mcp` | Servidor MCP por stdio, com as ferramentas que devolvem imagem |
-| `gbx-lang` | A linguagem `.gbx` |
-| `gbx-io` | glTF/GLB indexado, OBJ, STL, PLY |
-| `gbxmesh-cli` | A linha de comando |
-
-## Verificação
+## Verification
 
 ```sh
-cargo test --workspace     # 404 testes
+cargo test --workspace            # 520 tests
 cargo clippy --workspace --all-targets
 ```
 
-Os testes de primitiva verificam, para cada forma: topologia fechada, nenhuma
-aresta não-manifold, orientação coerente, componente único e **volume assinado
-positivo**. Uma primitiva com sentido de triângulo trocado não passa, e foi assim
-que o bug do polo da cápsula apareceu — `cos(π/2)` em `f64` vale 6,1e-17, e um
-anel de raio "quase zero" gerava 32 faixas degeneradas.
+Primitive tests check, for every shape: closed topology, no non-manifold edge,
+coherent orientation, a single component, and **positive signed volume**. A
+primitive with a flipped triangle winding fails, and that is how the capsule
+pole bug surfaced — `cos(π/2)` in `f64` is 6.1e-17, and a "nearly zero" radius
+ring was generating 32 degenerate strips.
 
-O cache de disco tem teste de regressão próprio por um motivo: a chave de um nó
-é o hash da sua operação com as entradas, e **não** o hash da malha resultante.
-Validar um pelo outro fazia o cache gravar certo e recusar tudo na leitura — zero
-acertos, sempre, sem nenhum sintoma além de lentidão.
+The disk cache has its own regression test for a reason: a node's key is the
+hash of its operation with its inputs, **not** the hash of the resulting mesh.
+Validating one by the other made the cache write correctly and reject
+everything on read — zero hits, always, with no symptom other than slowness.
 
-O renderizador é **determinístico até o byte**: dois renders da mesma entrada
-produzem o mesmo PNG. Sem isso, comparar duas revisões mediria o ruído do
-renderizador junto com a mudança do modelo.
+The renderer is **deterministic to the byte**: two renders of the same input
+produce the same PNG. Without that, comparing two revisions would measure the
+renderer's noise along with the model's change.
 
-Três defeitos apareceram **olhando a imagem**, e nenhum teste que
-eu escreveria antes os teria pego: a régua partia da borda da imagem em vez dos
-pés do modelo, então a marca de 1,00 não ficava a um metro do chão; e uma régua
-de altura era desenhada mesmo em vista inclinada, onde o eixo vertical da tela
-não é a altura; e a sobreposição da crítica tingia a referência com o candidato,
-o que transformava uma coincidência quase perfeita numa mancha azul uniforme —
-impossível distinguir "bateu" de "a referência não carregou". Agora há teste para
-os três.
+Three defects turned up **by looking at the image**, and no test I would have
+written beforehand would have caught them: the ruler started at the image edge
+instead of the model's feet, so the 1.00 mark was not one metre off the
+ground; a height ruler was drawn even in a tilted view, where the screen's
+vertical axis is not height; and the critique overlay tinted the reference
+with the candidate, which turned a near-perfect match into a uniform blue
+smear — impossible to tell "it matched" from "the reference failed to load".
+There are tests for all three now.
 
-A distância ponto-triângulo tem teste por **região de Voronoi** — sete regiões,
-cada uma conferida contra busca por força bruta. Foi assim que um sinal trocado
-no ramo da aresta apareceu: o valor era plausível e errado.
+Point-triangle distance is tested by **Voronoi region** — seven regions, each
+checked against brute-force search. That is how a flipped sign in the edge
+branch showed up: the value was plausible and wrong.
 
-Toda forma de campo tem teste numérico de **1-Lipschitz**, porque é dessa
-propriedade que a poda depende: se `|f(m)| > R` num bloco de raio `R`, nenhum
-ponto do bloco está na superfície. Uma forma que viole isso abre buraco na malha,
-e o buraco aparece longe da causa. É por isso que o elipsoide aqui é uma esfera
-com escala não uniforme corrigida pelo menor fator, e não a aproximação analítica
-conhecida — que excede 1-Lipschitz em formas alongadas.
+Every field shape has a numeric **1-Lipschitz** test, because pruning depends
+on that property: if `|f(m)| > R` in a block of radius `R`, no point of the
+block is on the surface. A shape that violates it opens a hole in the mesh,
+and the hole shows up far from the cause.
 
-## Licença
+**Checked by outside tools**, with numbers, in
+[`docs/validacao-externa.md`](docs/validacao-externa.md): Blender 5.3, a C
+program linking against the shared library, a `pip install` of the wheel, and
+the engine running in a browser tab.
+
+## Licence
 
 MIT.

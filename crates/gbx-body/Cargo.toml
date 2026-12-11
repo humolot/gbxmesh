@@ -1,5 +1,6 @@
 [package]
 name = "gbx-body"
+description = "gbxmesh: parametric humanoid body by rings over the skeleton."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

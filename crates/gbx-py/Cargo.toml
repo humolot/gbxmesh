@@ -1,6 +1,6 @@
 [package]
 name = "gbx-py"
-description = "gbxmesh: módulo Python sobre o núcleo Rust."
+description = "gbxmesh: Python module over the Rust core."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

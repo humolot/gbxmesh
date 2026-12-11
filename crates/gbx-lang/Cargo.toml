@@ -1,6 +1,6 @@
 [package]
 name = "gbx-lang"
-description = "gbxmesh: a linguagem declarativa .gbx."
+description = "gbxmesh: the .gbx language and the assembly from model to complete GLB."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
