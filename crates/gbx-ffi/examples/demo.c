@@ -2,7 +2,7 @@
  *
  * Compilar e rodar:
  *   gcc -I crates/gbx-ffi/include crates/gbx-ffi/examples/demo.c \
- *       -L target/release -lgbxmesh -o out/tmp/demo
+ *       -L target/release -lgbxmesh_c -o out/tmp/demo
  */
 #include <stdio.h>
 #include <stdlib.h>

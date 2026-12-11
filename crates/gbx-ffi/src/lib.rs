@@ -20,6 +20,12 @@
 //!    outro lado é "deu nulo", o que não ajuda ninguém a consertar um `.gbx`.
 //!
 //! O cabeçalho é `include/gbxmesh.h`, escrito à mão e conferido por teste.
+//!
+//! A biblioteca se chama `gbxmesh_c`, não `gbxmesh`, porque o módulo Python
+//! precisa do nome `gbxmesh`: é ele que decide o nome da função de
+//! inicialização que o interpretador procura. Com os dois iguais, as duas
+//! bibliotecas se sobrescrevem na pasta de saída — em silêncio, e o segundo
+//! `cargo build` decide qual sobra.
 
 use std::cell::RefCell;
 use std::ffi::{c_char, CStr, CString};

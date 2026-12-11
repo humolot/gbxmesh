@@ -84,7 +84,7 @@ contra a biblioteca compartilhada.
 ```sh
 cargo build --release -p gbx-ffi
 gcc -O2 -I crates/gbx-ffi/include crates/gbx-ffi/examples/demo.c \
-    -L target/release -lgbxmesh -o out/tmp/demo
+    -L target/release -lgbxmesh_c -o out/tmp/demo
 PATH="$PWD/target/release:$PATH" ./out/tmp/demo
 ```
 
@@ -107,3 +107,42 @@ A biblioteca compartilhada tem 2,8 MB.
 Há ainda um teste que compara os símbolos exportados pelo `lib.rs` com o que
 o cabeçalho declara. Cabeçalho escrito à mão sai de sincronia em silêncio, e
 o sintoma — um símbolo que não resolve ao ligar — aparece longe da causa.
+
+## Módulo Python e wheel — 11 de dezembro de 2026
+
+```sh
+cargo build --release -p gbx-py
+cp target/release/gbxmesh.dll out/py/gbxmesh.pyd      # .so no Linux e no macOS
+python crates/gbx-py/examples/elenco.py
+python tools/empacotar_wheel.py
+pip install --no-deps --no-index --target out/wheeltest dist/gbxmesh-0.1.0-*.whl
+```
+
+O exemplo gera cinco corpos variando só números, e confere a propriedade que
+o morph usa:
+
+```
+gbxmesh 0.1.0 — paralelo: True
+  guarda       888 tri  altura medida 1.88 m  7.4 cabeças
+  corredora    888 tri  altura medida 1.65 m  7.4 cabeças
+  contador     888 tri  altura medida 1.71 m  7.4 cabeças
+  garoto       888 tri  altura medida 1.33 m  6.2 cabeças
+  gigante      888 tri  altura medida 2.17 m  8.5 cabeças
+
+5 corpos, 540 vértices cada — a mesma malha
+```
+
+Os números batem com os do elenco feito em `.gbx`, o que era de esperar: é o
+mesmo núcleo.
+
+A wheel sai com 835 KB, instala por `pip` sem rede e sem dependências, e o
+módulo importado dela constrói, exporta GLB e renderiza. A instalação do
+teste foi em `--target out/wheeltest`, para não mexer no ambiente Python da
+máquina.
+
+**O que a wheel NÃO resolve:** ela serve a plataforma que a construiu, e só.
+Distribuição de verdade — Windows, macOS, Linux manylinux, várias
+arquiteturas — é maturin com uma matriz de CI, e este repositório não tem CI
+nenhum. O empacotador aqui usa só a biblioteca padrão do Python, de propósito:
+seria estranho que a ferramenta de empacotar quebrasse a promessa de não
+instalar nada.

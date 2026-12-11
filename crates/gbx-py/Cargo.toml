@@ -1,0 +1,26 @@
+[package]
+name = "gbx-py"
+description = "gbxmesh: módulo Python sobre o núcleo Rust."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "gbxmesh"
+crate-type = ["cdylib"]
+
+[dependencies]
+gbx-core = { path = "../gbx-core" }
+gbx-mesh = { path = "../gbx-mesh" }
+gbx-graph = { path = "../gbx-graph", default-features = false }
+gbx-io = { path = "../gbx-io" }
+gbx-lang = { path = "../gbx-lang", default-features = false }
+gbx-render = { path = "../gbx-render", default-features = false }
+gbx-body = { path = "../gbx-body", default-features = false }
+serde_json = { workspace = true }
+pyo3 = { version = "0.23", features = ["extension-module", "abi3-py39"] }
+
+[features]
+default = ["parallel"]
+parallel = ["gbx-graph/parallel", "gbx-lang/parallel", "gbx-render/parallel", "gbx-body/parallel"]
