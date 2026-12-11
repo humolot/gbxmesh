@@ -1,62 +1,62 @@
 <!doctype html>
 <meta charset="utf-8">
-<title>gbxmesh — editor de nós</title>
+<title>gbxmesh — node editor</title>
 <style>
   :root { color-scheme: dark; --fundo:#15171c; --caixa:#1e2128; --linha:#2c313b;
-          --texto:#d8dce4; --fraco:#8b93a3; --tom:#7fb3ff; --erro:#e8766b; }
+          --texto:#d8dce4; --weak:#8b93a3; --tom:#7fb3ff; --erro:#e8766b; }
   * { box-sizing: border-box; }
   body { margin:0; font:13px/1.5 ui-monospace,Consolas,monospace; background:var(--fundo);
          color:var(--texto); height:100vh; display:grid; grid-template-columns:1fr 480px; }
-  #tela { position:relative; overflow:auto; }
-  #lado { border-left:1px solid var(--linha); display:flex; flex-direction:column; min-width:0; }
+  #canvas { position:relative; overflow:auto; }
+  #side { border-left:1px solid var(--linha); display:flex; flex-direction:column; min-width:0; }
   h1 { font-size:13px; font-weight:600; margin:0; padding:10px 12px; border-bottom:1px solid var(--linha); }
-  h1 small { color:var(--fraco); font-weight:400; }
+  h1 small { color:var(--weak); font-weight:400; }
   .no { position:absolute; background:var(--caixa); border:1px solid var(--linha);
         border-radius:6px; min-width:150px; max-width:260px; cursor:grab; user-select:none; }
   .no.sel { border-color:var(--tom); }
   .no h2 { margin:0; padding:5px 9px; font-size:12px; border-bottom:1px solid var(--linha);
            display:flex; justify-content:space-between; gap:8px; }
   .no h2 b { color:var(--tom); font-weight:600; }
-  .no h2 i { color:var(--fraco); font-style:normal; font-size:11px; }
-  .no ul { margin:0; padding:5px 9px; list-style:none; color:var(--fraco); font-size:11px; }
+  .no h2 i { color:var(--weak); font-style:normal; font-size:11px; }
+  .no ul { margin:0; padding:5px 9px; list-style:none; color:var(--weak); font-size:11px; }
   .no li { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
-  #previa { padding:10px; border-bottom:1px solid var(--linha); }
-  #previa img { width:100%; border-radius:6px; background:#0f1115; display:block; }
-  #estado { padding:6px 12px; font-size:11px; color:var(--fraco); border-bottom:1px solid var(--linha);
+  #preview { padding:10px; border-bottom:1px solid var(--linha); }
+  #preview img { width:100%; border-radius:6px; background:#0f1115; display:block; }
+  #status { padding:6px 12px; font-size:11px; color:var(--weak); border-bottom:1px solid var(--linha);
             white-space:pre-wrap; min-height:26px; }
-  #estado.ruim { color:var(--erro); }
+  #estado.bad { color:var(--erro); }
   textarea { flex:1; width:100%; border:0; background:#13151a; color:var(--texto);
              font:12px/1.55 ui-monospace,Consolas,monospace; padding:10px; resize:none; outline:none; }
-  #barra { padding:8px 10px; display:flex; gap:8px; align-items:center; border-top:1px solid var(--linha); }
+  #bar { padding:8px 10px; display:flex; gap:8px; align-items:center; border-top:1px solid var(--linha); }
   button, select { background:var(--caixa); color:var(--texto); border:1px solid var(--linha);
                    border-radius:5px; padding:4px 10px; font:inherit; cursor:pointer; }
   button:hover { border-color:var(--tom); }
 </style>
 
-<div id="tela"><svg id="fios"></svg></div>
+<div id="canvas"><svg id="wires"></svg></div>
 
-<div id="lado">
-  <h1>gbxmesh <small>— editor de nós</small></h1>
-  <div id="previa"><img id="imagem" alt="prévia"></div>
-  <div id="estado">carregando…</div>
-  <textarea id="fonte" spellcheck="false"></textarea>
-  <div id="barra">
-    <button id="gravar">Gravar</button>
-    <select id="vista">
-      <option value="3q">três quartos</option>
-      <option value="front">frente</option>
-      <option value="right">direita</option>
-      <option value="top">topo</option>
-      <option value="game">jogo</option>
+<div id="side">
+  <h1>gbxmesh <small>— node editor</small></h1>
+  <div id="preview"><img id="image" alt="preview"></div>
+  <div id="status">loading…</div>
+  <textarea id="source" spellcheck="false"></textarea>
+  <div id="bar">
+    <button id="save">Save</button>
+    <select id="view">
+      <option value="3q">three-quarter</option>
+      <option value="front">front</option>
+      <option value="right">right</option>
+      <option value="top">top</option>
+      <option value="game">game</option>
     </select>
-    <span id="conta" style="margin-left:auto;color:var(--fraco)"></span>
+    <span id="count" style="margin-left:auto;color:var(--weak)"></span>
   </div>
 </div>
 
 <script>
 const $ = id => document.getElementById(id);
-const tela = $("tela"), fios = $("fios"), area = $("fonte");
+const tela = $("canvas"), fios = $("wires"), area = $("source");
 
 // --- o modelo como nós -------------------------------------------------
 //
@@ -221,37 +221,37 @@ function atualizar() {
 
 async function construir() {
   const fonte = area.value;
-  const vista = $("vista").value;
-  $("estado").textContent = "construindo…";
-  $("estado").className = "";
+  const vista = $("view").value;
+  $("status").textContent = "building…";
+  $("status").className = "";
   try {
     const r = await fetch("/render?view=" + vista, { method: "POST", body: fonte });
     const tipo = r.headers.get("content-type") || "";
     if (!tipo.startsWith("image/")) {
-      $("estado").textContent = await r.text();
-      $("estado").className = "ruim";
+      $("status").textContent = await r.text();
+      $("status").className = "bad";
       return;
     }
     const b = await r.blob();
-    $("imagem").src = URL.createObjectURL(b);
+    $("image").src = URL.createObjectURL(b);
     const j = await (await fetch("/inspecionar", { method: "POST", body: fonte })).json();
-    if (j.erro) { $("estado").textContent = j.erro; $("estado").className = "ruim"; return; }
-    $("estado").textContent = `${j.triangulos.toLocaleString("pt-BR")} triângulos, ${j.partes.length} partes`;
-      $("conta").textContent = `${blocosDesenhados.length} nós`;
+    if (j.error) { $("status").textContent = j.error; $("status").className = "bad"; return; }
+    $("status").textContent = `${j.triangles.toLocaleString("en-US")} triangles, ${j.parts.length} parts`;
+      $("count").textContent = `${blocosDesenhados.length} nodes`;
   } catch (e) {
-    $("estado").textContent = String(e);
-    $("estado").className = "ruim";
+    $("status").textContent = String(e);
+    $("status").className = "bad";
   }
 }
 
 area.addEventListener("input", atualizar);
-$("vista").addEventListener("change", construir);
-$("gravar").onclick = async () => {
+$("view").addEventListener("change", construir);
+$("save").onclick = async () => {
   await fetch("/fonte", { method: "POST", body: area.value });
-  $("estado").textContent = "gravado";
+  $("status").textContent = "saved";
 };
 addEventListener("keydown", e => {
-  if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); $("gravar").click(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); $("save").click(); }
 });
 
 fetch("/fonte").then(r => r.text()).then(t => { area.value = t; atualizar(); });

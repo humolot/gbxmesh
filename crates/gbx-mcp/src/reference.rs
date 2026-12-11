@@ -31,8 +31,8 @@ fn build_set(a: &Args, ctx: &Context) -> Result<ReferenceSet> {
         .get("references")
         .and_then(Value::as_array)
         .ok_or_else(|| {
-            bad("`references` precisa ser uma lista de {path, view, source} — e `source` é \
-obrigatório: imagem de referência tem dono")
+            bad("`references` must be a list of {path, view, source} — and `source` is \
+required: a reference image has an owner")
         })?;
     if list.is_empty() {
         return Err(bad("`references` is empty"));
@@ -42,8 +42,8 @@ obrigatório: imagem de referência tem dono")
         .get("height_m")
         .and_then(Value::as_f64)
         .ok_or_else(|| {
-            bad("declare `height_m`, a altura real do objeto: silhueta não tem escala, e sem \
-uma medida real nada depois disso está em metros")
+            bad("declare `height_m`, the object's real height: a silhouette has no scale, \
+and without a real measurement nothing after this is in metres")
         })?;
     let tolerance = a.f64_or("tolerance", 0.08);
     let background = a
@@ -60,21 +60,21 @@ uma medida real nada depois disso está em metros")
     for (i, item) in list.iter().enumerate() {
         let get = |k: &str| item.get(k).and_then(Value::as_str);
         let path = get("path")
-            .ok_or_else(|| bad(format!("referência {i}: falta `path`")))?;
+            .ok_or_else(|| bad(format!("reference {i}: `path` is missing")))?;
         let view = get("view")
-            .ok_or_else(|| bad(format!("referência {i}: falta `view` (front, left, back, right, three_quarter, ou `yaw,pitch`)")))?;
+            .ok_or_else(|| bad(format!("reference {i}: `view` is missing (front, left, back, right, three_quarter, or `yaw,pitch`)")))?;
         let source = get("source").unwrap_or("").trim();
         if source.is_empty() {
             return Err(bad(format!(
-                "referência {i} (`{path}`): falta `source`. Declare de onde a imagem veio e sob \
-que licença — vai para o registro de auditoria junto com o SHA-256"
+                "reference {i} (`{path}`): `source` is missing. Declare where the image came \
+from and under what licence — it goes into the audit record with the SHA-256"
             )));
         }
         let label = get("label").unwrap_or(view).to_string();
         let full = ctx.scoped(path)?;
         refs.push(
             ReferenceSet::load(&full, &label, view, source, &o)
-                .map_err(|e| bad(format!("referência {i} (`{path}`): {e}")))?,
+                .map_err(|e| bad(format!("reference {i} (`{path}`): {e}")))?,
         );
     }
     ReferenceSet::new(refs, height).map_err(|e| bad(e.to_string()))
@@ -104,7 +104,7 @@ pub fn inspect(a: &Args, ctx: &Context) -> Result<Output> {
         "width": strip.width(),
         "height": strip.height(),
         "approx_tokens": gbx_render::approx_tokens(&strip),
-        "note": "as máscaras extraídas, para conferir se a extração acertou",
+        "note": "the extracted masks, so you can check whether extraction got it right",
     });
     Ok(Output::json(data).image(strip))
 }
@@ -121,8 +121,8 @@ pub fn palette(a: &Args, ctx: &Context) -> Result<Output> {
     Ok(Output::json(json!({
         "colors": gbx_ref::palette::to_json(&swatches),
         "gbx": gbx_ref::palette::to_gbx(&swatches, prefix),
-        "note": "agrupamento em espaço linear; em sRGB a média de duas cores escuras puxa para \
-o claro e a paleta sai lavada",
+        "note": "clustering in linear space; in sRGB the mean of two dark colours pulls \
+towards light and the palette comes out washed out",
     })))
 }
 
@@ -144,8 +144,8 @@ pub fn hull(a: &Args, ctx: &Context) -> Result<Output> {
             "triangles": mesh.triangle_count(),
             "vertices": mesh.vertex_count(),
         },
-        "warning": "ENVELOPE, não reconstrução: serve de blockout e nunca de entrega final. \
-Silhueta não enxerga concavidade.",
+        "warning": "an ENVELOPE, not a reconstruction: good for blockout and never for a \
+final deliverable. A silhouette cannot see concavity.",
         "image": {
             "width": strip.width(),
             "height": strip.height(),
@@ -225,8 +225,8 @@ pub fn unwrap(a: &Args, ctx: &Context) -> Result<Output> {
         "width": albedo.width(),
         "height": albedo.height(),
         "approx_tokens": gbx_render::approx_tokens(&albedo),
-        "note": "atlas de albedo; nele dá para reconhecer a peça achatada e ver se o \
-desdobramento prestou",
+        "note": "the albedo atlas; in it you can recognize the flattened part and see \
+whether the unwrap was any good",
     });
     Ok(Output::json(data).image(albedo))
 }

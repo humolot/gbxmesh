@@ -10,7 +10,7 @@ outside tool, when, and what remains unverified.
 ## How to repeat it
 
 ```sh
-blender --background --python tools/inspecionar_glb.py -- \
+blender --background --python tools/inspect_glb.py -- \
   out/val/report.json out/val/faisca.glb out/val/morfos.glb
 ```
 
@@ -120,7 +120,7 @@ cause.
 cargo build --release -p gbx-py
 cp target/release/gbxmesh.dll out/py/gbxmesh.pyd      # .so on Linux and macOS
 python crates/gbx-py/examples/cast.py
-python tools/empacotar_wheel.py
+python tools/pack_wheel.py
 pip install --no-deps --no-index --target out/wheeltest dist/gbxmesh-0.1.0-*.whl
 ```
 

@@ -1,6 +1,6 @@
 [package]
 name = "gbx-render"
-description = "gbxmesh: renderizador CPU determinístico — os olhos do agente."
+description = "gbxmesh: a deterministic CPU renderer — the agent's eyes."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

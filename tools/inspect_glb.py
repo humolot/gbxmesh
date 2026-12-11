@@ -1,17 +1,18 @@
-"""Importa um GLB no Blender e relata o que de fato chegou.
+"""Imports a GLB into Blender and reports what actually arrived.
 
-    blender --background --python tools/inspecionar_glb.py -- saida.json arquivo.glb [...]
+    blender --background --python tools/inspect_glb.py -- out.json file.glb [...]
 
-O ponto não é "o arquivo abre". É se o que o motor PROMETEU está lá e
-FUNCIONA: osso com nome, peso em cada vértice, animação que move a malha,
-alvo de morph que a deforma, textura ligada ao material. Um importador aceita
-calado muita coisa incompleta, e o relatório do próprio motor não enxerga
-nada disso — ele descreve o que escreveu, não o que o outro lado leu.
+The point is not "the file opens". It is whether what the engine PROMISED is
+there and WORKS: a bone with its name, a weight on every vertex, an animation
+that moves the mesh, a morph target that deforms it, a texture bound to the
+material. An importer silently accepts a great deal of incomplete work, and
+the engine's own report cannot see any of it — it describes what it wrote,
+not what the other side read.
 
-Um cuidado que custou uma hipótese errada: o importador cria uma icosfera de
-42 vértices como FORMA DE EXIBIÇÃO dos ossos, oculta, na coleção
-`glTF_not_exported`. Contá-la fazia parecer que 42 vértices do modelo tinham
-ficado sem peso. O instrumento é que estava errado, não o arquivo.
+One precaution that cost a wrong hypothesis: the importer creates a 42-vertex
+icosphere as the bones' DISPLAY SHAPE, hidden, in the `glTF_not_exported`
+collection. Counting it made it look as though 42 of the model's vertices had
+been left unweighted. It was the instrument that was wrong, not the file.
 """
 
 import json
@@ -28,7 +29,7 @@ def do_modelo(o):
 
 
 def posicoes(ob, deps):
-    """Posições avaliadas: com modificadores e pose aplicados."""
+    """Evaluated positions: with modifiers and pose applied."""
     aval = ob.evaluated_get(deps)
     m = aval.to_mesh()
     p = [tuple(ob.matrix_world @ v.co) for v in m.vertices]

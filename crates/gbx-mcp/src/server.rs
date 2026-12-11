@@ -324,9 +324,9 @@ impl Server {
                     "protocolVersion": version,
                     "capabilities": {"tools": {"listChanged": false}},
                     "serverInfo": {"name": "gbxmesh", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": "Geometria como código. Metro, Y para cima, frente em +Z. \
-Comece por `list_api`; use `sheet` para olhar e `validate` para medir. Caminhos são relativos ao \
-espaço de trabalho.",
+                    "instructions": "Geometry as code. Metre, Y up, front +Z. \
+Start with `list_api`; use `sheet` to look and `validate` to measure. Paths are relative to the \
+workspace.",
                 }))
             }
             "ping" => Ok(json!({})),
@@ -863,7 +863,7 @@ model standing
         );
         assert_eq!(reply["result"]["isError"], json!(true));
         let msg = reply["result"]["content"][0]["text"].as_str().unwrap();
-        assert!(msg.contains("source") && msg.contains("licença"), "{msg}");
+        assert!(msg.contains("source") && msg.contains("licence"), "{msg}");
 
         // E a altura real também é obrigatória: silhueta não tem escala.
         let (refs, _) = write_references(&dir, ITER_2);

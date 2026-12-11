@@ -1,21 +1,22 @@
-"""Empacota o módulo Python numa wheel, só com a biblioteca padrão.
+"""Packs the Python module into a wheel, using only the standard library.
 
     cargo build --release -p gbx-py
-    python tools/empacotar_wheel.py
+    python tools/pack_wheel.py
 
-Uma wheel é um zip com nome e três arquivos de metadado. Não precisa de
-maturin nem de setuptools para a produzir, e aqui isso importa: a promessa do
-projeto é "sem instalar 1000 coisas", e seria estranho que a ferramenta de
-empacotar a quebrasse.
+A wheel is a zip with a name and three metadata files. Producing one needs
+neither maturin nor setuptools, and here that matters: the project's promise
+is "without installing a thousand things", and it would be strange for the
+packaging tool to break it.
 
-**O que isto NÃO faz**, e a diferença é grande: uma wheel por plataforma, só
-para a máquina que a construiu. Distribuição de verdade — Windows, macOS,
-Linux manylinux, várias arquiteturas — é maturin com uma matriz de CI, e este
-repositório não tem CI nenhum. Isto aqui prova que o módulo empacota e
-instala; não substitui aquilo.
+**What this does NOT do**, and the difference is large: one wheel per
+platform, only for the machine that built it. Real distribution — Windows,
+macOS, Linux manylinux, several architectures — is maturin with a CI matrix,
+and this repository has no CI at all. This proves the module packs and
+installs; it does not replace that.
 
-Como o módulo é compilado contra a ABI estável do Python (`abi3-py39`), a
-mesma wheel serve do 3.9 em diante, o que já evita uma dimensão da matriz.
+Because the module is compiled against Python's stable ABI (`abi3-py39`), the
+same wheel serves 3.9 onwards, which already removes one dimension of the
+matrix.
 """
 
 import base64
@@ -48,7 +49,7 @@ def construido():
         if p.exists():
             return p, final
     raise SystemExit(
-        f"não achei a biblioteca em {saida}. Rode `cargo build --release -p gbx-py` antes."
+        f"could not find the library in {saida}. Run `cargo build --release -p gbx-py` first."
     )
 
 
@@ -65,16 +66,16 @@ def main():
         "Metadata-Version: 2.1\n"
         f"Name: {NOME}\n"
         f"Version: {VERSAO}\n"
-        "Summary: motor de geometria gbxmesh, com o núcleo em Rust\n"
+        "Summary: the gbxmesh geometry engine, with its core in Rust\n"
         "License: MIT\n"
         "Requires-Python: >=3.9\n"
         "Description-Content-Type: text/markdown\n"
         "\n"
-        "Veja `docs/gbx-language.md` no repositório.\n"
+        "See `docs/gbx-language.md` in the repository.\n"
     )
     wheel = (
         "Wheel-Version: 1.0\n"
-        "Generator: gbxmesh/tools/empacotar_wheel.py\n"
+        "Generator: gbxmesh/tools/pack_wheel.py\n"
         "Root-Is-Purelib: false\n"
         f"Tag: {tag}\n"
     )
@@ -96,8 +97,8 @@ def main():
 
     tamanho = destino.stat().st_size
     print(f"{destino}  ({tamanho/1024:.0f} KB)")
-    print(f"módulo: {nome_modulo}  |  tag: {tag}")
-    print(f"python que construiu: {sys.version.split()[0]} em {platform.machine()}")
+    print(f"module: {nome_modulo}  |  tag: {tag}")
+    print(f"built by python: {sys.version.split()[0]} on {platform.machine()}")
 
 
 main()

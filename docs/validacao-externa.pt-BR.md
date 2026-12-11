@@ -10,7 +10,7 @@ verificado por ferramenta de fora, quando, e o que continua sem verificação.
 ## Como repetir
 
 ```sh
-blender --background --python tools/inspecionar_glb.py -- \
+blender --background --python tools/inspect_glb.py -- \
   out/val/relatorio.json out/val/faisca.glb out/val/morfos.glb
 ```
 
@@ -116,7 +116,7 @@ o sintoma — um símbolo que não resolve ao ligar — aparece longe da causa.
 cargo build --release -p gbx-py
 cp target/release/gbxmesh.dll out/py/gbxmesh.pyd      # .so no Linux e no macOS
 python crates/gbx-py/examples/elenco.py
-python tools/empacotar_wheel.py
+python tools/pack_wheel.py
 pip install --no-deps --no-index --target out/wheeltest dist/gbxmesh-0.1.0-*.whl
 ```
 

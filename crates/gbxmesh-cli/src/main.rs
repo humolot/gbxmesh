@@ -29,7 +29,7 @@ const CACHE_DIR: &str = ".gbxcache";
 #[command(
     name = "gbxmesh",
     version,
-    about = "gbxmesh — motor de geometria como código",
+    about = "gbxmesh — a geometry-as-code engine",
     long_about = "gbxmesh builds 3D models from .gbx files, measures what it built, and \
 exports in an indexed format.\n\nConventions: metre, Y up, front at +Z. Every primitive is born \
 centred at the origin; resting on the ground is the `ground` operation."
@@ -449,7 +449,7 @@ fn primitive(c: &Command) -> Result<Mesh> {
         "torus" => prims::torus(*radius, *radius2, *segments, *rings, col),
         "vase" => prims::lathe(&demos::vase_profile(), *segments, col, true).named("vase"),
         other => bail!(
-            "primitiva desconhecida: {other}\ndisponíveis: cube, plane, grid, sphere, icosphere, \
+            "unknown primitive: {other}\navailable: cube, plane, grid, sphere, icosphere, \
 cylinder, cone, frustum, capsule, torus, vase"
         ),
     };
@@ -596,8 +596,8 @@ fn collision_report(source: &Mesh, proxy: &Mesh) -> Option<gbx_remesh::Collision
 /// Monta o conjunto de referências a partir dos argumentos da linha de comando.
 fn reference_set(input: &RefInput) -> Result<gbx_ref::ReferenceSet> {
     if input.source.trim().is_empty() {
-        bail!("--source é obrigatório: imagem de referência tem dono, e a origem vai para o \
-registro de auditoria junto com o SHA-256");
+        bail!("--source is required: a reference image has an owner, and the provenance \
+goes into the audit record with the SHA-256");
     }
     let o = gbx_ref::MaskOptions {
         tolerance: input.tolerance,

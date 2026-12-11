@@ -173,15 +173,14 @@ fn renderizar(fonte: &str, vista: &str) -> Result<Vec<u8>> {
     Ok(gbx_render::render(&malha, &o).to_png())
 }
 
+/// O MESMO relatório que `gbxmesh inspect` imprime.
+///
+/// Esta função montava o seu à mão, com `triangulos`/`partes`, e era a quinta
+/// superfície a fazer isso — a mesma causa do defeito que o módulo wasm tinha.
+/// Reusar `report::of` é o conserto que não volta: não há segundo lugar para
+/// um nome divergir.
 fn inspecionar(fonte: &str) -> Result<serde_json::Value> {
-    let malha = avaliar(fonte)?;
-    Ok(serde_json::json!({
-        "triangulos": malha.triangle_count(),
-        "vertices": malha.vertex_count(),
-        "partes": malha.parts().iter().map(|p| serde_json::json!({
-            "nome": p.name, "triangulos": p.triangle_count(),
-        })).collect::<Vec<_>>(),
-    }))
+    Ok(crate::report::of(&avaliar(fonte)?))
 }
 
 #[cfg(test)]
@@ -193,8 +192,12 @@ mod tests {
     #[test]
     fn inspecting_counts_what_the_engine_built() {
         let v = inspecionar(FONTE).unwrap();
-        assert_eq!(v["triangulos"], 12);
-        assert_eq!(v["partes"][0]["nome"], "caixa");
+        assert_eq!(v["triangles"], 12);
+        assert_eq!(v["parts"][0]["name"], "caixa");
+        // E é o MESMO relatório que `gbxmesh inspect` imprime, não um parecido.
+        // Montar o seu aqui à mão foi o defeito: nomes de campo divergiram e a
+        // página ficou sendo a única que sabia ler o próprio servidor.
+        assert_eq!(v, crate::report::of(&avaliar(FONTE).unwrap()));
     }
 
     #[test]
@@ -259,11 +262,11 @@ mod tests {
 
         let (cab, corpo) = pedir("GET", "/", "");
         assert!(cab.contains("200"));
-        assert!(String::from_utf8_lossy(&corpo).contains("editor de nós"));
+        assert!(String::from_utf8_lossy(&corpo).contains("node editor"));
 
         let (_, corpo) = pedir("POST", "/inspecionar", FONTE);
         let v: serde_json::Value = serde_json::from_slice(&corpo).unwrap();
-        assert_eq!(v["triangulos"], 12);
+        assert_eq!(v["triangles"], 12);
 
         let (cab, png) = pedir("POST", "/render?view=front", FONTE);
         assert!(cab.contains("image/png"), "{cab}");

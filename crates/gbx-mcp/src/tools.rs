@@ -96,8 +96,8 @@ impl Context {
             return Ok(());
         }
         Err(bad(format!(
-            "`{tool}` escreve em disco e este servidor está em modo de leitura; \
-inicie com --allow-write"
+            "`{tool}` writes to disk and this server is in read-only mode; \
+start it with --allow-write"
         )))
     }
 }
@@ -259,7 +259,7 @@ pub fn list_api(_a: &Args, _ctx: &Context) -> Result<Output> {
         "conventions": {
             "length": "meter", "up": "+Y", "front": "+Z",
             "left_of_character": "+X",
-            "primitive_origin": "toda primitiva nasce centrada; apoiar é `ground`",
+            "primitive_origin": "every primitive is born centred; resting it is `ground`",
             "comment": "//",
         },
         "blocks": ["part", "field", "voxel"],
@@ -273,9 +273,9 @@ pub fn list_api(_a: &Args, _ctx: &Context) -> Result<Output> {
         ],
         "modifiers": [
             "move x y z", "scale s | scale x y z", "rotate <axis> <degrees> [about x,y,z]",
-            "mirror <axis>", "material <slot>", "paint <cor> [where <região>]",
-            "drop where <região>", "ground", "center", "standing", "flip", "outward",
-            "weld [tol]", "flat", "smooth [graus]", "pivot x,y,z [parent <name>]",
+            "mirror <axis>", "material <slot>", "paint <colour> [where <region>]",
+            "drop where <region>", "ground", "center", "standing", "flip", "outward",
+            "weld [tol]", "flat", "smooth [degrees]", "pivot x,y,z [parent <name>]",
             "budget <n> [crease=]",
         ],
         "field_shapes": [
