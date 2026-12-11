@@ -231,7 +231,7 @@ pera, orelha de ponta escura, bochecha elétrica, cauda em raio. O personagem da
 Nintendo tem dono; o vocabulário visual, não.
 
 | `gbx-terrain` | Campo de altura por camadas: ruído, domo, queda, platô, degrau e **erosão hidráulica**; máscaras com borda macia; cor por altura e por inclinação |
-| `gbx-rig` | Esqueleto, pesos por distância ao osso com linha de visada, pose na CPU e exportação de skin e animação em glTF |
+| `gbx-rig` | Esqueleto humanoide em três convenções de nome (Unity, Rigify, Mixamo), pesos por distância ao osso, pose na CPU com métrica de qualidade, e exportação de skin e animação em glTF |
 | `gbx-uv` | Desdobramento: segmentação em charts, parametrização conforme por mínimos quadrados esparsos, empacotamento, distorção, sobreposição e densidade de texel |
 | `gbx-bake` | Baking no atlas: albedo, oclusão de ambiente por raio, curvatura, mapa de normal e projeção de referência, com alargamento de borda |
 | `gbx-ref` | Entrada por imagem: máscara com confiança reportada, registro por altura declarada, paleta, casco visual e crítica por IoU, com SHA-256 de procedência |
@@ -243,7 +243,7 @@ Nintendo tem dono; o vocabulário visual, não.
 ## Verificação
 
 ```sh
-cargo test --workspace     # 399 testes
+cargo test --workspace     # 404 testes
 cargo clippy --workspace --all-targets
 ```
 

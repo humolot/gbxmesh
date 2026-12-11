@@ -1108,10 +1108,25 @@ pub fn parse(src: &str) -> Result<Model> {
                     .first()
                     .ok_or_else(|| line.error("`skeleton` precisa de um nome"))?
                     .clone();
-                b.check_pairs(&line, &["humanoid"])?;
+                b.check_pairs(&line, &["humanoid", "naming"])?;
+                // `naming` só faz sentido com `humanoid`: num esqueleto escrito
+                // à mão os nomes são os que o autor escreveu.
+                if line.pair("naming").is_some() && line.pair("humanoid").is_none() {
+                    return Err(line
+                        .error("`naming` precisa de `humanoid=<altura>`; num esqueleto escrito à mão os nomes são os seus")
+                        .into());
+                }
+                let naming = match line.pair("naming") {
+                    None => gbx_rig::Naming::Unity,
+                    Some(n) => gbx_rig::Naming::parse(n).ok_or_else(|| {
+                        line.error(format!(
+                            "convenção desconhecida: `{n}`. Use unity, rigify ou mixamo"
+                        ))
+                    })?,
+                };
                 let skel = match line.pair("humanoid") {
                     None => gbx_rig::Skeleton::default(),
-                    Some(h) => gbx_rig::humanoid(line.number(h)?),
+                    Some(h) => gbx_rig::humanoid_named(line.number(h)?, naming),
                 };
                 b.open = Some(Open::Skeleton(SkeletonBlock { name, skel }));
             }

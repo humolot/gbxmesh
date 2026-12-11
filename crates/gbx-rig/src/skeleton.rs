@@ -204,66 +204,340 @@ pub fn skin_matrices(skel: &Skeleton, pose: &Pose) -> Vec<Xform> {
         .collect()
 }
 
+/// Qual convenção de nome de osso emitir.
+///
+/// Nome de osso não é enfeite: é o que faz um personagem cair num rig que já
+/// existe sem ninguém renomear nada. A Unity casa o Humanoid pelos nomes dela,
+/// o Blender espera o metarig do Rigify, e metade dos pacotes de animação
+/// prontos vem com os nomes do Mixamo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Naming {
+    /// `Hips`, `LeftUpperArm`, `LeftToes`. O que o Humanoid da Unity casa.
+    Unity,
+    /// Metarig do Rigify, do Blender: `spine`, `upper_arm.L`, `toe.L`.
+    ///
+    /// A cadeia da coluna do metarig tem SETE ossos (`spine` a `spine.006`) e
+    /// a nossa tem cinco. Os nomes emitidos são os semanticamente certos, não
+    /// os contíguos: `spine`, `spine.001`, `spine.003` (peito), `spine.004`
+    /// (pescoço), `spine.006` (cabeça). Pular `.002` e `.005` parece estranho
+    /// e é o que faz o retarget acertar — um subconjunto de um rig retargeta,
+    /// um osso no lugar errado não.
+    Rigify,
+    /// `mixamorig:Hips`, `mixamorig:LeftForeArm`, `mixamorig:LeftToeBase`.
+    Mixamo,
+}
+
+impl Naming {
+    pub fn parse(s: &str) -> Option<Naming> {
+        match s.to_ascii_lowercase().as_str() {
+            "unity" => Some(Naming::Unity),
+            "rigify" => Some(Naming::Rigify),
+            "mixamo" => Some(Naming::Mixamo),
+            _ => None,
+        }
+    }
+}
+
+/// Um osso canônico, independente de convenção.
+///
+/// A geração produz estes; a convenção só decide como escrevê-los. Assim um
+/// esqueleto novo custa uma linha na tabela, e não um gerador por motor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bone {
+    Hips,
+    Spine,
+    Chest,
+    Neck,
+    Head,
+    Shoulder,
+    UpperArm,
+    LowerArm,
+    Hand,
+    UpperLeg,
+    LowerLeg,
+    Foot,
+    Toes,
+}
+
+/// Lado do corpo. `None` para os ossos do meio.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+}
+
+/// Escreve o nome de um osso na convenção pedida.
+pub fn bone_name(bone: Bone, side: Option<Side>, naming: Naming) -> String {
+    use Bone::*;
+    use Naming::*;
+    let esquerda = side == Some(Side::Left);
+    match naming {
+        Unity => {
+            let lado = match side {
+                None => "",
+                Some(Side::Left) => "Left",
+                Some(Side::Right) => "Right",
+            };
+            let nucleo = match bone {
+                Hips => "Hips",
+                Spine => "Spine",
+                Chest => "Chest",
+                Neck => "Neck",
+                Head => "Head",
+                Shoulder => "Shoulder",
+                UpperArm => "UpperArm",
+                LowerArm => "LowerArm",
+                Hand => "Hand",
+                UpperLeg => "UpperLeg",
+                LowerLeg => "LowerLeg",
+                Foot => "Foot",
+                Toes => "Toes",
+            };
+            format!("{lado}{nucleo}")
+        }
+        Rigify => {
+            let sufixo = if side.is_none() {
+                ""
+            } else if esquerda {
+                ".L"
+            } else {
+                ".R"
+            };
+            let nucleo = match bone {
+                Hips => "spine",
+                Spine => "spine.001",
+                Chest => "spine.003",
+                Neck => "spine.004",
+                Head => "spine.006",
+                Shoulder => "shoulder",
+                UpperArm => "upper_arm",
+                LowerArm => "forearm",
+                Hand => "hand",
+                UpperLeg => "thigh",
+                LowerLeg => "shin",
+                Foot => "foot",
+                Toes => "toe",
+            };
+            format!("{nucleo}{sufixo}")
+        }
+        Mixamo => {
+            let lado = match side {
+                None => "",
+                Some(Side::Left) => "Left",
+                Some(Side::Right) => "Right",
+            };
+            let nucleo = match bone {
+                Hips => "Hips",
+                Spine => "Spine",
+                Chest => "Spine1",
+                Neck => "Neck",
+                Head => "Head",
+                Shoulder => "Shoulder",
+                UpperArm => "Arm",
+                LowerArm => "ForeArm",
+                Hand => "Hand",
+                UpperLeg => "UpLeg",
+                LowerLeg => "Leg",
+                Foot => "Foot",
+                Toes => "ToeBase",
+            };
+            format!("mixamorig:{lado}{nucleo}")
+        }
+    }
+}
+
 /// Esqueleto humanoide com os nomes que o Humanoid da Unity espera.
 ///
 /// Os nomes são o que faz o mapeamento automático funcionar; a hierarquia e
 /// uma pose em T são o resto. **Não verifiquei em Unity** — não tenho Unity
 /// aqui —, então isto é "nomeado segundo a documentação", não "testado".
 pub fn humanoid(height: f64) -> Skeleton {
+    humanoid_named(height, Naming::Unity)
+}
+
+/// Esqueleto humanoide na convenção de nomes pedida.
+///
+/// Mesma geometria, nomes diferentes. A pose é em T, os `.L` ficam em X
+/// positivo (a esquerda de quem encara +Z) e a hierarquia é a que os três
+/// motores esperam.
+///
+/// **Não verificado nos motores.** Os nomes vêm da documentação de cada um;
+/// nenhum deles existe nesta máquina para conferir.
+pub fn humanoid_named(height: f64, naming: Naming) -> Skeleton {
+    use Bone::*;
     let h = height.max(0.1);
     let mut s = Skeleton::default();
     let p = |x: f64, y: f64, z: f64| V3::new(x * h, y * h, z * h);
+    let n = |b: Bone, lado: Option<Side>| bone_name(b, lado, naming);
 
-    let hips = s.add("Hips", None, p(0.0, 0.53, 0.0), p(0.0, 0.60, 0.0));
-    let spine = s.add("Spine", Some(hips), p(0.0, 0.60, 0.0), p(0.0, 0.68, 0.0));
-    let chest = s.add("Chest", Some(spine), p(0.0, 0.68, 0.0), p(0.0, 0.78, 0.0));
-    let neck = s.add("Neck", Some(chest), p(0.0, 0.82, 0.0), p(0.0, 0.88, 0.0));
-    s.add("Head", Some(neck), p(0.0, 0.88, 0.0), p(0.0, 0.97, 0.0));
+    let hips = s.add(&n(Hips, None), None, p(0.0, 0.53, 0.0), p(0.0, 0.60, 0.0));
+    let spine = s.add(
+        &n(Spine, None),
+        Some(hips),
+        p(0.0, 0.60, 0.0),
+        p(0.0, 0.68, 0.0),
+    );
+    let chest = s.add(
+        &n(Chest, None),
+        Some(spine),
+        p(0.0, 0.68, 0.0),
+        p(0.0, 0.78, 0.0),
+    );
+    let neck = s.add(
+        &n(Neck, None),
+        Some(chest),
+        p(0.0, 0.82, 0.0),
+        p(0.0, 0.88, 0.0),
+    );
+    s.add(
+        &n(Head, None),
+        Some(neck),
+        p(0.0, 0.88, 0.0),
+        p(0.0, 0.97, 0.0),
+    );
 
-    for (lado, sx) in [("Left", 1.0), ("Right", -1.0)] {
+    for lado in [Side::Left, Side::Right] {
+        let sx = if lado == Side::Left { 1.0 } else { -1.0 };
+        let l = Some(lado);
         let ombro = s.add(
-            &format!("{lado}Shoulder"),
+            &n(Shoulder, l),
             Some(chest),
             p(0.03 * sx, 0.80, 0.0),
             p(0.09 * sx, 0.80, 0.0),
         );
         let braco = s.add(
-            &format!("{lado}UpperArm"),
+            &n(UpperArm, l),
             Some(ombro),
             p(0.09 * sx, 0.80, 0.0),
             p(0.22 * sx, 0.80, 0.0),
         );
         let antebraco = s.add(
-            &format!("{lado}LowerArm"),
+            &n(LowerArm, l),
             Some(braco),
             p(0.22 * sx, 0.80, 0.0),
             p(0.34 * sx, 0.80, 0.0),
         );
         s.add(
-            &format!("{lado}Hand"),
+            &n(Hand, l),
             Some(antebraco),
             p(0.34 * sx, 0.80, 0.0),
             p(0.41 * sx, 0.80, 0.0),
         );
 
         let coxa = s.add(
-            &format!("{lado}UpperLeg"),
+            &n(UpperLeg, l),
             Some(hips),
             p(0.08 * sx, 0.53, 0.0),
             p(0.08 * sx, 0.29, 0.0),
         );
         let perna = s.add(
-            &format!("{lado}LowerLeg"),
+            &n(LowerLeg, l),
             Some(coxa),
             p(0.08 * sx, 0.29, 0.0),
             p(0.08 * sx, 0.06, 0.0),
         );
-        s.add(
-            &format!("{lado}Foot"),
+        let pe = s.add(
+            &n(Foot, l),
             Some(perna),
             p(0.08 * sx, 0.06, 0.0),
             p(0.08 * sx, 0.02, 0.09),
         );
+        s.add(
+            &n(Toes, l),
+            Some(pe),
+            p(0.08 * sx, 0.02, 0.09),
+            p(0.08 * sx, 0.01, 0.15),
+        );
     }
     s
+}
+
+#[cfg(test)]
+mod nomes {
+    use super::*;
+
+    /// A GEOMETRIA é a mesma nas três convenções: só os nomes mudam. Um
+    /// esqueleto que muda de forma com o nome seria dois esqueletos.
+    #[test]
+    fn the_convention_changes_names_and_nothing_else() {
+        let u = humanoid_named(1.8, Naming::Unity);
+        for conv in [Naming::Rigify, Naming::Mixamo] {
+            let o = humanoid_named(1.8, conv);
+            assert_eq!(o.len(), u.len(), "{conv:?}");
+            for (a, b) in u.joints.iter().zip(&o.joints) {
+                assert_eq!(a.head, b.head, "{conv:?}");
+                assert_eq!(a.tail, b.tail, "{conv:?}");
+                assert_eq!(a.parent, b.parent, "{conv:?}");
+                assert_ne!(a.name, b.name, "{conv:?} repetiu o nome da Unity");
+            }
+        }
+    }
+
+    /// Os nomes que cada motor procura, escritos como eles procuram. Errar uma
+    /// letra aqui custa o retarget inteiro, e é o único motivo de esta tabela
+    /// existir.
+    #[test]
+    fn the_names_are_the_ones_each_engine_looks_for() {
+        let esperado = [
+            (Naming::Unity, ["Hips", "Chest", "LeftUpperArm", "RightLowerLeg", "LeftToes"]),
+            (Naming::Rigify, ["spine", "spine.003", "upper_arm.L", "shin.R", "toe.L"]),
+            (
+                Naming::Mixamo,
+                [
+                    "mixamorig:Hips",
+                    "mixamorig:Spine1",
+                    "mixamorig:LeftArm",
+                    "mixamorig:RightLeg",
+                    "mixamorig:LeftToeBase",
+                ],
+            ),
+        ];
+        for (conv, nomes) in esperado {
+            let s = humanoid_named(1.7, conv);
+            for n in nomes {
+                assert!(
+                    s.index_of(n).is_some(),
+                    "{conv:?} não tem `{n}`; tem: {:?}",
+                    s.joints.iter().map(|j| &j.name).collect::<Vec<_>>()
+                );
+            }
+        }
+    }
+
+    /// `.L` fica em X positivo: é a esquerda de quem encara +Z, que é a
+    /// convenção do motor inteiro. Trocar os lados dá um personagem que anda
+    /// de costas para a animação.
+    #[test]
+    fn the_left_side_is_at_positive_x() {
+        for conv in [Naming::Unity, Naming::Rigify, Naming::Mixamo] {
+            let s = humanoid_named(1.8, conv);
+            let esq = s.index_of(&bone_name(Bone::Hand, Some(Side::Left), conv)).unwrap();
+            let dir = s.index_of(&bone_name(Bone::Hand, Some(Side::Right), conv)).unwrap();
+            assert!(s.joints[esq].head.x > 0.0, "{conv:?}");
+            assert!(s.joints[dir].head.x < 0.0, "{conv:?}");
+        }
+    }
+
+    /// A hierarquia é a que os três esperam: mão pende do antebraço, que pende
+    /// do braço, que pende do ombro, que pende do peito.
+    #[test]
+    fn the_chain_hangs_the_way_a_retarget_expects() {
+        let s = humanoid_named(1.8, Naming::Rigify);
+        let cadeia = ["hand.L", "forearm.L", "upper_arm.L", "shoulder.L", "spine.003"];
+        for par in cadeia.windows(2) {
+            let filho = s.index_of(par[0]).unwrap();
+            let pai = s.index_of(par[1]).unwrap();
+            assert_eq!(s.joints[filho].parent, Some(pai), "{par:?}");
+        }
+        // E o quadril é a raiz, sempre.
+        assert_eq!(s.joints[s.index_of("spine").unwrap()].parent, None);
+    }
+
+    #[test]
+    fn parse_accepts_the_three_and_refuses_the_rest() {
+        assert_eq!(Naming::parse("rigify"), Some(Naming::Rigify));
+        assert_eq!(Naming::parse("MIXAMO"), Some(Naming::Mixamo));
+        assert_eq!(Naming::parse("Unity"), Some(Naming::Unity));
+        assert_eq!(Naming::parse("blender"), None);
+    }
 }

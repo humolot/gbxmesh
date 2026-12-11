@@ -22,4 +22,4 @@ pub mod skeleton;
 
 pub use bind::{bind, measure_pose, pose_mesh, PoseReport, BindOptions, BindReport, Skin, MAX_INFLUENCES};
 pub use gltf::{skin_data, Clip};
-pub use skeleton::{humanoid, skin_matrices, Joint, Pose, Skeleton};
+pub use skeleton::{bone_name, humanoid, humanoid_named, skin_matrices, Bone, Naming, Side, Joint, Pose, Skeleton};

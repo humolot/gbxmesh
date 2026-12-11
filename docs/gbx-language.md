@@ -402,7 +402,7 @@ clip acena
 
 | Instrução | Efeito |
 | --- | --- |
-| `skeleton <nome> [humanoid=<altura>]` | Abre o bloco. Com `humanoid=`, já vem com os nomes do Humanoid da Unity |
+| `skeleton <nome> [humanoid=<altura>] [naming=unity\|rigify\|mixamo]` | Abre o bloco. Com `humanoid=`, já vem pronto |
 | `joint <nome> <cabeça> <ponta> [<pai>]` | Um osso. O pai tem de estar declarado **antes** |
 | `rig <esqueleto> influences= falloff= reach= sight= smooth= self=` | Calcula os pesos sobre a malha final |
 | `rigid <parte> <osso>` | Peça que não deforma: segue um osso inteira |
@@ -411,6 +411,33 @@ clip acena
 ```sh
 gbxmesh render models/faisca.gbx -o out/pose.png --pose acena@1.0
 ```
+
+### Convenção de nome de osso
+
+Nome de osso não é enfeite: é o que faz o personagem cair num rig que já existe
+sem ninguém renomear nada.
+
+```gbx
+skeleton ossos humanoid=1.8 naming=rigify
+```
+
+| | quadril | peito | braço | antebraço | dedão do pé |
+| --- | --- | --- | --- | --- | --- |
+| `unity` | `Hips` | `Chest` | `LeftUpperArm` | `LeftLowerArm` | `LeftToes` |
+| `rigify` | `spine` | `spine.003` | `upper_arm.L` | `forearm.L` | `toe.L` |
+| `mixamo` | `mixamorig:Hips` | `mixamorig:Spine1` | `mixamorig:LeftArm` | `mixamorig:LeftForeArm` | `mixamorig:LeftToeBase` |
+
+Mesma geometria nas três, só o nome muda. 21 ossos, pose em T, `.L` em X
+positivo — a esquerda de quem encara +Z.
+
+A cadeia da coluna do metarig do Rigify tem **sete** ossos e a nossa tem cinco.
+Os nomes emitidos são os semanticamente certos, não os contíguos: `spine`,
+`spine.001`, `spine.003`, `spine.004`, `spine.006`. Pular o `.002` e o `.005`
+parece estranho e é o que faz o retarget acertar — um subconjunto de um rig
+retargeta, um osso no lugar errado não.
+
+**Não verificado nos motores.** Os nomes vêm da documentação de cada um;
+nenhum dos três existe nesta máquina para conferir.
 
 **A ponta do osso não é enfeite.** Os pesos saem da distância ao SEGMENTO
 cabeça-ponta; medir ao ponto faria o antebraço inteiro ser puxado pelo cotovelo
