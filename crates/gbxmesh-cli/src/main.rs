@@ -69,6 +69,10 @@ enum Command {
     /// Renderiza uma vista do modelo.
     Render {
         model: PathBuf,
+        /// `<morph>@<peso>`, repetível. Aplica os alvos como um motor
+        /// aplicaria: soma dos deltas pelos pesos.
+        #[arg(long)]
+        morph: Vec<String>,
         #[arg(short, long)]
         out: PathBuf,
         /// front, left, back, right, three_quarter, top, game, ou `yaw,pitch`.
@@ -409,6 +413,88 @@ cylinder, cone, frustum, capsule, torus, vase"
     Ok(if *ground { m.on_ground() } else { m })
 }
 
+/// Calcula os alvos de morph contra a malha que de fato saiu.
+///
+/// O delta é por vértice, na ordem da malha. Se o pipeline mexeu nela depois
+/// do corpo — orçamento, solda do modelo, qualquer operação que mude a
+/// contagem — o delta deixa de valer, e aplicá-lo mesmo assim não daria erro
+/// em lugar nenhum: o modelo abriria e o personagem se contorceria.
+///
+/// Então a função COMPARA antes: reconstrói o corpo base e confere que ele é
+/// a malha exportada, vértice a vértice. Quando não é, devolve nada e diz por
+/// quê — um morph a menos é um aborrecimento, um morph errado é um defeito
+/// que ninguém liga ao corpo.
+fn build_morphs(
+    final_mesh: &Mesh,
+    set: &gbx_lang::MorphSet,
+) -> (Vec<gbx_io::gltf::MorphData>, serde_json::Value) {
+    let (base, _) = set.base.build();
+    if base.vertex_count() != final_mesh.vertex_count() {
+        return (
+            Vec::new(),
+            serde_json::json!({
+                "applied": false,
+                "why": format!(
+                    "a malha exportada tem {} vértices e o corpo base {}: alguma operação \
+                     depois do `body` mudou a malha, e o delta deixaria de valer",
+                    final_mesh.vertex_count(),
+                    base.vertex_count()
+                ),
+            }),
+        );
+    }
+    let fora = base
+        .positions()
+        .iter()
+        .zip(final_mesh.positions())
+        .any(|(a, b)| (0..3).any(|k| (a[k] - b[k]).abs() > 1e-4));
+    if fora {
+        return (
+            Vec::new(),
+            serde_json::json!({
+                "applied": false,
+                "why": "a malha exportada tem a mesma contagem do corpo base mas outras \
+                        posições: o corpo foi transformado depois, e o delta ficaria torto",
+            }),
+        );
+    }
+    let mut saida = Vec::new();
+    let mut resumo = Vec::new();
+    for (nome, corpo) in &set.variants {
+        let (m, _) = corpo.build();
+        if m.vertex_count() != base.vertex_count() {
+            continue;
+        }
+        let deltas: Vec<[f32; 3]> = m
+            .positions()
+            .iter()
+            .zip(base.positions())
+            .map(|(a, b)| [a[0] - b[0], a[1] - b[1], a[2] - b[2]])
+            .collect();
+        let maior = deltas
+            .iter()
+            .map(|d| (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt())
+            .fold(0.0f32, f32::max);
+        resumo.push(serde_json::json!({
+            "morph": nome,
+            "max_move_m": (maior as f64 * 1000.0).round() / 1000.0,
+        }));
+        saida.push(gbx_io::gltf::MorphData {
+            name: nome.clone(),
+            positions: deltas,
+        });
+    }
+    (
+        saida,
+        serde_json::json!({
+            "applied": true,
+            "targets": resumo,
+            "note": "a solda do exportador fica DESLIGADA com morph: o delta é por vértice \
+                     na ordem da malha, e soldar reordenaria a lista",
+        }),
+    )
+}
+
 /// Desenha a textura autoral: desdobra, assa a cor de vértice como fundo e
 /// pinta os decalques por cima.
 ///
@@ -443,6 +529,7 @@ fn write_all(
     formats: &[Format],
     skin: Option<&gbx_io::gltf::SkinData>,
     textures: &[gbx_io::gltf::TextureData],
+    morphs: &[gbx_io::gltf::MorphData],
 ) -> Result<Vec<(String, usize)>> {
     std::fs::create_dir_all(out).with_context(|| format!("não consegui criar {}", out.display()))?;
     let mut artifacts = Vec::new();
@@ -456,6 +543,7 @@ fn write_all(
                 let o = gbx_io::gltf::GlbOptions {
                     skin: s.cloned(),
                     textures: textures.to_vec(),
+                    morphs: morphs.to_vec(),
                     ..Default::default()
                 };
                 gbx_io::write_glb(mesh, &path, &o)
@@ -670,6 +758,13 @@ fn main() -> Result<()> {
                     )
                 }
             };
+            let (morphs, morph_report) = match &parsed.morphs {
+                None => (Vec::new(), None),
+                Some(set) => {
+                    let (m, rel) = build_morphs(&mesh_final, set);
+                    (m, Some(rel))
+                }
+            };
             let artifacts = write_all(
                 &mesh_final,
                 out,
@@ -677,6 +772,7 @@ fn main() -> Result<()> {
                 &formats,
                 rig.as_ref().map(|(d, _, _)| d),
                 &texturas,
+                &morphs,
             )?;
 
             // Saídas nomeadas além de `model`: níveis de detalhe e colisão. Cada
@@ -742,6 +838,9 @@ fn main() -> Result<()> {
             let mut man = manifest::build(&stem, &parsed, &entries, &reports);
             if let Some(tr) = texture_report {
                 man["texture"] = tr;
+            }
+            if let Some(mr) = morph_report {
+                man["morphs"] = mr;
             }
             let (man_path, man_bytes) = manifest::write(out, &stem, &man)?;
 
@@ -855,6 +954,7 @@ fn main() -> Result<()> {
 
         Command::Render {
             model,
+            morph,
             out,
             view,
             style,
@@ -876,6 +976,45 @@ fn main() -> Result<()> {
                     pose_model(&parsed, &ev.mesh, spec.as_str())?.with_smooth_normals(50.0)
                 }
             };
+            // Alvos de morph, aplicados como um motor aplicaria: a soma dos
+            // deltas pelos pesos. Reconstruir a variante direto daria uma
+            // imagem mais bonita e testaria outra coisa — o que embarca no
+            // glTF é o delta, então é o delta que a prévia tem de mostrar.
+            let mesh = if morph.is_empty() {
+                mesh
+            } else {
+                let set = parsed
+                    .morphs
+                    .as_ref()
+                    .context("o modelo não declara nenhum morph")?;
+                let (alvos, _) = build_morphs(&mesh, set);
+                let mut pos: Vec<gbx_core::V3> =
+                    (0..mesh.vertex_count()).map(|i| mesh.vertex(i)).collect();
+                for pedido in morph {
+                    let (nome, peso) = match pedido.split_once('@') {
+                        None => (pedido.as_str(), 1.0),
+                        Some((n, w)) => (n, w.parse::<f64>().unwrap_or(1.0)),
+                    };
+                    let alvo = alvos
+                        .iter()
+                        .find(|a| a.name == nome)
+                        .with_context(|| {
+                            format!(
+                                "morph desconhecido: `{nome}`. O modelo tem {}",
+                                alvos
+                                    .iter()
+                                    .map(|a| a.name.as_str())
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            )
+                        })?;
+                    for (p, d) in pos.iter_mut().zip(&alvo.positions) {
+                        *p += gbx_core::V3::new(d[0] as f64, d[1] as f64, d[2] as f64) * peso;
+                    }
+                }
+                mesh.with_positions(&pos).with_smooth_normals(50.0)
+            };
+
             // O render refaz a textura quando o modelo declara uma.
             //
             // É caro — desdobrar e assar de novo a cada prévia — mas a
@@ -1203,7 +1342,7 @@ fn main() -> Result<()> {
                     let names: Vec<&str> = demos::CATALOG.iter().map(|(n, _)| *n).collect();
                     format!("modelo desconhecido: {name}\ndisponíveis: {}", names.join(", "))
                 })?;
-                let artifacts = write_all(&mesh, out, name, &formats, None, &[])?;
+                let artifacts = write_all(&mesh, out, name, &formats, None, &[], &[])?;
                 print_json(&report::with_artifacts(report::of(&mesh), &artifacts));
             }
         }

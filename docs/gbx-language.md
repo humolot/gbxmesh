@@ -832,6 +832,43 @@ Os anéis extras **pioraram** tudo, e custavam cento e noventa e dois
 triângulos. A mistura linear colapsa numa faixa em volta da junta, e anel a
 mais dentro dessa faixa é só mais superfície para dobrar sobre si mesma.
 
+### `morph`: alvos de deformação no glTF
+
+```gbx
+body figura h=1.78 sides=14
+  shoulders 1.04
+  morph forte    shoulders=1.4 chest=1.32 arm=1.35
+  morph magro    chest=0.78 waist=0.68 arm=0.74
+  morph caricato head=1.9 arm=0.8 leg=0.78
+```
+
+Cada `morph` é a mesma ficha com alguns valores trocados. O que vai para o
+glTF **não é uma malha por variante**: é a diferença entre cada uma e a base,
+vértice a vértice, como `targets` da primitiva, com os nomes em
+`extras.targetNames` e os pesos iniciais em zero — o modelo abre na forma base.
+
+Isso só funciona porque a ordem dos vértices do corpo depende das contagens e
+nunca das medidas. Dois corpos de tamanhos opostos têm a mesma malha, ponto a
+ponto, e é essa propriedade que transforma "outra ficha" em "alvo de morph".
+
+**A solda do exportador fica desligada quando há morph**, pela mesma razão que
+com skin: o delta é por vértice na ordem da malha, e soldar reordenaria a
+lista por baixo.
+
+E há uma guarda antes de calcular qualquer delta: o motor reconstrói o corpo
+base e confere, vértice a vértice, que ele é a malha exportada. Se alguma
+operação depois do `body` mexeu nela — orçamento, outra solda, qualquer coisa
+que mude a contagem — os morphs são **descartados e o manifesto diz por quê**.
+Um morph a menos é um aborrecimento; um morph errado não dá erro em lugar
+nenhum: o modelo abre e o personagem se contorce.
+
+Só um corpo do modelo pode ter morphs, porque o glTF liga os alvos a uma
+malha.
+
+Para ver: `gbxmesh render modelo.gbx --morph forte@1 --morph magro@0.3`. A
+prévia soma os deltas pelos pesos, que é o que um motor faz — reconstruir a
+variante direto daria uma imagem mais bonita e testaria outra coisa.
+
 ### O relatório
 
 | campo | o que diz |

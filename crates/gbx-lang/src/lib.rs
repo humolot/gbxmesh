@@ -185,6 +185,18 @@ pub struct Model {
     pub part_names: Vec<String>,
     /// O rig, quando o modelo declara um.
     pub rig: Option<Rig>,
+    /// Alvos de morph declarados num bloco `body`.
+    ///
+    /// Guardados como ESPECIFICAÇÃO, não como malha: o delta só pode ser
+    /// calculado na hora de exportar, contra a malha que de fato saiu.
+    pub morphs: Option<MorphSet>,
+}
+
+/// Um corpo base e as variantes dele.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MorphSet {
+    pub base: gbx_body::Body,
+    pub variants: Vec<(String, gbx_body::Body)>,
 }
 
 /// Esqueleto, parâmetros de pesagem e animações de um modelo.
@@ -299,11 +311,13 @@ const TEXTURE_VERBS: &[&str] = &["decal"];
 struct BodyBlock {
     name: String,
     spec: gbx_body::Body,
+    /// Nome e proporções de cada variante, na ordem declarada.
+    morphs: Vec<(String, gbx_body::Proportions)>,
 }
 
 const BODY_VERBS: &[&str] = &[
     "head", "neck", "shoulders", "chest", "waist", "hips", "arm", "leg", "depth", "sleeve",
-    "trouser", "skin", "hair", "shirt", "trousers", "shoes", "naming",
+    "trouser", "skin", "hair", "shirt", "trousers", "shoes", "naming", "morph",
 ];
 
 /// Bloco `cloth`.
@@ -444,6 +458,7 @@ struct Builder {
     hidden: std::collections::BTreeSet<String>,
     skeletons: BTreeMap<String, gbx_rig::Skeleton>,
     clips: Vec<ClipCru>,
+    morphs: Option<MorphSet>,
     rig: Option<(String, gbx_rig::BindOptions)>,
 }
 
@@ -979,6 +994,30 @@ impl Builder {
             }
             Open::Body(bb) => {
                 let name = bb.name;
+                if !bb.morphs.is_empty() {
+                    if self.morphs.is_some() {
+                        return Err(fail(format!(
+                            "`{name}` declara morph e outro corpo já declarou: o glTF liga os \
+                             alvos a UMA malha, então só um corpo do modelo pode tê-los"
+                        )));
+                    }
+                    self.morphs = Some(MorphSet {
+                        base: bb.spec.clone(),
+                        variants: bb
+                            .morphs
+                            .iter()
+                            .map(|(n, p)| {
+                                (
+                                    n.clone(),
+                                    gbx_body::Body {
+                                        proportions: *p,
+                                        ..bb.spec.clone()
+                                    },
+                                )
+                            })
+                            .collect(),
+                    });
+                }
                 // O esqueleto do corpo entra na lista: um corpo paramétrico
                 // sem esqueleto obrigaria o autor a escrever à mão um que já
                 // existe e que tem de combinar com as proporções.
@@ -1232,6 +1271,46 @@ impl Builder {
             "shirt" => bb.spec.palette.shirt = self.color(line, &w[0])?,
             "trousers" => bb.spec.palette.trousers = self.color(line, &w[0])?,
             "shoes" => bb.spec.palette.shoes = self.color(line, &w[0])?,
+            // `morph <nome> <par>=<valor> ...`: uma variante da ficha base.
+            //
+            // O que entra no glTF é a DIFERENÇA entre esta malha e a base,
+            // vértice a vértice — e isso só funciona porque a ordem dos
+            // vértices do corpo depende das contagens e nunca das medidas.
+            "morph" => {
+                let nome = w
+                    .first()
+                    .ok_or_else(|| line.error("`morph` precisa de um nome"))?
+                    .clone();
+                if bb.morphs.iter().any(|(n, _)| *n == nome) {
+                    return Err(line
+                        .error(format!("o morph `{nome}` já foi declarado"))
+                        .into());
+                }
+                self.check_pairs(line, &[
+                    "h", "head", "neck", "shoulders", "chest", "waist", "hips", "arm", "leg",
+                    "depth", "sleeve", "trouser",
+                ])?;
+                let mut v = bb.spec.proportions;
+                let num = |k: &str, atual: f64| -> Result<f64> {
+                    Ok(match line.pair(k) {
+                        None => atual,
+                        Some(s) => line.number(s)?,
+                    })
+                };
+                v.height = num("h", v.height)?.clamp(0.2, 20.0);
+                v.head = num("head", v.head)?.clamp(0.2, 4.0);
+                v.neck = num("neck", v.neck)?.clamp(0.2, 4.0);
+                v.shoulders = num("shoulders", v.shoulders)?.clamp(0.3, 3.0);
+                v.chest = num("chest", v.chest)?.clamp(0.3, 3.0);
+                v.waist = num("waist", v.waist)?.clamp(0.3, 3.0);
+                v.hips = num("hips", v.hips)?.clamp(0.3, 3.0);
+                v.arm = num("arm", v.arm)?.clamp(0.2, 4.0);
+                v.leg = num("leg", v.leg)?.clamp(0.2, 4.0);
+                v.depth = num("depth", v.depth)?.clamp(0.2, 2.0);
+                v.sleeve = num("sleeve", v.sleeve)?.clamp(0.0, 1.0);
+                v.trouser = num("trouser", v.trouser)?.clamp(0.0, 1.0);
+                bb.morphs.push((nome, v));
+            }
             "naming" => {
                 bb.spec.naming = gbx_rig::Naming::parse(&w[0]).ok_or_else(|| {
                     line.error(format!(
@@ -1484,6 +1563,7 @@ pub fn parse(src: &str) -> Result<Model> {
         skeletons: BTreeMap::new(),
         clips: Vec::new(),
         rig: None,
+        morphs: None,
     };
     // Operações finais sobre o modelo inteiro, na ordem em que aparecem.
     let mut model_ops: Vec<Op> = Vec::new();
@@ -1797,6 +1877,7 @@ pub fn parse(src: &str) -> Result<Model> {
                         },
                         ..Default::default()
                     },
+                    morphs: Vec::new(),
                 }));
             }
 
@@ -2300,6 +2381,7 @@ segunda — abra outra `part`",
         source_hash: ContentHash::of(src.as_bytes()),
         part_names: b.order,
         rig,
+        morphs: b.morphs,
     })
 }
 
@@ -3930,5 +4012,71 @@ model weld
             m.triangle_count() > 0,
             "a peça escondida não pôde ser reaproveitada"
         );
+    }
+    #[test]
+    fn a_body_registers_a_skeleton_under_its_own_name() {
+        // Um corpo paramétrico sem esqueleto obrigaria o autor a escrever à
+        // mão um que já existe e que tem de combinar com as proporções.
+        let m = parse(
+            "\
+body atleta h=1.8 sides=10
+rig atleta
+model weld
+",
+        )
+        .expect("devia compilar");
+        let rig = m.rig.expect("o corpo não registrou esqueleto");
+        assert!(rig.skeleton.len() > 10);
+    }
+
+    #[test]
+    fn morph_variants_inherit_the_base_and_override_only_what_they_name() {
+        let m = parse(
+            "\
+body figura h=1.8 sides=10
+  shoulders 1.3
+  morph pesado waist=1.6
+model weld
+",
+        )
+        .expect("devia compilar");
+        let set = m.morphs.expect("sem morphs");
+        assert_eq!(set.variants.len(), 1);
+        let (nome, corpo) = &set.variants[0];
+        assert_eq!(nome, "pesado");
+        // Herdou os ombros largos da base...
+        assert_eq!(corpo.proportions.shoulders, set.base.proportions.shoulders);
+        // ...e mudou só a cintura.
+        assert_eq!(corpo.proportions.waist, 1.6);
+        assert_ne!(corpo.proportions.waist, set.base.proportions.waist);
+    }
+
+    #[test]
+    fn two_bodies_with_morphs_are_refused_with_the_reason() {
+        // O glTF liga os alvos a UMA malha. Aceitar dois e usar um só seria
+        // silêncio no lugar de erro.
+        let e = fails(
+            "\
+body a h=1.8
+  morph x waist=1.4
+body b h=1.6
+  morph y waist=0.7
+model weld
+",
+        );
+        assert!(e.contains("UMA malha"), "a mensagem não explica: {e}");
+    }
+
+    #[test]
+    fn a_duplicate_morph_name_is_caught() {
+        let e = fails(
+            "\
+body a h=1.8
+  morph x waist=1.4
+  morph x waist=0.7
+model weld
+",
+        );
+        assert!(e.contains("já foi declarado"), "{e}");
     }
 }

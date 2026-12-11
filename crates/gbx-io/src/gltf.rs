@@ -58,6 +58,13 @@ pub struct GlbOptions {
     /// **skin** e a solda é DESLIGADA: os pesos são por vértice, e soldar
     /// mudaria a lista deles por baixo.
     pub skin: Option<SkinData>,
+    /// Alvos de morph, em DELTA de posição sobre a malha dada.
+    ///
+    /// Com algum alvo presente a solda é DESLIGADA, pela mesma razão que com
+    /// skin: o delta é por vértice, na ordem da malha de entrada, e soldar
+    /// reordenaria a lista por baixo. Um delta aplicado ao vértice errado não
+    /// dá erro em lugar nenhum — o modelo abre e o personagem se contorce.
+    pub morphs: Vec<MorphData>,
     /// Texturas de cor base, por slot de material.
     ///
     /// O PNG vai DENTRO do GLB, como `bufferView` e `image`. Arquivo solto ao
@@ -65,6 +72,14 @@ pub struct GlbOptions {
     /// espera um arquivo, e um caminho relativo que valia na máquina de quem
     /// exportou não vale na de quem importa.
     pub textures: Vec<TextureData>,
+}
+
+/// Um alvo de morph: o deslocamento de cada vértice em relação à malha base.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MorphData {
+    pub name: String,
+    /// Um delta por vértice da malha, na mesma ordem.
+    pub positions: Vec<[f32; 3]>,
 }
 
 /// Uma textura a embutir.
@@ -113,6 +128,7 @@ impl Default for GlbOptions {
             include_color: true,
             generator: format!("gbxmesh {}", env!("CARGO_PKG_VERSION")),
             skin: None,
+            morphs: Vec::new(),
             textures: Vec::new(),
             metallic: 0.0,
             roughness: 0.85,
@@ -216,10 +232,13 @@ pub fn to_glb(mesh: &Mesh, o: &GlbOptions) -> Result<Vec<u8>> {
     // Com skin, NÃO solda: os pesos são indexados por vértice da malha que
     // entrou, e soldar trocaria a lista por baixo deles. Quem quiser malha
     // soldada solda ANTES de calcular os pesos.
-    let welded = match (o.weld_tolerance, &o.skin) {
-        (_, Some(_)) => mesh.clone(),
-        (Some(tol), None) => mesh.welded(tol),
-        (None, None) => mesh.clone(),
+    // Solda desligada quando há skin OU morph: os dois guardam dado POR
+    // VÉRTICE na ordem da malha de entrada, e soldar reordena a lista por
+    // baixo sem avisar ninguém.
+    let welded = match (o.weld_tolerance, &o.skin, o.morphs.is_empty()) {
+        (_, Some(_), _) | (_, _, false) => mesh.clone(),
+        (Some(tol), None, true) => mesh.welded(tol),
+        (None, None, true) => mesh.clone(),
     };
     if let Some(s) = &o.skin {
         if s.joints.len() != welded.vertex_count() {
@@ -388,15 +407,57 @@ pub fn to_glb(mesh: &Mesh, o: &GlbOptions) -> Result<Vec<u8>> {
             },
         };
 
-        meshes.push(json!({
-            "name": part.name,
-            "primitives": [{
-                "attributes": Value::Object(attributes),
-                "indices": idx_acc,
-                "material": material,
-                "mode": 4,
-            }],
-        }));
+        // Alvos de morph desta primitiva.
+        //
+        // Cada parte do glTF é um subconjunto de vértices da malha, com sua
+        // própria numeração; `origem` é o que leva de volta ao índice
+        // original, que é onde o delta mora.
+        let mut alvos: Vec<Value> = Vec::new();
+        for m in &o.morphs {
+            if m.positions.len() != welded.vertex_count() {
+                continue;
+            }
+            let deltas: Vec<[f32; 3]> = origem
+                .iter()
+                .map(|&i| m.positions[i as usize])
+                .collect();
+            let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+            for d in &deltas {
+                for k in 0..3 {
+                    lo[k] = lo[k].min(d[k]);
+                    hi[k] = hi[k].max(d[k]);
+                }
+            }
+            let flat: Vec<f32> = deltas.iter().flatten().copied().collect();
+            let view = blob.view(&f32_bytes(&flat), Some(TARGET_ARRAY_BUFFER));
+            let acc = accessors.len();
+            accessors.push(accessor(view, COMP_F32, n, "VEC3", false, Some((lo, hi))));
+            alvos.push(json!({ "POSITION": acc }));
+        }
+
+        let mut primitiva = Map::new();
+        primitiva.insert("attributes".into(), Value::Object(attributes));
+        primitiva.insert("indices".into(), json!(idx_acc));
+        primitiva.insert("material".into(), json!(material));
+        primitiva.insert("mode".into(), json!(4));
+        if !alvos.is_empty() {
+            primitiva.insert("targets".into(), json!(alvos));
+        }
+        let mut malha = Map::new();
+        malha.insert("name".into(), json!(part.name));
+        malha.insert("primitives".into(), json!([Value::Object(primitiva)]));
+        if !alvos.is_empty() {
+            // Pesos iniciais em zero: o modelo abre na forma base.
+            malha.insert("weights".into(), json!(vec![0.0f64; alvos.len()]));
+            // `targetNames` em `extras` é convenção, não parte do formato —
+            // mas é o que Blender, three.js e os visualizadores leem. Sem
+            // isso os alvos aparecem como "Key 0", "Key 1".
+            malha.insert(
+                "extras".into(),
+                json!({ "targetNames": o.morphs.iter().map(|m| &m.name).collect::<Vec<_>>() }),
+            );
+        }
+        meshes.push(Value::Object(malha));
         let mut node = Map::new();
         node.insert("name".into(), json!(part.name));
         node.insert("mesh".into(), json!(meshes.len() - 1));
@@ -885,5 +946,88 @@ mod skin_binary {
         assert!(doc.get("images").is_none());
         assert!(doc.get("textures").is_none());
         assert!(doc.get("samplers").is_none());
+    }
+    #[test]
+    fn morph_targets_carry_names_and_start_at_zero() {
+        let m = gbx_mesh::prims::cube(1.0, 1.0, 1.0, gbx_core::Srgb::WHITE);
+        let n = m.vertex_count();
+        let o = GlbOptions {
+            morphs: vec![
+                MorphData {
+                    name: "alto".into(),
+                    positions: vec![[0.0, 0.5, 0.0]; n],
+                },
+                MorphData {
+                    name: "largo".into(),
+                    positions: vec![[0.3, 0.0, 0.0]; n],
+                },
+            ],
+            ..Default::default()
+        };
+        let (doc, _) = unpack_glb(&to_glb(&m, &o).unwrap()).unwrap();
+        let malha = &doc["meshes"][0];
+        let alvos = malha["primitives"][0]["targets"].as_array().unwrap();
+        assert_eq!(alvos.len(), 2);
+        // Pesos em zero: o modelo abre na forma base, não numa mistura.
+        assert_eq!(malha["weights"], serde_json::json!([0.0, 0.0]));
+        // `targetNames` é convenção e não parte do formato, mas é o que os
+        // visualizadores leem. Sem isso os alvos viram "Key 0" e "Key 1".
+        assert_eq!(
+            malha["extras"]["targetNames"],
+            serde_json::json!(["alto", "largo"])
+        );
+        // E o acessor do alvo traz min/max, que o glTF exige em POSITION.
+        let a = &doc["accessors"][alvos[0]["POSITION"].as_u64().unwrap() as usize];
+        assert_eq!(a["type"], "VEC3");
+        assert!(a["min"].is_array() && a["max"].is_array());
+    }
+
+    #[test]
+    fn welding_is_off_when_there_are_morphs() {
+        // O delta é por vértice, na ordem da malha de entrada. Soldar
+        // reordenaria a lista por baixo, e um delta no vértice errado não dá
+        // erro em lugar nenhum: o modelo abre e o personagem se contorce.
+        let m = gbx_mesh::prims::cube(1.0, 1.0, 1.0, gbx_core::Srgb::WHITE);
+        let n = m.vertex_count();
+        let soldado = to_glb(&m, &GlbOptions::default()).unwrap();
+        let com_morph = to_glb(
+            &m,
+            &GlbOptions {
+                morphs: vec![MorphData {
+                    name: "x".into(),
+                    positions: vec![[0.1, 0.0, 0.0]; n],
+                }],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let conta = |b: &[u8]| -> u64 {
+            let (doc, _) = unpack_glb(b).unwrap();
+            let a = doc["meshes"][0]["primitives"][0]["attributes"]["POSITION"]
+                .as_u64()
+                .unwrap() as usize;
+            doc["accessors"][a]["count"].as_u64().unwrap()
+        };
+        assert_eq!(conta(&com_morph), n as u64, "a malha com morph foi soldada");
+        assert!(
+            conta(&soldado) <= conta(&com_morph),
+            "a solda normal devia reduzir ou manter"
+        );
+    }
+
+    #[test]
+    fn a_morph_of_the_wrong_length_is_skipped_not_misapplied() {
+        // Delta com contagem errada aplicado mesmo assim seria o pior caso:
+        // nada reclama e o personagem sai torto.
+        let m = gbx_mesh::prims::cube(1.0, 1.0, 1.0, gbx_core::Srgb::WHITE);
+        let o = GlbOptions {
+            morphs: vec![MorphData {
+                name: "torto".into(),
+                positions: vec![[0.1, 0.0, 0.0]; 3],
+            }],
+            ..Default::default()
+        };
+        let (doc, _) = unpack_glb(&to_glb(&m, &o).unwrap()).unwrap();
+        assert!(doc["meshes"][0]["primitives"][0].get("targets").is_none());
     }
 }

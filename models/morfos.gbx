@@ -1,0 +1,24 @@
+// Um corpo, cinco controles.
+//
+// O que vai para o glTF não é cinco malhas: é a DIFERENÇA entre cada variante
+// e a base, vértice a vértice. Isso só funciona porque a ordem dos vértices do
+// corpo depende das contagens e nunca das medidas — dois corpos de tamanhos
+// opostos têm a mesma malha, ponto a ponto.
+meta title "Morfos"
+meta note "Alvos de morph no glTF; pesos comecam em zero, o modelo abre na forma base"
+
+body figura h=1.78 sides=14
+  shoulders 1.04
+  shirt #C9603F
+  trousers #35405C
+  shoes #231F1C
+  skin #DCAE86
+  hair #2B2018
+
+  morph forte    shoulders=1.4 chest=1.32 arm=1.35 waist=1.12
+  morph magro    chest=0.78 waist=0.68 hips=0.84 arm=0.74 leg=0.84
+  morph pesado   chest=1.2 waist=1.55 hips=1.3 leg=1.1
+  morph alto     h=2.05 leg=1.05
+  morph caricato head=1.9 arm=0.8 leg=0.78
+
+model weld
