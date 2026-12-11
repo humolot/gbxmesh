@@ -114,6 +114,20 @@ impl Xform {
             .then(Xform::translate(pivot))
     }
 
+    /// Rotação em torno de um eixo QUALQUER, em graus.
+    ///
+    /// `rotate` só gira em torno de X, Y ou Z, e uma tartaruga 3D precisa
+    /// girar em torno do próprio "para cima" e do próprio "para a esquerda",
+    /// que não são eixos do mundo.
+    #[inline]
+    pub fn rotate_axis(axis: V3, degrees: f64) -> Xform {
+        let a = axis.normalize_or_zero();
+        if a == V3::ZERO {
+            return Xform::IDENTITY;
+        }
+        Xform(DAffine3::from_axis_angle(a, degrees.to_radians()))
+    }
+
     /// A partir de um quatérnio. Serve à animação, que fala em quatérnio.
     #[inline]
     pub fn from_quat(q: glam::DQuat) -> Xform {

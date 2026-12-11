@@ -276,6 +276,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gbx-curve"
+version = "0.1.0"
+dependencies = [
+ "gbx-core",
+ "gbx-mesh",
+ "serde_json",
+]
+
+[[package]]
 name = "gbx-field"
 version = "0.1.0"
 dependencies = [
@@ -286,11 +295,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "gbx-grammar"
+version = "0.1.0"
+dependencies = [
+ "gbx-core",
+ "gbx-curve",
+ "gbx-mesh",
+ "serde_json",
+]
+
+[[package]]
 name = "gbx-graph"
 version = "0.1.0"
 dependencies = [
  "gbx-core",
+ "gbx-curve",
  "gbx-field",
+ "gbx-grammar",
  "gbx-mesh",
  "gbx-remesh",
  "gbx-terrain",
@@ -315,7 +336,9 @@ name = "gbx-lang"
 version = "0.1.0"
 dependencies = [
  "gbx-core",
+ "gbx-curve",
  "gbx-field",
+ "gbx-grammar",
  "gbx-graph",
  "gbx-mesh",
  "gbx-remesh",

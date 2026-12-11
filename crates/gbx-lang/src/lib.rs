@@ -242,7 +242,33 @@ enum Open {
     Terrain(TerrainBlock),
     Skeleton(SkeletonBlock),
     Clip(ClipBlock),
+    Sweep(SweepBlock),
+    Plant(PlantBlock),
 }
+
+/// Bloco `sweep`: perfil, caminho e parâmetros.
+struct SweepBlock {
+    name: String,
+    path: Vec<V3>,
+    profile: Option<gbx_curve::Profile>,
+    to: Option<gbx_curve::Profile>,
+    options: gbx_curve::SweepOptions,
+    color: Srgb,
+}
+
+/// Bloco `plant`: a gramática e a tartaruga.
+struct PlantBlock {
+    name: String,
+    system: gbx_grammar::LSystem,
+    turtle: gbx_grammar::TurtleOptions,
+    mesh: gbx_grammar::PlantMesh,
+}
+
+const SWEEP_VERBS: &[&str] = &["profile", "to", "at", "smooth", "rings", "scale", "twist", "caps", "close"];
+const PLANT_VERBS: &[&str] = &[
+    "axiom", "rule", "iterations", "angle", "step", "radius", "thin", "shorten", "gravity",
+    "sides", "leaf", "smooth",
+];
 
 /// Bloco `skeleton`: acumula ossos.
 struct SkeletonBlock {
@@ -297,6 +323,8 @@ impl Open {
             Open::Terrain(t) => &t.name,
             Open::Skeleton(s) => &s.name,
             Open::Clip(c) => &c.name,
+            Open::Sweep(s) => &s.name,
+            Open::Plant(p) => &p.name,
         }
     }
 }
@@ -759,6 +787,46 @@ impl Builder {
             Open::Skeleton(_) | Open::Clip(_) => {
                 unreachable!("esqueleto e animação saem antes, no ramo acima")
             }
+            Open::Sweep(s) => {
+                let Some(profile) = s.profile else {
+                    return Err(fail(format!(
+                        "a varredura `{}` ficou sem `profile`",
+                        s.name
+                    )));
+                };
+                if s.path.len() < 2 {
+                    return Err(fail(format!(
+                        "a varredura `{}` precisa de pelo menos dois `at`",
+                        s.name
+                    )));
+                }
+                let name = s.name;
+                let node = self.graph.source(Op::Sweep {
+                    path: s.path,
+                    profile: Box::new(profile),
+                    to: s.to.map(Box::new),
+                    options: Box::new(s.options),
+                    color: s.color,
+                })?;
+                let node = self.graph.modify(node, Op::Name(name.clone()))?;
+                (name, node)
+            }
+            Open::Plant(p) => {
+                if p.system.rules.is_empty() {
+                    return Err(fail(format!(
+                        "a planta `{}` ficou sem regra: ela seria só o axioma",
+                        p.name
+                    )));
+                }
+                let name = p.name;
+                let node = self.graph.source(Op::Plant {
+                    system: Box::new(p.system),
+                    turtle: Box::new(p.turtle),
+                    mesh: Box::new(p.mesh),
+                })?;
+                let node = self.graph.modify(node, Op::Name(name.clone()))?;
+                (name, node)
+            }
             Open::Scatter(s) => {
                 let name = s.name;
                 let node = self.graph.add(
@@ -1191,6 +1259,55 @@ pub fn parse(src: &str) -> Result<Model> {
                 o.rigid.push((r[0].clone(), r[1].clone()));
             }
 
+            "sweep" => {
+                b.close_block(line.number)?;
+                let name = r
+                    .first()
+                    .ok_or_else(|| line.error("`sweep` precisa de um nome"))?
+                    .clone();
+                b.check_name(&line, &name)?;
+                b.check_pairs(&line, &["color"])?;
+                let color = match line.pair("color") {
+                    None => Srgb::hex(0x9AA0A6),
+                    Some(c) => b.color(&line, c)?,
+                };
+                b.open = Some(Open::Sweep(SweepBlock {
+                    name,
+                    path: Vec::new(),
+                    profile: None,
+                    to: None,
+                    options: gbx_curve::SweepOptions::default(),
+                    color,
+                }));
+            }
+
+            "plant" => {
+                b.close_block(line.number)?;
+                let name = r
+                    .first()
+                    .ok_or_else(|| line.error("`plant` precisa de um nome"))?
+                    .clone();
+                b.check_name(&line, &name)?;
+                b.check_pairs(&line, &["seed", "color"])?;
+                let bark = match line.pair("color") {
+                    None => Srgb::hex(0x7A5230),
+                    Some(c) => b.color(&line, c)?,
+                };
+                b.open = Some(Open::Plant(PlantBlock {
+                    name,
+                    system: gbx_grammar::LSystem {
+                        seed: line.num_or("seed", 1.0)?.max(0.0) as u64,
+                        rules: Vec::new(),
+                        ..Default::default()
+                    },
+                    turtle: gbx_grammar::TurtleOptions::default(),
+                    mesh: gbx_grammar::PlantMesh {
+                        bark,
+                        ..Default::default()
+                    },
+                }));
+            }
+
             "terrain" => {
                 b.close_block(line.number)?;
                 let name = r
@@ -1364,6 +1481,8 @@ barato: `lod 8000 3000 1000`",
                     // erro de digitação viraria "osso desconhecido" na hora
                     // certa em vez de "modificador desconhecido" no lugar
                     // errado.
+                    Some(Open::Sweep(_)) => SWEEP_VERBS.contains(&verb.as_str()),
+                    Some(Open::Plant(_)) => PLANT_VERBS.contains(&verb.as_str()),
                     Some(Open::Skeleton(_)) => verb == "joint",
                     Some(Open::Clip(_)) => true,
                     _ => false,
@@ -1385,6 +1504,14 @@ barato: `lod 8000 3000 1000`",
                         Some(Open::Terrain(mut tb)) => {
                             terrain_line(&line, &mut tb, &b.meta.palette)?;
                             b.open = Some(Open::Terrain(tb));
+                        }
+                        Some(Open::Sweep(mut sb)) => {
+                            sweep_line(&line, &mut sb, &b.meta.palette)?;
+                            b.open = Some(Open::Sweep(sb));
+                        }
+                        Some(Open::Plant(mut pb)) => {
+                            plant_line(&line, &mut pb, &b.meta.palette)?;
+                            b.open = Some(Open::Plant(pb));
                         }
                         Some(Open::Skeleton(mut sb)) => {
                             joint_line(&line, &mut sb)?;
@@ -1410,6 +1537,8 @@ barato: `lod 8000 3000 1000`",
                         | Some(Open::Terrain(_))
                         | Some(Open::Skeleton(_))
                         | Some(Open::Clip(_))
+                        | Some(Open::Sweep(_))
+                        | Some(Open::Plant(_))
                 ) {
                     let name = b.open.as_ref().expect("acabou de ser testado").name().to_string();
                     b.close_block(line.number)?;
@@ -1939,6 +2068,171 @@ fn scatter_line(line: &Line, s: &mut ScatterBlock) -> Result<()> {
                     "`{other}` não é parâmetro de `scatter`; use count, seed, spacing, \
 size, yaw, sink, slope, tilt ou area"
                 ))
+                .into())
+        }
+    }
+    Ok(())
+}
+
+/// Uma linha dentro de um bloco `sweep`.
+fn sweep_line(
+    line: &Line,
+    sb: &mut SweepBlock,
+    palette: &BTreeMap<String, Srgb>,
+) -> Result<()> {
+    let _ = palette;
+    let verb = line.verb();
+    let w = line.rest().to_vec();
+    let n = |i: usize| -> Result<f64> {
+        let s = w
+            .get(i)
+            .ok_or_else(|| line.error(format!("`{verb}` precisa de um número")))?;
+        Ok(line.number(s)?)
+    };
+    let perfil = |line: &Line, w: &[String]| -> Result<gbx_curve::Profile> {
+        let forma = w
+            .first()
+            .ok_or_else(|| line.error("`profile` precisa de uma forma"))?
+            .to_ascii_lowercase();
+        let num = |i: usize, padrao: f64| -> Result<f64> {
+            match w.get(i) {
+                None => Ok(padrao),
+                Some(s) => Ok(line.number(s)?),
+            }
+        };
+        Ok(match forma.as_str() {
+            "circle" => gbx_curve::Profile::Circle {
+                radius: num(1, 0.1)?,
+                sides: num(2, 12.0)? as usize,
+            },
+            "polygon" => gbx_curve::Profile::Polygon {
+                radius: num(1, 0.1)?,
+                sides: num(2, 4.0)? as usize,
+            },
+            "star" => gbx_curve::Profile::Star {
+                outer: num(1, 0.1)?,
+                inner: num(2, 0.05)?,
+                points: num(3, 5.0)? as usize,
+            },
+            "ribbon" => gbx_curve::Profile::Ribbon {
+                width: num(1, 0.2)?,
+                thickness: num(2, 0.02)?,
+            },
+            outro => {
+                return Err(line
+                    .error(format!(
+                        "perfil `{outro}`: use circle, polygon, star ou ribbon"
+                    ))
+                    .into())
+            }
+        })
+    };
+    match verb.as_str() {
+        "profile" => sb.profile = Some(perfil(line, &w)?),
+        "to" => sb.to = Some(perfil(line, &w)?),
+        "at" => {
+            let p = w
+                .first()
+                .ok_or_else(|| line.error("`at` precisa de um ponto `x,y,z`"))?;
+            sb.path.push(line.vec3(p)?);
+        }
+        "smooth" => sb.options.smooth = n(0)?.clamp(0.0, 64.0) as usize,
+        "rings" => sb.options.rings = n(0)?.clamp(0.0, 4096.0) as usize,
+        "scale" => {
+            let a = n(0)?;
+            let z = match w.get(1) {
+                None => a,
+                Some(s) => line.number(s)?,
+            };
+            sb.options.scale = (a, z);
+        }
+        "twist" => sb.options.twist = n(0)?,
+        "caps" => sb.options.caps = w.first().map(|s| s != "false").unwrap_or(true),
+        "close" => sb.options.closed = w.first().map(|s| s != "false").unwrap_or(true),
+        outro => {
+            return Err(line
+                .error(format!("`{outro}` não é parâmetro de `sweep`"))
+                .into())
+        }
+    }
+    Ok(())
+}
+
+/// Uma linha dentro de um bloco `plant`.
+fn plant_line(
+    line: &Line,
+    pb: &mut PlantBlock,
+    palette: &BTreeMap<String, Srgb>,
+) -> Result<()> {
+    let verb = line.verb();
+    let w = line.rest().to_vec();
+    let n = |i: usize| -> Result<f64> {
+        let s = w
+            .get(i)
+            .ok_or_else(|| line.error(format!("`{verb}` precisa de um número")))?;
+        Ok(line.number(s)?)
+    };
+    match verb.as_str() {
+        "axiom" => {
+            pb.system.axiom = w
+                .first()
+                .ok_or_else(|| line.error("`axiom` precisa de uma cadeia"))?
+                .clone()
+        }
+        // `rule F -> FF[+F][-F]`, e `|` separa alternativas com peso igual.
+        "rule" => {
+            let simbolo = w
+                .first()
+                .ok_or_else(|| line.error("`rule` precisa do símbolo"))?;
+            let c = simbolo.chars().next().unwrap_or(' ');
+            if simbolo.chars().count() != 1 {
+                return Err(line
+                    .error(format!("`{simbolo}` não é um símbolo só"))
+                    .into());
+            }
+            let seta = w
+                .get(1)
+                .map(|s| s == "->" || s == "=>")
+                .unwrap_or(false);
+            if !seta {
+                return Err(line.error("escreva `rule <símbolo> -> <corpo>`").into());
+            }
+            let corpo = w[2..].join(" ");
+            let partes: Vec<&str> = corpo.split('|').map(|s| s.trim()).collect();
+            if partes.is_empty() || partes[0].is_empty() {
+                return Err(line.error("a regra ficou sem corpo").into());
+            }
+            let mut regra = gbx_grammar::Rule::new(c, partes[0]);
+            for p in &partes[1..] {
+                regra = regra.or(1.0, p);
+            }
+            pb.system.rules.push(regra);
+        }
+        "iterations" => pb.system.iterations = n(0)?.clamp(0.0, 16.0) as usize,
+        "angle" => pb.turtle.angle = n(0)?,
+        "step" => pb.turtle.step = n(0)?,
+        "radius" => pb.turtle.radius = n(0)?,
+        "thin" => pb.turtle.thin = n(0)?,
+        "shorten" => pb.turtle.shorten = n(0)?,
+        "gravity" => pb.turtle.gravity = n(0)?.clamp(0.0, 1.0),
+        "sides" => pb.mesh.sides = n(0)?.clamp(3.0, 32.0) as usize,
+        "smooth" => pb.mesh.smooth = n(0)?.clamp(0.0, 16.0) as usize,
+        "leaf" => {
+            pb.mesh.leaf_size = n(0)?.max(0.0);
+            if let Some(c) = line.pair("color") {
+                pb.mesh.leaf = match palette.get(c) {
+                    Some(v) => *v,
+                    None => Srgb::parse(c)
+                        .ok_or_else(|| line.error(format!("cor desconhecida: `{c}`")))?,
+                };
+            }
+            if let Some(d) = w.get(1) {
+                pb.mesh.leaf_from_depth = line.number(d)?.max(0.0) as usize;
+            }
+        }
+        outro => {
+            return Err(line
+                .error(format!("`{outro}` não é parâmetro de `plant`"))
                 .into())
         }
     }

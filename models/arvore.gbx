@@ -1,0 +1,41 @@
+// Dois geradores da fase 9 num arquivo.
+//
+// A ÁRVORE é um L-system: o que se escreve é a regra, e a geometria sai de
+// aplicá-la cinco vezes. Nenhum dos galhos foi escolhido à mão.
+//
+// O CHIFRE é uma varredura: um perfil levado por uma curva, afinando e
+// torcendo. Empilhar primitivas daria a mesma silhueta com costura em cada
+// junta.
+meta title "Arvore e chifre"
+meta note "L-system com tartaruga 3D; varredura com transporte paralelo"
+palette casca #6B4A2E
+palette folha #4E9E3E
+palette osso  #E8DFC8
+
+// `A` é um BROTO, não um pedaço de tronco. A cada passo ele vira um segmento
+// mais três brotos — e é assim que a árvore cresce em LARGURA e não só em
+// altura. A primeira versão usava `F -> FF[...]`, que dobra o tronco a cada
+// iteração: deu um poste de sete metros com galhos minúsculos.
+plant arvore seed=7 color=casca
+  axiom A
+  rule A -> F[&+AL][&-AL][^/AL] | F[&-AL][^+AL][/AL] | FF[&+AL][^-AL]
+  iterations 5
+  angle 32
+  step 0.80
+  radius 0.10
+  thin 0.80
+  shorten 0.76
+  gravity 0.20
+  sides 6
+  leaf 0.30 2 color=folha
+
+sweep chifre color=osso
+  profile circle 0.09 10
+  at 2.4,0,0
+  at 2.55,0.35,0.05
+  at 2.85,0.62,0.22
+  at 3.25,0.72,0.52
+  at 3.50,0.58,0.85
+  smooth 10
+  scale 1 0.08
+  twist 220

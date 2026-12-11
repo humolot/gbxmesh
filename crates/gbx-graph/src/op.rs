@@ -48,6 +48,21 @@ pub enum Op {
     Lathe { profile: Vec<V2>, segments: usize, color: Srgb, cap: bool },
     /// Telhado de quatro águas com beiral virado.
     Roof { options: Box<prims::RoofOptions>, color: Srgb },
+    /// Perfil varrido ao longo de um caminho.
+    Sweep {
+        path: Vec<V3>,
+        profile: Box<gbx_curve::Profile>,
+        /// Segundo perfil: com ele a varredura vira interpolação de forma.
+        to: Option<Box<gbx_curve::Profile>>,
+        options: Box<gbx_curve::SweepOptions>,
+        color: Srgb,
+    },
+    /// Planta por L-system.
+    Plant {
+        system: Box<gbx_grammar::LSystem>,
+        turtle: Box<gbx_grammar::TurtleOptions>,
+        mesh: Box<gbx_grammar::PlantMesh>,
+    },
     Tube { path: Vec<V3>, radius: Vec<f64>, sides: usize, color: Srgb },
     /// Campo de distância malhado em banda estreita.
     ///
@@ -110,8 +125,8 @@ impl Op {
         match self {
             Cube { .. } | Plane { .. } | Grid { .. } | Sphere { .. } | Icosphere { .. }
             | Cylinder { .. } | Cone { .. } | Frustum { .. } | Capsule { .. } | Torus { .. }
-            | Lathe { .. } | Tube { .. } | Roof { .. } | Field { .. } | Voxels { .. }
-            | Terrain { .. } => {
+            | Lathe { .. } | Tube { .. } | Roof { .. } | Sweep { .. } | Plant { .. }
+            | Field { .. } | Voxels { .. } | Terrain { .. } => {
                 Arity::Source
             }
             Join => Arity::Variadic,
@@ -157,6 +172,8 @@ impl Op {
             Collide { .. } => "collide",
             Join => "join",
             Roof { .. } => "roof",
+            Sweep { .. } => "sweep",
+            Plant { .. } => "plant",
             Terrain { .. } => "terrain",
             Scatter { .. } => "scatter",
         }
@@ -294,6 +311,30 @@ impl Op {
                     .f64(color.g)
                     .f64(color.b);
             }
+            Sweep { path, profile, to, options, color } => {
+                h.str("sweep").usize(path.len());
+                for p in path {
+                    h.f64(p.x).f64(p.y).f64(p.z);
+                }
+                profile.hash_into(h);
+                match to {
+                    None => {
+                        h.str("sem-destino");
+                    }
+                    Some(p) => {
+                        h.str("destino");
+                        p.hash_into(h);
+                    }
+                }
+                options.hash_into(h);
+                col(h, color);
+            }
+            Plant { system, turtle, mesh } => {
+                h.str("plant");
+                system.hash_into(h);
+                turtle.hash_into(h);
+                mesh.hash_into(h);
+            }
             Terrain { spec } => spec.hash_into(h),
             Scatter { options, name } => {
                 let o = options.as_ref();
@@ -423,6 +464,15 @@ impl Op {
                 prims::torus(*major, *minor, *segments, *sides, *color)
             }
             Roof { options, color } => prims::roof(options, *color),
+            Sweep { path, profile, to, options, color } => match to {
+                None => gbx_curve::sweep(path, profile, options, *color),
+                Some(z) => gbx_curve::loft(path, profile, z, options, *color),
+            },
+            Plant { system, turtle, mesh } => {
+                let (cadeia, _) = system.expand();
+                let (segs, folhas) = gbx_grammar::grow(&cadeia, turtle);
+                gbx_grammar::mesh_plant(&segs, &folhas, mesh)
+            }
             Lathe { profile, segments, color, cap } => {
                 prims::lathe(profile, *segments, *color, *cap)
             }
@@ -550,6 +600,20 @@ impl Op {
                 "size": [options.width, options.depth, options.height],
                 "curve": options.curve, "lift": options.lift, "flare": options.flare,
                 "color": col(color),
+            }),
+            Sweep { path, profile, to, options, color } => json!({
+                "points": path.len(),
+                "profile": profile.to_json(),
+                "to": to.as_ref().map(|p| p.to_json()),
+                "smooth": options.smooth,
+                "scale": [options.scale.0, options.scale.1],
+                "twist": options.twist,
+                "color": col(color),
+            }),
+            Plant { system, turtle, mesh } => json!({
+                "system": system.to_json(),
+                "turtle": turtle.to_json(),
+                "mesh": mesh.to_json(),
             }),
             Terrain { spec } => spec.to_json(),
             Scatter { options, name } => json!({
