@@ -284,4 +284,4 @@ conhecida — que excede 1-Lipschitz em formas alongadas.
 
 ## Licença
 
-MIT.
+MIT — veja [`LICENSE`](LICENSE).

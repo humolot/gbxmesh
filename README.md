@@ -325,4 +325,4 @@ the engine running in a browser tab.
 
 ## Licence
 
-MIT.
+MIT — see [`LICENSE`](LICENSE).
