@@ -245,7 +245,21 @@ enum Open {
     Sweep(SweepBlock),
     Plant(PlantBlock),
     Cloth(ClothBlock),
+    Tiles(TilesBlock),
 }
+
+/// Bloco `tiles`.
+struct TilesBlock {
+    name: String,
+    spec: gbx_wfc::Grid,
+    /// A malha de cada peça, na MESMA ordem das peças.
+    ///
+    /// A operação é variádica e casa peça com entrada pelo índice: as duas
+    /// listas crescem juntas ou o kit monta a geometria errada calada.
+    nodes: Vec<gbx_graph::NodeId>,
+}
+
+const TILES_VERBS: &[&str] = &["tile", "edge", "fix"];
 
 /// Bloco `cloth`.
 struct ClothBlock {
@@ -338,6 +352,7 @@ impl Open {
             Open::Sweep(s) => &s.name,
             Open::Plant(p) => &p.name,
             Open::Cloth(c) => &c.name,
+            Open::Tiles(t) => &t.name,
         }
     }
 }
@@ -824,6 +839,23 @@ impl Builder {
                 let node = self.graph.modify(node, Op::Name(name.clone()))?;
                 (name, node)
             }
+            Open::Tiles(t) => {
+                if t.spec.tiles.is_empty() {
+                    return Err(fail(format!(
+                        "o kit `{}` não declarou peça nenhuma",
+                        t.name
+                    )));
+                }
+                let name = t.name;
+                let node = self.graph.add(
+                    Op::Tiles {
+                        spec: Box::new(t.spec),
+                    },
+                    &t.nodes,
+                )?;
+                let node = self.graph.modify(node, Op::Name(name.clone()))?;
+                (name, node)
+            }
             Open::Cloth(c) => {
                 let name = c.name;
                 let node = self.graph.source(Op::Cloth {
@@ -1007,6 +1039,105 @@ impl Builder {
         }
         if self.parts.contains_key(name) || self.open.as_ref().is_some_and(|b| b.name() == name) {
             return Err(line.error(format!("parte `{name}` já existe")).into());
+        }
+        Ok(())
+    }
+
+    /// Uma linha dentro de um bloco `tiles`.
+    fn tiles_line(&mut self, line: &Line, tb: &mut TilesBlock) -> Result<()> {
+        let verb = line.verb();
+        let w = line.rest().to_vec();
+        match verb.as_str() {
+            "tile" => {
+                let nome = w
+                    .first()
+                    .ok_or_else(|| line.error("`tile` precisa de um nome"))?
+                    .clone();
+                if tb.spec.tiles.iter().any(|t| t.name == nome) {
+                    return Err(line
+                        .error(format!("a peça `{nome}` já foi declarada neste kit"))
+                        .into());
+                }
+                // `tile <nome> from <parte>` ou `tile <nome> empty`.
+                let node = match w.get(1).map(|s| s.as_str()) {
+                    Some("empty") => {
+                        // Espaço aberto é peça como qualquer outra: tem
+                        // encaixe e peso, só não tem geometria. Sem ela o kit
+                        // preencheria o mapa inteiro de parede.
+                        self.graph.add(Op::Join, &[])?
+                    }
+                    Some("from") => {
+                        let parte = w.get(2).ok_or_else(|| {
+                            line.error("`tile <nome> from <parte>` precisa da parte")
+                        })?;
+                        self.existing(line, parte)?
+                    }
+                    _ => {
+                        return Err(line
+                            .error("escreva `tile <nome> from <parte>` ou `tile <nome> empty`")
+                            .into())
+                    }
+                };
+                let encaixes = line.pair("sockets").ok_or_else(|| {
+                    line.error("`tile` precisa de `sockets=<-x>,<+x>,<-z>,<+z>`")
+                })?;
+                let partes: Vec<&str> = encaixes.split(',').map(|s| s.trim()).collect();
+                if partes.len() != 4 || partes.iter().any(|s| s.is_empty()) {
+                    return Err(line
+                        .error(format!(
+                            "`sockets={encaixes}`: são quatro encaixes, na ordem -x,+x,-z,+z"
+                        ))
+                        .into());
+                }
+                let peso = match line.pair("weight") {
+                    None => 1.0,
+                    Some(p) => line.number(p)?.max(1e-6),
+                };
+                // `rotate=false` é para a peça que tem frente: um trono virado
+                // para a parede é pior que um trono a menos.
+                let gira = line.pair("rotate").map(|v| v != "false").unwrap_or(true);
+                tb.spec.tiles.push(gbx_wfc::Tile {
+                    name: nome,
+                    weight: peso,
+                    sockets: [
+                        partes[0].into(),
+                        partes[1].into(),
+                        partes[2].into(),
+                        partes[3].into(),
+                    ],
+                    rotate: gira,
+                });
+                tb.nodes.push(node);
+            }
+            "edge" => {
+                let nome = w
+                    .first()
+                    .ok_or_else(|| line.error("`edge` precisa do nome de uma peça"))?;
+                tb.spec.fixos.push(gbx_wfc::Fixo::Borda {
+                    tile: nome.clone(),
+                });
+            }
+            "fix" => {
+                let pos = w
+                    .first()
+                    .ok_or_else(|| line.error("`fix` precisa de `x,z` e de uma peça"))?;
+                let (x, z) = pos
+                    .split_once(',')
+                    .ok_or_else(|| line.error(format!("`fix {pos}`: escreva a célula como `x,z`")))?;
+                let nome = w
+                    .get(1)
+                    .ok_or_else(|| line.error("`fix x,z <peça>` precisa da peça"))?;
+                tb.spec.fixos.push(gbx_wfc::Fixo::Celula {
+                    x: line.number(x)?.max(0.0) as usize,
+                    z: line.number(z)?.max(0.0) as usize,
+                    tile: nome.clone(),
+                });
+            }
+            outro => {
+                return Err(line
+                    .error(format!("`{outro}` não é parâmetro de `tiles`"))
+                    .into())
+            }
         }
         Ok(())
     }
@@ -1310,6 +1441,28 @@ pub fn parse(src: &str) -> Result<Model> {
                 }));
             }
 
+            "tiles" => {
+                b.close_block(line.number)?;
+                let name = r
+                    .first()
+                    .ok_or_else(|| line.error("`tiles` precisa de um nome"))?
+                    .clone();
+                b.check_name(&line, &name)?;
+                b.check_pairs(&line, &["w", "d", "cell", "seed", "attempts"])?;
+                b.open = Some(Open::Tiles(TilesBlock {
+                    name,
+                    spec: gbx_wfc::Grid {
+                        width: line.count_or("w", 8)?,
+                        depth: line.count_or("d", 8)?,
+                        cell: line.num_or("cell", 1.0)?.max(1e-3),
+                        seed: line.num_or("seed", 1.0)?.max(0.0) as u64,
+                        attempts: line.count_or("attempts", 24)?.clamp(1, 500),
+                        ..Default::default()
+                    },
+                    nodes: Vec::new(),
+                }));
+            }
+
             "cloth" => {
                 b.close_block(line.number)?;
                 let name = r
@@ -1539,6 +1692,7 @@ barato: `lod 8000 3000 1000`",
                     Some(Open::Sweep(_)) => SWEEP_VERBS.contains(&verb.as_str()),
                     Some(Open::Plant(_)) => PLANT_VERBS.contains(&verb.as_str()),
                     Some(Open::Cloth(_)) => CLOTH_VERBS.contains(&verb.as_str()),
+                    Some(Open::Tiles(_)) => TILES_VERBS.contains(&verb.as_str()),
                     Some(Open::Skeleton(_)) => verb == "joint",
                     Some(Open::Clip(_)) => true,
                     _ => false,
@@ -1564,6 +1718,10 @@ barato: `lod 8000 3000 1000`",
                         Some(Open::Sweep(mut sb)) => {
                             sweep_line(&line, &mut sb, &b.meta.palette)?;
                             b.open = Some(Open::Sweep(sb));
+                        }
+                        Some(Open::Tiles(mut tb)) => {
+                            b.tiles_line(&line, &mut tb)?;
+                            b.open = Some(Open::Tiles(tb));
                         }
                         Some(Open::Cloth(mut cb)) => {
                             cloth_line(&line, &mut cb)?;
@@ -1600,6 +1758,7 @@ barato: `lod 8000 3000 1000`",
                         | Some(Open::Sweep(_))
                         | Some(Open::Plant(_))
                         | Some(Open::Cloth(_))
+                        | Some(Open::Tiles(_))
                 ) {
                     let name = b.open.as_ref().expect("acabou de ser testado").name().to_string();
                     b.close_block(line.number)?;
@@ -3053,7 +3212,7 @@ model weld
         // depois.
         const ABRIDORES: &[&str] = &[
             "field", "voxel", "terrain", "prop", "place", "skeleton", "clip", "rig", "sweep",
-            "plant", "cloth", "part", "model", "meta", "palette", "lod", "collision",
+            "plant", "cloth", "tiles", "part", "model", "meta", "palette", "lod", "collision",
         ];
         // `clip` do terreno é a exceção conhecida, resolvida por guarda.
         let perdoado = |lista: &str, verbo: &str| lista == "terreno" && verbo == "clip";
@@ -3063,6 +3222,7 @@ model weld
             ("sweep", SWEEP_VERBS),
             ("plant", PLANT_VERBS),
             ("cloth", CLOTH_VERBS),
+            ("tiles", TILES_VERBS),
         ] {
             for v in lista {
                 assert!(
@@ -3072,5 +3232,105 @@ model weld
                 );
             }
         }
+    }
+    #[test]
+    fn a_tile_kit_builds_and_every_piece_keeps_its_own_mesh() {
+        let m = build(
+            "\
+prop caixa
+  cube w=1.9 d=1.9 h=1 color=#888888
+prop chao
+  cube w=1.9 d=1.9 h=0.2 color=#aaaaaa
+tiles kit w=6 d=6 cell=2 seed=3
+  tile cheio from caixa sockets=f,f,f,f
+  tile piso  from chao  sockets=a,a,a,a weight=3
+  edge cheio
+model weld
+",
+        );
+        // 36 células, todas com geometria: nenhuma peça do kit é vazia aqui.
+        assert!(m.triangle_count() > 0, "o kit saiu vazio");
+        let b = m.bounds().unwrap();
+        // Grade de 6×6 com célula de 2 m, centrada na origem: 12 m de lado.
+        assert!(
+            (b.max.x - b.min.x - 12.0).abs() < 0.2,
+            "a grade não ficou com 12 m: {b:?}"
+        );
+        assert!(
+            (b.max.x + b.min.x).abs() < 0.2,
+            "a grade não nasceu centrada na origem: {b:?}"
+        );
+    }
+
+    #[test]
+    fn an_empty_tile_is_a_tile_with_no_geometry() {
+        // Espaço aberto precisa ser peça: tem encaixe e peso, só não tem
+        // malha. Sem ele o kit preencheria o mapa inteiro de parede.
+        let m = build(
+            "\
+prop caixa
+  cube w=1.9 d=1.9 h=1 color=#888888
+tiles kit w=4 d=4 cell=2 seed=1
+  tile nada  empty      sockets=f,f,f,f weight=9
+  tile cheio from caixa sockets=f,f,f,f weight=0.01
+model weld
+",
+        );
+        // Com peso 900 vezes maior, quase tudo é vazio: a malha sai muito
+        // menor que 16 caixas.
+        assert!(
+            m.triangle_count() < 16 * 12,
+            "o vazio não esvaziou nada: {} triângulos",
+            m.triangle_count()
+        );
+    }
+
+    #[test]
+    fn a_kit_that_cannot_close_says_why_instead_of_dying_quietly() {
+        // Encaixe direcional que não casa consigo: não existe grade possível.
+        // O build não pode cair, mas também não pode fingir que deu certo.
+        let m = build(
+            "\
+prop caixa
+  cube w=1.9 d=1.9 h=1 color=#888888
+tiles kit w=4 d=4 cell=2 seed=1 attempts=2
+  tile unica from caixa sockets=x>,x>,x>,x>
+model weld
+",
+        );
+        assert_eq!(
+            m.triangle_count(),
+            0,
+            "a grade impossível devolveu geometria"
+        );
+    }
+
+    #[test]
+    fn a_tile_naming_a_part_that_does_not_exist_is_caught() {
+        let e = fails(
+            "\
+tiles kit w=4 d=4
+  tile piso from inexistente sockets=a,a,a,a
+model weld
+",
+        );
+        assert!(e.contains("inexistente"), "a mensagem não nomeia a parte: {e}");
+    }
+
+    #[test]
+    fn four_sockets_are_required_and_counted() {
+        let e = fails(
+            "\
+prop caixa
+  cube w=1 d=1 h=1 color=#888888
+tiles kit w=4 d=4
+  tile piso from caixa sockets=a,a
+model weld
+",
+        );
+        assert!(
+            e.contains("quatro encaixes"),
+            "a mensagem não explica a ordem: {e}"
+        );
     }
 }

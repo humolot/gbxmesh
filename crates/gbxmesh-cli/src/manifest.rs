@@ -115,6 +115,7 @@ pub fn build(
                 Some("terrain") => v["terrain"] = r.clone(),
                 Some("skin") => v["rig"] = r.clone(),
                 // Vários panos num modelo: cada um conta o seu.
+                Some("tiles") => v["tiles"] = r.clone(),
                 Some("cloth") => v["cloth"]
                     .as_array_mut()
                     .map(|a| a.push(r.clone()))

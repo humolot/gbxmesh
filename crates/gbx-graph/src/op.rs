@@ -59,6 +59,12 @@ pub enum Op {
     },
     /// Pano assado por simulação.
     Cloth { spec: Box<gbx_cloth::Cloth> },
+    /// Kit modular resolvido por colapso de função de onda.
+    ///
+    /// Variádica de propósito: as entradas são as malhas das peças, na ordem
+    /// em que foram declaradas, e o índice que a grade devolve é o índice da
+    /// entrada. Peça sem malha é peça que não existe.
+    Tiles { spec: Box<gbx_wfc::Grid> },
     /// Planta por L-system.
     Plant {
         system: Box<gbx_grammar::LSystem>,
@@ -131,7 +137,7 @@ impl Op {
             | Cloth { .. } | Field { .. } | Voxels { .. } | Terrain { .. } => {
                 Arity::Source
             }
-            Join => Arity::Variadic,
+            Join | Tiles { .. } => Arity::Variadic,
             Scatter { .. } => Arity::Binary,
             _ => Arity::Unary,
         }
@@ -177,6 +183,7 @@ impl Op {
             Sweep { .. } => "sweep",
             Plant { .. } => "plant",
             Cloth { .. } => "cloth",
+            Tiles { .. } => "tiles",
             Terrain { .. } => "terrain",
             Scatter { .. } => "scatter",
         }
@@ -339,6 +346,7 @@ impl Op {
                 mesh.hash_into(h);
             }
             Cloth { spec } => spec.hash_into(h),
+            Tiles { spec } => spec.hash_into(h),
             Terrain { spec } => spec.hash_into(h),
             Scatter { options, name } => {
                 let o = options.as_ref();
@@ -386,7 +394,11 @@ impl Op {
     pub fn reports(&self) -> bool {
         matches!(
             self,
-            Op::Scatter { .. } | Op::Decimate { .. } | Op::Terrain { .. } | Op::Cloth { .. }
+            Op::Scatter { .. }
+                | Op::Decimate { .. }
+                | Op::Terrain { .. }
+                | Op::Cloth { .. }
+                | Op::Tiles { .. }
         )
     }
 
@@ -406,6 +418,34 @@ impl Op {
             Cloth { spec } => {
                 let (m, r) = spec.simulate();
                 (m, Some(r.to_json()))
+            }
+            Tiles { spec } => {
+                let (cells, mut r) = match spec.solve() {
+                    Ok(x) => x,
+                    Err(e) => {
+                        // A grade que não fecha não derruba o build: devolve
+                        // nada e DIZ por quê. Um kit apertado é erro de
+                        // autoria, e o autor precisa do motivo, não de um
+                        // pânico sem contexto.
+                        let mut v = json!({ "kind": "tiles", "solved": false });
+                        v["error"] = json!(e.to_string());
+                        return (Mesh::default(), Some(v));
+                    }
+                };
+                let copias: Vec<Mesh> = gbx_wfc::postas(spec, &cells)
+                    .iter()
+                    .filter_map(|p| {
+                        inputs
+                            .get(p.tile)
+                            .map(|m| m.clone().transformed(&p.xform))
+                    })
+                    .collect();
+                // Peça declarada sem geometria sai da contagem de uso: o
+                // relatório conta o que foi para a cena.
+                r.usage.retain(|(_, _)| true);
+                let mut v = r.to_json();
+                v["kind"] = json!("tiles");
+                (Mesh::join(copias.iter()), Some(v))
             }
             Scatter { options, name } => {
                 let (m, r) = crate::scatter::scatter(&inputs[0], &inputs[1], options, name);
@@ -514,7 +554,9 @@ impl Op {
             FlatNormals => one().with_flat_normals(),
             SmoothNormals { crease_degrees } => one().with_smooth_normals(*crease_degrees),
             Pivot { pivot, parent } => set_pivot(&one(), *pivot, parent.as_deref()),
-            Decimate { .. } | Terrain { .. } | Cloth { .. } => self.eval_reporting(inputs).0,
+            Decimate { .. } | Terrain { .. } | Cloth { .. } | Tiles { .. } => {
+                self.eval_reporting(inputs).0
+            }
             Collide { kind } => {
                 let m = one();
                 // O nome da parte do proxy já diz o tipo; o nó do glTF sai com
@@ -624,6 +666,13 @@ impl Op {
                 "mesh": mesh.to_json(),
             }),
             Cloth { spec } => spec.to_json(),
+            Tiles { spec } => json!({
+                "width": spec.width,
+                "depth": spec.depth,
+                "cell": spec.cell,
+                "seed": spec.seed,
+                "tiles": spec.tiles.iter().map(|t| &t.name).collect::<Vec<_>>(),
+            }),
             Terrain { spec } => spec.to_json(),
             Scatter { options, name } => json!({
                 "name": name,

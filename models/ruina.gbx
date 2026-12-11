@@ -1,0 +1,72 @@
+// Kit modular por colapso de função de onda.
+//
+// O mapa não está escrito em lugar nenhum. O que está escrito são os
+// ENCAIXES: quem pode ficar ao lado de quem. A grade deduz o resto — e trocar
+// a semente dá outro mapa sem que uma regra mude.
+meta title "Ruína"
+meta note "WFC em grade 16x16, celula de 2 m; o mapa e deduzido dos encaixes"
+
+palette pedra   #8C8579
+palette pedra_e #6E6960
+palette musgo   #5C7A4A
+
+// --- as peças do kit ---
+//
+// Tudo é `prop`: peça que não entra no modelo sozinha. Sem isso o kit inteiro
+// apareceria empilhado na origem, além do mapa.
+//
+// Toda peça cabe numa célula de 2 m centrada na origem — é o contrato do kit.
+// Uma que vaze invade a vizinha, e aí o encaixe deixa de valer.
+
+prop piso_base
+  cube w=1.96 d=1.96 h=0.2 color=pedra
+  move 0 0.1 0
+
+prop piso_musgo
+  cube w=1.96 d=1.96 h=0.2 color=musgo
+  move 0 0.1 0
+
+prop muro_norte
+  cube w=1.96 d=0.36 h=2.2 color=pedra_e
+  move 0 1.3 -0.8
+
+prop muro_oeste
+  cube w=0.36 d=1.96 h=2.2 color=pedra_e
+  move -0.8 1.3 0
+
+prop fuste
+  cylinder r=0.24 h=2.6 seg=10 color=pedra
+  move 0 1.5 0
+
+prop capitel
+  cube w=0.76 d=0.76 h=0.2 color=pedra_e
+  move 0 2.9 0
+
+prop bloco
+  cube w=1.98 d=1.98 h=3 color=pedra_e
+  move 0 1.5 0
+
+prop laje     from piso_base
+prop relva    from piso_musgo
+prop parede   from piso_base muro_norte
+prop esquina  from piso_base muro_norte muro_oeste
+prop coluna   from piso_base fuste capitel
+prop macico   from bloco
+
+// --- os encaixes ---
+//
+// `a` é piso aberto, `p` é topo de parede que emenda, `f` é face maciça.
+// A parede mostra `p` nas duas pontas, `f` nas costas e `a` na frente: é isso
+// que a faz encostar em parede, dobrar em esquina e abrir para o piso.
+
+tiles ruina w=16 d=16 cell=2 seed=9 attempts=60
+  tile vazio   empty         sockets=f,f,f,f weight=0.5
+  tile macico  from macico   sockets=f,f,f,f weight=1.2
+  tile piso    from laje     sockets=a,a,a,a weight=5
+  tile musgo   from relva    sockets=a,a,a,a weight=2
+  tile coluna  from coluna   sockets=a,a,a,a weight=0.6
+  tile parede  from parede   sockets=p,p,f,a weight=2.4
+  tile esquina from esquina  sockets=f,p,f,p weight=1.6
+  edge macico
+
+model weld

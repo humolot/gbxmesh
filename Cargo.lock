@@ -326,6 +326,7 @@ dependencies = [
  "gbx-remesh",
  "gbx-terrain",
  "gbx-voxel",
+ "gbx-wfc",
  "rayon",
  "serde_json",
  "thiserror",
@@ -356,6 +357,7 @@ dependencies = [
  "gbx-rig",
  "gbx-terrain",
  "gbx-voxel",
+ "gbx-wfc",
  "serde_json",
  "thiserror",
 ]
@@ -462,6 +464,14 @@ dependencies = [
  "gbx-field",
  "gbx-mesh",
  "thiserror",
+]
+
+[[package]]
+name = "gbx-wfc"
+version = "0.1.0"
+dependencies = [
+ "gbx-core",
+ "serde_json",
 ]
 
 [[package]]
