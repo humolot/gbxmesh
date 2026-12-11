@@ -1,0 +1,28 @@
+[package]
+name = "gbx-wasm"
+description = "gbxmesh: núcleo compilado para o navegador."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "gbxmesh"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+gbx-core = { path = "../gbx-core" }
+gbx-mesh = { path = "../gbx-mesh" }
+gbx-graph = { path = "../gbx-graph", default-features = false }
+gbx-io = { path = "../gbx-io" }
+gbx-lang = { path = "../gbx-lang", default-features = false }
+gbx-render = { path = "../gbx-render", default-features = false }
+gbx-body = { path = "../gbx-body", default-features = false }
+serde_json = { workspace = true }
+
+[features]
+# SEM paralelo por padrão: este crate existe para o navegador, e lá não há
+# thread sem `SharedArrayBuffer`, que exige cabeçalhos COOP/COEP no servidor.
+# Exigir configuração de servidor contradiz "abrir sem instalar nada".
+default = []
+parallel = ["gbx-graph/parallel", "gbx-lang/parallel", "gbx-render/parallel", "gbx-body/parallel"]

@@ -1,0 +1,135 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>gbxmesh — playground</title>
+<style>
+  :root { color-scheme: dark; --fundo:#15171c; --caixa:#1e2128; --linha:#2c313b;
+          --texto:#d8dce4; --fraco:#8b93a3; --tom:#7fb3ff; --erro:#e8766b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:13px/1.5 ui-monospace,Consolas,monospace; background:var(--fundo);
+         color:var(--texto); height:100vh; display:grid; grid-template-rows:auto 1fr; }
+  header { padding:10px 14px; border-bottom:1px solid var(--linha); display:flex;
+           gap:12px; align-items:center; }
+  header b { color:var(--tom); }
+  header span { color:var(--fraco); font-size:11px; }
+  main { display:grid; grid-template-columns:1fr 1fr; min-height:0; }
+  textarea { border:0; border-right:1px solid var(--linha); background:#13151a; color:var(--texto);
+             font:12px/1.55 ui-monospace,Consolas,monospace; padding:12px; resize:none; outline:none; }
+  #direita { display:flex; flex-direction:column; min-width:0; }
+  #imagem { flex:1; object-fit:contain; background:#0f1115; min-height:0; }
+  #estado { padding:7px 12px; font-size:11px; color:var(--fraco); border-top:1px solid var(--linha);
+            white-space:pre-wrap; }
+  #estado.ruim { color:var(--erro); }
+  #barra { padding:8px 12px; display:flex; gap:8px; border-top:1px solid var(--linha); }
+  button, select { background:var(--caixa); color:var(--texto); border:1px solid var(--linha);
+                   border-radius:5px; padding:4px 10px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--tom); }
+</style>
+
+<header>
+  <b>gbxmesh</b>
+  <span id="sobre">carregando o motor…</span>
+</header>
+
+<main>
+  <textarea id="fonte" spellcheck="false"></textarea>
+  <div id="direita">
+    <img id="imagem" alt="prévia">
+    <div id="estado"></div>
+    <div id="barra">
+      <select id="vista">
+        <option value="3q">três quartos</option>
+        <option value="front">frente</option>
+        <option value="right">direita</option>
+        <option value="top">topo</option>
+        <option value="game">jogo</option>
+      </select>
+      <button id="baixar">Baixar .glb</button>
+      <span id="tempo" style="margin-left:auto;color:var(--fraco)"></span>
+    </div>
+  </div>
+</main>
+
+<script type="module">
+import { Gbxmesh } from "./gbxmesh.js";
+
+const $ = id => document.getElementById(id);
+const EXEMPLO = `// Tudo isto roda no seu navegador. Nada sobe para servidor nenhum.
+meta title "Exemplo"
+
+palette casca  #6B4A32
+palette folha  #7CB518
+
+prop copa
+  cone r=0.62 h=0.46 seg=7 color=folha
+  flat
+  array line n=7 step=0,0.30,0 scale=0.14 twist=140
+  move 0 0.62 0
+
+prop toco
+  cylinder r=0.13 h=0.6 seg=6 color=casca
+  move 0 0.3 0
+  flat
+
+group pinheiro from toco copa
+
+part chao
+  plane w=4 d=4 color=#9AA08A
+
+model weld
+`;
+
+let motor;
+let pendente;
+
+async function iniciar() {
+  try {
+    motor = await Gbxmesh.carregar();
+  } catch (e) {
+    $("sobre").textContent = "não consegui carregar gbxmesh.wasm: " + e.message;
+    return;
+  }
+  $("sobre").textContent =
+    `v${motor.versao} — ${motor.paralelo ? "com thread" : "uma thread"} — tudo local`;
+  $("fonte").value = EXEMPLO;
+  construir();
+}
+
+function construir() {
+  const fonte = $("fonte").value;
+  const t0 = performance.now();
+  try {
+    const r = motor.inspecionar(fonte);
+    const png = motor.render(fonte, $("vista").value, 560);
+    $("imagem").src = URL.createObjectURL(new Blob([png], { type: "image/png" }));
+    $("estado").textContent =
+      `${r.triangulos.toLocaleString("pt-BR")} triângulos, ${r.partes.length} partes`;
+    $("estado").className = "";
+  } catch (e) {
+    $("estado").textContent = e.message;
+    $("estado").className = "ruim";
+  }
+  $("tempo").textContent = `${Math.round(performance.now() - t0)} ms`;
+}
+
+// Espera a digitação parar: construir a cada tecla manda o motor avaliar
+// modelos que ninguém terminou de escrever.
+$("fonte").addEventListener("input", () => {
+  clearTimeout(pendente);
+  pendente = setTimeout(construir, 400);
+});
+$("vista").addEventListener("change", construir);
+$("baixar").onclick = () => {
+  try {
+    const glb = motor.glb($("fonte").value);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([glb], { type: "model/gltf-binary" }));
+    a.download = "modelo.glb";
+    a.click();
+  } catch (e) {
+    $("estado").textContent = e.message;
+    $("estado").className = "ruim";
+  }
+};
+
+iniciar();
+</script>

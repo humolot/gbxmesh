@@ -534,6 +534,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "gbx-wasm"
+version = "0.1.0"
+dependencies = [
+ "gbx-body",
+ "gbx-core",
+ "gbx-graph",
+ "gbx-io",
+ "gbx-lang",
+ "gbx-mesh",
+ "gbx-render",
+ "serde_json",
+]
+
+[[package]]
 name = "gbx-wfc"
 version = "0.1.0"
 dependencies = [
