@@ -265,6 +265,7 @@ enum Open {
     Plant(PlantBlock),
     Cloth(ClothBlock),
     Texture(TextureSpec),
+    Body(BodyBlock),
     Tiles(TilesBlock),
     City(CityBlock),
 }
@@ -293,6 +294,17 @@ struct TilesBlock {
 
 const TILES_VERBS: &[&str] = &["tile", "edge", "fix"];
 const TEXTURE_VERBS: &[&str] = &["decal"];
+
+/// Bloco `body`.
+struct BodyBlock {
+    name: String,
+    spec: gbx_body::Body,
+}
+
+const BODY_VERBS: &[&str] = &[
+    "head", "neck", "shoulders", "chest", "waist", "hips", "arm", "leg", "depth", "sleeve",
+    "trouser", "skin", "hair", "shirt", "trousers", "shoes", "naming",
+];
 
 /// Bloco `cloth`.
 struct ClothBlock {
@@ -387,6 +399,7 @@ impl Open {
             Open::Cloth(c) => &c.name,
             Open::Tiles(t) => &t.name,
             Open::Texture(t) => &t.slot,
+            Open::Body(b) => &b.name,
             Open::City(c) => &c.name,
         }
     }
@@ -964,6 +977,19 @@ impl Builder {
                 let node = self.graph.modify(node, Op::Name(name.clone()))?;
                 (name, node)
             }
+            Open::Body(bb) => {
+                let name = bb.name;
+                // O esqueleto do corpo entra na lista: um corpo paramétrico
+                // sem esqueleto obrigaria o autor a escrever à mão um que já
+                // existe e que tem de combinar com as proporções.
+                self.skeletons
+                    .insert(name.clone(), bb.spec.skeleton());
+                let node = self.graph.source(Op::Body {
+                    spec: Box::new(bb.spec),
+                })?;
+                let node = self.graph.modify(node, Op::Name(name.clone()))?;
+                (name, node)
+            }
             Open::City(c) => {
                 let name = c.name;
                 let node = self.graph.source(Op::City {
@@ -1172,6 +1198,53 @@ impl Builder {
         }
         if self.parts.contains_key(name) || self.open.as_ref().is_some_and(|b| b.name() == name) {
             return Err(line.error(format!("parte `{name}` já existe")).into());
+        }
+        Ok(())
+    }
+
+    /// Uma linha dentro de um bloco `body`.
+    fn body_line(&mut self, line: &Line, bb: &mut BodyBlock) -> Result<()> {
+        let verb = line.verb();
+        let w = line.rest().to_vec();
+        let n = |i: usize| -> Result<f64> {
+            let s = w
+                .get(i)
+                .ok_or_else(|| line.error(format!("`{verb}` precisa de um número")))?;
+            Ok(line.number(s)?)
+        };
+        let p = &mut bb.spec.proportions;
+        match verb.as_str() {
+            // Os multiplicadores têm teto generoso de propósito: caricatura é
+            // uso legítimo, e um elenco de desenho vive fora da faixa humana.
+            "head" => p.head = n(0)?.clamp(0.2, 4.0),
+            "neck" => p.neck = n(0)?.clamp(0.2, 4.0),
+            "shoulders" => p.shoulders = n(0)?.clamp(0.3, 3.0),
+            "chest" => p.chest = n(0)?.clamp(0.3, 3.0),
+            "waist" => p.waist = n(0)?.clamp(0.3, 3.0),
+            "hips" => p.hips = n(0)?.clamp(0.3, 3.0),
+            "arm" => p.arm = n(0)?.clamp(0.2, 4.0),
+            "leg" => p.leg = n(0)?.clamp(0.2, 4.0),
+            "depth" => p.depth = n(0)?.clamp(0.2, 2.0),
+            "sleeve" => p.sleeve = n(0)?.clamp(0.0, 1.0),
+            "trouser" => p.trouser = n(0)?.clamp(0.0, 1.0),
+            "skin" => bb.spec.palette.skin = self.color(line, &w[0])?,
+            "hair" => bb.spec.palette.hair = self.color(line, &w[0])?,
+            "shirt" => bb.spec.palette.shirt = self.color(line, &w[0])?,
+            "trousers" => bb.spec.palette.trousers = self.color(line, &w[0])?,
+            "shoes" => bb.spec.palette.shoes = self.color(line, &w[0])?,
+            "naming" => {
+                bb.spec.naming = gbx_rig::Naming::parse(&w[0]).ok_or_else(|| {
+                    line.error(format!(
+                        "convenção desconhecida: `{}`. Use unity, rigify ou mixamo",
+                        w[0]
+                    ))
+                })?
+            }
+            outro => {
+                return Err(line
+                    .error(format!("`{outro}` não é parâmetro de `body`"))
+                    .into())
+            }
         }
         Ok(())
     }
@@ -1417,7 +1490,7 @@ pub fn parse(src: &str) -> Result<Model> {
 
     /// Blocos que criam uma peça e aceitam `hidden`.
     const GERADORES: &[&str] = &[
-        "field", "voxel", "terrain", "sweep", "plant", "cloth", "tiles", "city",
+        "field", "voxel", "terrain", "sweep", "plant", "cloth", "tiles", "city", "body",
     ];
 
     for line in lex::lines(src) {
@@ -1706,6 +1779,27 @@ pub fn parse(src: &str) -> Result<Model> {
                 }));
             }
 
+            "body" => {
+                b.close_block(line.number)?;
+                let name = r
+                    .first()
+                    .ok_or_else(|| line.error("`body` precisa de um nome"))?
+                    .clone();
+                b.check_name(&line, &name)?;
+                b.check_pairs(&line, &["h", "sides"])?;
+                b.open = Some(Open::Body(BodyBlock {
+                    name,
+                    spec: gbx_body::Body {
+                        proportions: gbx_body::Proportions {
+                            height: line.num_or("h", 1.75)?.clamp(0.2, 20.0),
+                            sides: line.count_or("sides", 10)?.clamp(4, 64),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    },
+                }));
+            }
+
             "city" => {
                 b.close_block(line.number)?;
                 let name = r
@@ -1991,6 +2085,7 @@ barato: `lod 8000 3000 1000`",
                     Some(Open::Tiles(_)) => TILES_VERBS.contains(&verb.as_str()),
                     Some(Open::Texture(_)) => TEXTURE_VERBS.contains(&verb.as_str()),
                     Some(Open::City(_)) => CITY_VERBS.contains(&verb.as_str()),
+                    Some(Open::Body(_)) => BODY_VERBS.contains(&verb.as_str()),
                     Some(Open::Skeleton(_)) => verb == "joint",
                     Some(Open::Clip(_)) => true,
                     _ => false,
@@ -2016,6 +2111,10 @@ barato: `lod 8000 3000 1000`",
                         Some(Open::Sweep(mut sb)) => {
                             sweep_line(&line, &mut sb, &b.meta.palette)?;
                             b.open = Some(Open::Sweep(sb));
+                        }
+                        Some(Open::Body(mut bb)) => {
+                            b.body_line(&line, &mut bb)?;
+                            b.open = Some(Open::Body(bb));
                         }
                         Some(Open::City(mut cb)) => {
                             b.city_line(&line, &mut cb)?;
@@ -2067,6 +2166,7 @@ barato: `lod 8000 3000 1000`",
                         | Some(Open::Tiles(_))
                         | Some(Open::City(_))
                         | Some(Open::Texture(_))
+                        | Some(Open::Body(_))
                 ) {
                     let name = b.open.as_ref().expect("acabou de ser testado").name().to_string();
                     b.close_block(line.number)?;
@@ -3529,7 +3629,7 @@ model weld
         // depois.
         const ABRIDORES: &[&str] = &[
             "field", "voxel", "terrain", "prop", "place", "skeleton", "clip", "rig", "sweep",
-            "plant", "cloth", "tiles", "city", "texture", "part", "model", "meta", "palette", "lod", "collision",
+            "plant", "cloth", "tiles", "city", "texture", "body", "part", "model", "meta", "palette", "lod", "collision",
         ];
         // `clip` do terreno é a exceção conhecida, resolvida por guarda.
         let perdoado = |lista: &str, verbo: &str| lista == "terreno" && verbo == "clip";
@@ -3542,6 +3642,7 @@ model weld
             ("tiles", TILES_VERBS),
             ("city", CITY_VERBS),
             ("texture", TEXTURE_VERBS),
+            ("body", BODY_VERBS),
         ] {
             for v in lista {
                 assert!(

@@ -24,6 +24,7 @@ gbx-grammar = { path = "crates/gbx-grammar" }
 gbx-cloth = { path = "crates/gbx-cloth" }
 gbx-wfc = { path = "crates/gbx-wfc" }
 gbx-city = { path = "crates/gbx-city" }
+gbx-body = { path = "crates/gbx-body" }
 gbx-render = { path = "crates/gbx-render" }
 gbx-uv = { path = "crates/gbx-uv" }
 gbx-ref = { path = "crates/gbx-ref" }

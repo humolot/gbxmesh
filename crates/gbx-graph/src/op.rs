@@ -67,6 +67,8 @@ pub enum Op {
     Tiles { spec: Box<gbx_wfc::Grid> },
     /// Cidade por subdivisão recursiva.
     City { spec: Box<gbx_city::City> },
+    /// Corpo humanoide paramétrico.
+    Body { spec: Box<gbx_body::Body> },
     /// Deslocamento de vértice por ruído.
     Displace { options: Box<gbx_mesh::displace::DisplaceOptions> },
     /// Repetição da peça em torno de um eixo ou ao longo de uma direção.
@@ -144,7 +146,7 @@ impl Op {
             Cube { .. } | Plane { .. } | Grid { .. } | Sphere { .. } | Icosphere { .. }
             | Cylinder { .. } | Cone { .. } | Frustum { .. } | Capsule { .. } | Torus { .. }
             | Lathe { .. } | Tube { .. } | Roof { .. } | Sweep { .. } | Plant { .. }
-            | Cloth { .. } | Field { .. } | Voxels { .. } | Terrain { .. } | City { .. } => {
+            | Cloth { .. } | Field { .. } | Voxels { .. } | Terrain { .. } | City { .. } | Body { .. } => {
                 Arity::Source
             }
             Join | Tiles { .. } => Arity::Variadic,
@@ -195,6 +197,7 @@ impl Op {
             Cloth { .. } => "cloth",
             Tiles { .. } => "tiles",
             City { .. } => "city",
+            Body { .. } => "body",
             Displace { .. } => "displace",
             ArrayOp { .. } => "array",
             Terrain { .. } => "terrain",
@@ -361,6 +364,7 @@ impl Op {
             Cloth { spec } => spec.hash_into(h),
             Tiles { spec } => spec.hash_into(h),
             City { spec } => spec.hash_into(h),
+            Body { spec } => spec.hash_into(h),
             Displace { options } => {
                 let o = options.as_ref();
                 h.str("displace")
@@ -453,6 +457,7 @@ impl Op {
                 | Op::Cloth { .. }
                 | Op::Tiles { .. }
                 | Op::City { .. }
+                | Op::Body { .. }
                 | Op::Displace { .. }
                 | Op::ArrayOp { .. }
         )
@@ -485,6 +490,12 @@ impl Op {
                 let (m, r) = gbx_mesh::array::array(&inputs[0], options);
                 let mut v = r.to_json();
                 v["kind"] = json!("array");
+                (m, Some(v))
+            }
+            Body { spec } => {
+                let (m, r) = spec.build();
+                let mut v = r.to_json();
+                v["kind"] = json!("body");
                 (m, Some(v))
             }
             City { spec } => {
@@ -633,6 +644,7 @@ impl Op {
             | Cloth { .. }
             | Tiles { .. }
             | City { .. }
+            | Body { .. }
             | Displace { .. }
             | ArrayOp { .. } => self.eval_reporting(inputs).0,
             Collide { kind } => {
@@ -752,6 +764,10 @@ impl Op {
             ArrayOp { options } => json!({
                 "scale": options.scale,
                 "twist": options.twist,
+            }),
+            Body { spec } => json!({
+                "height": spec.proportions.height,
+                "sides": spec.proportions.sides,
             }),
             City { spec } => json!({
                 "width": spec.width,

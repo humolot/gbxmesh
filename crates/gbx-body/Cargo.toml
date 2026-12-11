@@ -1,0 +1,12 @@
+[package]
+name = "gbx-body"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+gbx-core = { path = "../gbx-core" }
+gbx-mesh = { path = "../gbx-mesh" }
+gbx-rig = { path = "../gbx-rig" }
+serde_json.workspace = true

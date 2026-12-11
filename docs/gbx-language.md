@@ -759,6 +759,90 @@ e assar a cada imagem — mas prévia que não mostra o rosto não serve para
 revisar, e um recurso que o próprio motor não enxerga é um recurso que ninguém
 revisa.
 
+## Blocos `body`: corpo humanoide paramétrico
+
+O motor já sabia fazer corpo por campo de distância, e o resultado deforma mal.
+Contorno dual entrega malha **isotrópica**: triângulos do mesmo tamanho em todo
+lugar, sem relação com onde o corpo dobra. Um cotovelo precisa de anéis em
+volta do braço — e isso não é um ajuste do contorno dual, é outra coisa.
+
+```gbx
+body guarda hidden h=1.92 sides=12
+  shoulders 1.22
+  chest 1.18
+  waist 1.06
+  arm 1.2
+  sleeve 0.3
+  shirt #3B5E8C
+  trousers #2B3242
+  skin #D9A87C
+place g1 from guarda on chao
+  at -2.9,0 0
+```
+
+Todas as larguras são **multiplicadores**, não metros: `chest 1.2` quer dizer
+"peito vinte por cento mais largo que o normal para esta altura". Assim a mesma
+ficha serve para uma criança e para um gigante, e um elenco não perde a
+coerência quando alguém muda de altura.
+
+O bloco também registra o **esqueleto** que combina com as proporções, sob o
+mesmo nome — `rig guarda` funciona direto. Um corpo paramétrico sem esqueleto
+obrigaria o autor a escrever à mão um que já existe.
+
+### A malha é construída sobre os ossos
+
+Os membros seguem o esqueleto, não uma tabela própria. A primeira versão tinha
+as duas coisas: a malha saía em pose A e o esqueleto em pose T. Nada
+reclamava — o modelo abria, o render ficava bonito — e a pesagem teria amarrado
+o braço a um osso que passa a trinta graus dele. **Duas fontes para a mesma
+verdade é uma a mais.**
+
+### O que ele não é
+
+Braço e tronco são peças separadas que se interpenetram no ombro, como num
+boneco de baixa contagem. Para pele contínua — ombro que amassa, axila
+fechada — o caminho é outro, e este bloco não finge o contrário.
+
+### O que a topologia de laço comprou, medido
+
+| pose | invertidos em 888 |
+| --- | --- |
+| cotovelo até 70° | 0 |
+| joelho até 70° | 0 |
+| cotovelo 85° | 5 |
+| joelho 100° | 30 |
+| cotovelo 85° + ombro 40° | 36 |
+
+E zero órfãos, zero vazamento entre membros — sem nenhum ajuste. O corpo por
+campo de distância precisou de três correções seguidas para chegar perto disso.
+
+### Uma regra de manual que não se aplicou
+
+"Mais anéis na dobra" é o conselho padrão. Eu segui: pus dois anéis
+flanqueando o cotovelo, primeiro a uma fração do osso e depois à distância do
+raio. Medido contra a versão de cinco anéis, com os mesmos pesos:
+
+| pose | cinco anéis | sete anéis |
+| --- | --- | --- |
+| cotovelo 85° | **5** | 10 |
+| joelho 100° | **30** | 36 |
+| cotovelo 85° + ombro | **36** | 45 |
+
+Os anéis extras **pioraram** tudo, e custavam cento e noventa e dois
+triângulos. A mistura linear colapsa numa faixa em volta da junta, e anel a
+mais dentro dessa faixa é só mais superfície para dobrar sobre si mesma.
+
+### O relatório
+
+| campo | o que diz |
+| --- | --- |
+| `asked_height` / `measured_height` | o que foi pedido e o que a malha mede |
+| `heads_tall` | 7,5 é adulto realista; 5 é heroico; 3 é caricatura |
+| `shoulder_span` | de ombro a ombro |
+
+`measured_height` é separado de propósito: sapato e cabelo somam, e um corpo de
+1,80 pedido que mede 1,84 não é erro, mas também não é o que o autor escreveu.
+
 ## Reaproveitamento
 
 | Instrução | Efeito |

@@ -22,5 +22,6 @@ gbx-cloth = { workspace = true }
 gbx-wfc = { workspace = true }
 gbx-bake = { workspace = true }
 gbx-city = { workspace = true }
+gbx-body = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
