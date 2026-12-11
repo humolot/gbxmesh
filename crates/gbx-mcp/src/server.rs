@@ -276,7 +276,7 @@ impl Server {
         let root: PathBuf = std::fs::canonicalize(workspace)
             .map_err(|e| format!("{}: {e}", workspace.display()))?;
         if !root.is_dir() {
-            return Err("o espaço de trabalho precisa ser uma pasta".into());
+            return Err("the workspace must be a folder".into());
         }
         let cache = Cache::with_dir(root.join(".gbxcache"));
         Ok(Server {
@@ -301,10 +301,10 @@ impl Server {
         let tool = TOOLS
             .iter()
             .find(|t| t.name == name)
-            .ok_or_else(|| ToolError(format!("ferramenta desconhecida: {name}")))?;
+            .ok_or_else(|| ToolError(format!("unknown tool: {name}")))?;
         if tool.writes && !self.ctx.allow_write {
             return Err(ToolError(format!(
-                "`{name}` escreve em disco e este servidor está em modo de leitura"
+                "`{name}` writes to disk and this server is in read-only mode"
             )));
         }
         (tool.run)(&Args(args), &self.ctx)
@@ -352,7 +352,7 @@ espaço de trabalho.",
                 })
             }
             m if m.starts_with("notifications/") => return None,
-            _ => Err(json!({"code": -32601, "message": format!("método não encontrado: {method}")})),
+            _ => Err(json!({"code": -32601, "message": format!("method not found: {method}")})),
         };
         let id = id?;
         Some(match result {
@@ -581,7 +581,7 @@ model standing
             json!({"source": ITER_1, "part": "cabeca", "size": 48}),
         ));
         let note = data["image"]["note"].as_str().unwrap();
-        assert!(note.contains("escala"), "{note}");
+        assert!(note.contains("scale"), "{note}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -617,7 +617,7 @@ model standing
         let reply = call(&ro, 1, "build", json!({"source": ITER_1}));
         assert_eq!(reply["result"]["isError"], json!(true));
         let msg = reply["result"]["content"][0]["text"].as_str().unwrap();
-        assert!(msg.contains("leitura"), "{msg}");
+        assert!(msg.contains("read-only"), "{msg}");
 
         let rw = Server::new(&dir, true).unwrap();
         assert!(rw.tools().iter().any(|t| t["name"] == json!("build")));
@@ -640,7 +640,7 @@ model standing
             let reply = call(&srv, 1, "inspect", json!({"model": path}));
             assert_eq!(reply["result"]["isError"], json!(true), "{path}");
             let msg = reply["result"]["content"][0]["text"].as_str().unwrap();
-            assert!(msg.contains("relativo") || msg.contains("escapa"), "{path}: {msg}");
+            assert!(msg.contains("relative") || msg.contains("escapes"), "{path}: {msg}");
         }
         let absolute = if cfg!(windows) { "C:\\x.gbx" } else { "/x.gbx" };
         let reply = call(&srv, 2, "inspect", json!({"model": absolute}));
@@ -844,7 +844,7 @@ model standing
             "{m}"
         );
         // E a nota sobre densidade explica a diferença entre as duas dispersões.
-        assert!(d["texel_density"]["note"].as_str().unwrap().contains("conforme"));
+        assert!(d["texel_density"]["note"].as_str().unwrap().contains("conformal"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

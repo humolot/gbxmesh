@@ -91,10 +91,10 @@ pub fn unwrap(mesh: &Mesh, o: &UvOptions) -> (Mesh, UvReport) {
             break;
         }
     }
-    let (m, mut r) = best.expect("ao menos uma tentativa");
+    let (m, mut r) = best.expect("at least one attempt");
     if r.overlap_fraction() > o.max_overlap_fraction {
         r.notes.push(format!(
-            "ainda há {:.4}% de texels sobrepostos depois de {} tentativas, acima do limite de {:.4}%. Aumente a resolução, a folga, ou aperte `spread_degrees`",
+            "{:.4}% of texels still overlap after {} attempts, above the limit of {:.4}%. Raise the resolution, the padding, or tighten `spread_degrees`",
             r.overlap_fraction() * 100.0,
             r.attempts,
             o.max_overlap_fraction * 100.0
@@ -126,7 +126,7 @@ fn unwrap_once(mesh: &Mesh, o: &UvOptions) -> (Mesh, UvReport) {
         notes,
     };
     if mesh.is_empty() {
-        return (Mesh::empty(), empty(vec!["malha vazia".into()]));
+        return (Mesh::empty(), empty(vec!["empty mesh".into()]));
     }
 
     // Topologia sobre vértices soldados por posição: sem isso cada quina plana
@@ -142,7 +142,7 @@ fn unwrap_once(mesh: &Mesh, o: &UvOptions) -> (Mesh, UvReport) {
 
     let charts = chart::segment(&positions, &faces, &o.chart);
     if charts.is_empty() {
-        return (mesh.clone(), empty(vec!["nenhum chart".into()]));
+        return (mesh.clone(), empty(vec!["no charts".into()]));
     }
 
     // Cada chart vira um problema independente: paralelizar é imediato.
@@ -247,7 +247,7 @@ fn unwrap_once(mesh: &Mesh, o: &UvOptions) -> (Mesh, UvReport) {
     if flats.is_empty() {
         return (
             mesh.clone(),
-            empty(vec!["nenhum chart pôde ser achatado".into()]),
+            empty(vec!["no chart could be flattened".into()]),
         );
     }
     let sizes: Vec<(f64, f64)> = flats.iter().map(|f| f.size).collect();
@@ -275,7 +275,7 @@ fn unwrap_once(mesh: &Mesh, o: &UvOptions) -> (Mesh, UvReport) {
         packed = pack(&sizes, padding);
     }
     let Some((places, side)) = packed else {
-        return (mesh.clone(), empty(vec!["os charts não couberam no atlas".into()]));
+        return (mesh.clone(), empty(vec!["the charts did not fit in the atlas".into()]));
     };
 
     // Monta a malha de saída, dividindo vértice por chart.
@@ -500,19 +500,19 @@ fn measure(
     let mut notes = Vec::new();
     if overlapping > 0 {
         notes.push(format!(
-            "{overlapping} texels sobrepostos: o baking vai escrever duas superfícies no mesmo \
-lugar. Aumente a folga ou a resolução"
+            "{overlapping} overlapping texels: baking will write two surfaces to the same \
+place. Raise the padding or the resolution"
         ));
     }
     if flipped > 0 {
         notes.push(format!(
-            "{flipped} triângulos invertidos no UV: a textura aparece espelhada neles"
+            "{flipped} triangles flipped in UV: the texture appears mirrored on them"
         ));
     }
     if not_converged > 0 {
         notes.push(format!(
-            "{not_converged} charts não convergiram no número de iterações; a parametrização \
-deles é parcial"
+            "{not_converged} charts did not converge within the iteration count; their \
+parameterization is partial"
         ));
     }
     let _ = places;

@@ -106,8 +106,8 @@ impl ScatterReport {
                 "outside_area": self.outside_area,
                 "too_close": self.too_close,
             },
-            "note": "cada cópia é pousada por raio vertical no alvo; o espalhamento \
-não evita que duas peças se cruzem, só mantém a distância entre os centros",
+            "note": "every copy is landed on the target by a vertical ray; scattering does \
+not stop two pieces from crossing, it only keeps the distance between centres",
         })
     }
 }

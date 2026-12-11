@@ -56,7 +56,7 @@ fn protegido<T>(padrao: T, f: impl FnOnce() -> T) -> T {
         Ok(v) => v,
         Err(_) => {
             guardar_erro(
-                "o motor entrou em pânico; isto é defeito do gbxmesh, não do seu arquivo",
+                "the engine panicked; this is a gbxmesh defect, not a defect in your file",
             );
             padrao
         }
@@ -105,7 +105,7 @@ pub unsafe extern "C" fn gbx_build(source: *const c_char) -> *mut GbxModel {
         let texto = match CStr::from_ptr(source).to_str() {
             Ok(s) => s,
             Err(_) => {
-                guardar_erro("a fonte não é UTF-8");
+                guardar_erro("the source is not UTF-8");
                 return std::ptr::null_mut();
             }
         };
@@ -161,7 +161,7 @@ pub unsafe extern "C" fn gbx_model_free(m: *mut GbxModel) {
 
 unsafe fn modelo<'a>(m: *const GbxModel) -> Option<&'a GbxModel> {
     if m.is_null() {
-        guardar_erro("modelo nulo");
+        guardar_erro("null model");
         None
     } else {
         Some(&*m)
@@ -216,7 +216,7 @@ pub unsafe extern "C" fn gbx_model_export_glb(m: *const GbxModel) -> *mut GbxBuf
                 bytes: bytes.clone(),
             })),
             None => {
-                guardar_erro("o modelo não pôde ser exportado como GLB");
+                guardar_erro("the model could not be exported as GLB");
                 std::ptr::null_mut()
             }
         },
@@ -245,13 +245,13 @@ pub unsafe extern "C" fn gbx_model_render_png(
             match CStr::from_ptr(view).to_str() {
                 Ok(s) => s.to_string(),
                 Err(_) => {
-                    guardar_erro("a vista não é UTF-8");
+                    guardar_erro("the view is not UTF-8");
                     return std::ptr::null_mut();
                 }
             }
         };
         let Some(camera) = gbx_render::Camera::parse(&nome) else {
-            guardar_erro(format!("vista desconhecida: {nome}"));
+            guardar_erro(format!("unknown view: {nome}"));
             return std::ptr::null_mut();
         };
         let lado = size.clamp(16, 4096) as usize;
@@ -359,7 +359,7 @@ mod tests {
             let erro = CStr::from_ptr(gbx_last_error()).to_str().unwrap();
             assert!(!erro.is_empty(), "nulo sem motivo");
             assert!(
-                erro.contains("cubo_que_nao_existe") || erro.contains("linha"),
+                erro.contains("cubo_que_nao_existe") || erro.contains("line"),
                 "mensagem inútil: {erro}"
             );
         }

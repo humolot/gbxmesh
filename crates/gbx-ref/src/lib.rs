@@ -93,12 +93,12 @@ impl ReferenceSet {
     /// Monta o conjunto. A altura real e a origem de cada imagem são obrigatórias.
     pub fn new(refs: Vec<Reference>, height_m: f64) -> Result<ReferenceSet> {
         if refs.is_empty() {
-            return Err(Error::Invalid("nenhuma referência".into()));
+            return Err(Error::Invalid("no references".into()));
         }
         if let Some(r) = refs.iter().find(|r| r.source.trim().is_empty()) {
             return Err(Error::Invalid(format!(
-                "a referência `{}` não declarou origem; imagem de referência tem dono e a \
-procedência vai para o registro de auditoria",
+                "reference `{}` declared no source; a reference image has an owner and the \
+provenance goes into the audit record",
                 r.label
             )));
         }
@@ -117,7 +117,7 @@ procedência vai para o registro de auditoria",
         o: &MaskOptions,
     ) -> Result<Reference> {
         let camera = gbx_render::Camera::parse(view)
-            .ok_or_else(|| Error::Invalid(format!("`{view}`: vista desconhecida")))?;
+            .ok_or_else(|| Error::Invalid(format!("`{view}`: unknown view")))?;
         let image = RefImage::load(path)?;
         let mask = extract(&image, o);
         Ok(Reference {
@@ -193,8 +193,8 @@ procedência vai para o registro de auditoria",
                 v
             }).collect::<Vec<_>>(),
             "registration": self.registration.to_json(),
-            "disclaimer": "construção guiada por referência, não image-to-3D: nenhum passo usa \
-modelo treinado",
+            "disclaimer": "reference-guided construction, not image-to-3D: no step uses a \
+trained model",
         })
     }
 }
@@ -320,7 +320,7 @@ mod tests {
         let r = RefImage::from_png(&img.to_png(), "sujo").unwrap();
         let mask = extract(&r, &MaskOptions::default());
         assert!(
-            mask.warnings.iter().any(|w| w.contains("uniforme")),
+            mask.warnings.iter().any(|w| w.contains("uniform")),
             "{:?}",
             mask.warnings
         );
@@ -365,7 +365,7 @@ mod tests {
             set.registration.error
         );
         assert!(
-            set.registration.notes.iter().any(|n| n.contains("discordam")),
+            set.registration.notes.iter().any(|n| n.contains("disagree")),
             "{:?}",
             set.registration.notes
         );
@@ -377,7 +377,7 @@ mod tests {
         let mut refs = four_views(&m, 128);
         refs[1].source = "  ".to_string();
         let err = ReferenceSet::new(refs, 1.8).unwrap_err();
-        assert!(err.to_string().contains("origem"), "{err}");
+        assert!(err.to_string().contains("no source"), "{err}");
     }
 
     #[test]
@@ -395,8 +395,8 @@ mod tests {
             assert!(r["mask"]["method"].is_string());
         }
         // E o aviso de que isto não é image-to-3D não some do registro.
-        assert!(audit["disclaimer"].as_str().unwrap().contains("não é image-to-3D")
-            || audit["disclaimer"].as_str().unwrap().contains("não image-to-3D")
+        assert!(audit["disclaimer"].as_str().unwrap().contains("not image-to-3D")
+            || audit["disclaimer"].as_str().unwrap().contains("no step uses a")
             || audit["disclaimer"].as_str().unwrap().contains("image-to-3D"));
     }
 
@@ -474,7 +474,7 @@ mod tests {
         let back = report.marginal_reduction[2];
         assert!(back < 0.02, "a vista de costas removeu {back} do volume");
         assert!(
-            report.notes.iter().any(|n| n.contains("não acrescentou restrição")),
+            report.notes.iter().any(|n| n.contains("added no constraint")),
             "{:?}",
             report.notes
         );
@@ -555,7 +555,7 @@ mod tests {
         let (report, _) = set.critic(&half, 192).unwrap();
         assert!(report.worst_iou > 0.95, "a forma é a mesma: {:?}", report.views);
         assert!(report.height_error > 0.4, "mas a altura não: {}", report.height_error);
-        assert!(report.notes.iter().any(|n| n.contains("declarados")), "{:?}", report.notes);
+        assert!(report.notes.iter().any(|n| n.contains("declared")), "{:?}", report.notes);
     }
 
     #[test]
@@ -565,7 +565,7 @@ mod tests {
         let refs = four_views(&m, 128);
         for h in [0.0, -1.0, f64::NAN] {
             let e = ReferenceSet::new(refs.clone(), h).unwrap_err();
-            assert!(e.to_string().contains("altura"), "h={h}: {e}");
+            assert!(e.to_string().contains("height"), "h={h}: {e}");
         }
         assert!(RefImage::from_png(b"isto nao e png", "x").is_err());
     }

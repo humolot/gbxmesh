@@ -85,8 +85,8 @@ impl Registration {
             "derived_width_m": r(self.width_m),
             "derived_depth_m": r(self.depth_m),
             "error": r(self.error),
-            "error_note": "maior discordância relativa entre vistas que medem o mesmo eixo; \
-acima de 0,1 as fotos provavelmente não estão na mesma escala",
+            "error_note": "the largest relative disagreement between views measuring the same \
+axis; above 0.1 the photographs are probably not at the same scale",
             "views": self.views.iter().map(|v| json!({
                 "px_per_m": r(v.px_per_m),
                 "axis": match v.axis {
@@ -107,21 +107,21 @@ pub fn register(
     height_m: f64,
 ) -> std::result::Result<Registration, String> {
     if masks.is_empty() || views.len() != masks.len() {
-        return Err("é preciso uma vista declarada por imagem".into());
+        return Err("one declared view per image is required".into());
     }
     if height_m <= 0.0 || !height_m.is_finite() {
-        return Err("declare a altura real do objeto em metros".into());
+        return Err("declare the object's real height in metres".into());
     }
     let mut out = Vec::with_capacity(masks.len());
     let mut notes = Vec::new();
     for (i, mask) in masks.iter().enumerate() {
         let lm = mask
             .landmarks()
-            .ok_or_else(|| format!("a máscara da vista {i} está vazia"))?;
+            .ok_or_else(|| format!("the mask for view {i} is empty"))?;
         let h = (lm.bottom - lm.top) as f64;
         if h < 8.0 {
             return Err(format!(
-                "a vista {i} tem só {h} pixels de altura; a imagem é pequena demais para registrar"
+                "view {i} is only {h} pixels tall; the image is too small to register"
             ));
         }
         let px_per_m = h / height_m;
@@ -153,26 +153,26 @@ pub fn register(
 
     let (width_m, w_err) = spread(Axis2d::Width).unwrap_or_else(|| {
         notes.push(
-            "nenhuma vista de frente ou de costas: a largura foi estimada pela altura".into(),
+            "no front or back view: the width was estimated from the height".into(),
         );
         (height_m * 0.4, 0.0)
     });
     let (depth_m, d_err) = spread(Axis2d::Depth).unwrap_or_else(|| {
-        notes.push("nenhuma vista de lado: a profundidade foi estimada pela largura".into());
+        notes.push("no side view: the depth was estimated from the width".into());
         (width_m * 0.5, 0.0)
     });
     let error = w_err.max(d_err);
     if error > 0.1 {
         notes.push(format!(
-            "as vistas discordam em {:.0}% no mesmo eixo; confira se as fotos estão na mesma \
-escala e enquadramento",
+            "the views disagree by {:.0}% on the same axis; check that the photographs are \
+at the same scale and framing",
             error * 100.0
         ));
     }
     if !out.iter().any(|v| v.axis == Axis2d::Mixed) {
         notes.push(
-            "só vistas axiais: o casco visual fica solto nas diagonais; uma vista de três \
-quartos restringe bem mais".into(),
+            "axial views only: the visual hull stays loose on the diagonals; a \
+three-quarter view constrains far more".into(),
         );
     }
     Ok(Registration {

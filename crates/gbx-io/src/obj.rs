@@ -14,7 +14,7 @@ pub fn to_obj(mesh: &Mesh) -> String {
     let mut s = String::with_capacity(m.vertex_count() * 48 + m.triangle_count() * 24);
     let _ = writeln!(
         s,
-        "# gbxmesh {} · {} triângulos · {} vértices",
+        "# gbxmesh {} · {} triangles · {} vertices",
         env!("CARGO_PKG_VERSION"),
         m.triangle_count(),
         m.vertex_count()

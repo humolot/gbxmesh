@@ -643,7 +643,7 @@ mod telhado {
         assert!(quina.is_finite() && meio.is_finite(), "{quina} {meio}");
         assert!(
             quina > meio + 0.35,
-            "a quina não subiu: {quina:.3} contra {meio:.3}"
+            "the corner did not rise: {quina:.3} against {meio:.3}"
         );
         // E a quina avança para fora: o `flare`.
         let mais_longe = (0..m.vertex_count())
@@ -654,7 +654,7 @@ mod telhado {
             .fold(0.0f64, f64::max);
         assert!(
             mais_longe > 4.0 * std::f64::consts::SQRT_2 * 1.05,
-            "sem avanço: {mais_longe:.3}"
+            "no outward move: {mais_longe:.3}"
         );
     }
 

@@ -59,7 +59,7 @@ impl Sparse {
         let mut last: Option<u32> = None;
         for (c, v) in self.pending.drain(..) {
             if last == Some(c) {
-                *self.values.last_mut().expect("há um último") += v;
+                *self.values.last_mut().expect("there is a last one") += v;
             } else {
                 self.indices.push(c);
                 self.values.push(v);

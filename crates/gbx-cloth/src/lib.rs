@@ -203,7 +203,7 @@ impl ClothReport {
             "final_motion": r(self.final_motion),
             "clamped_steps": self.clamped_steps,
             "settled": self.settled,
-            "note": "resultado ASSADO: a simulação roda aqui e sai uma malha parada",
+            "note": "a BAKED result: the simulation runs here and a still mesh comes out",
         })
     }
 }

@@ -68,7 +68,7 @@ impl Context {
                 .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
         {
             return Err(bad(format!(
-                "`{path}`: use caminho relativo ao espaço de trabalho, sem `..`"
+                "`{path}`: use a path relative to the workspace, with no `..`"
             )));
         }
         let full = self.root.join(rel);
@@ -81,7 +81,7 @@ impl Context {
         let real = std::fs::canonicalize(&probe)
             .map_err(|e| bad(format!("{}: {e}", probe.display())))?;
         if !real.starts_with(&self.root) {
-            return Err(bad(format!("`{path}` escapa do espaço de trabalho")));
+            return Err(bad(format!("`{path}` escapes the workspace")));
         }
         Ok(full)
     }
@@ -110,7 +110,7 @@ impl<'a> Args<'a> {
         self.0
             .get(key)
             .and_then(Value::as_str)
-            .ok_or_else(|| bad(format!("falta o argumento de texto `{key}`")))
+            .ok_or_else(|| bad(format!("the text argument `{key}` is missing")))
     }
     pub fn str_or(&self, key: &str, default: &'a str) -> &'a str {
         self.0.get(key).and_then(Value::as_str).unwrap_or(default)
@@ -134,7 +134,7 @@ impl<'a> Args<'a> {
             return Ok(gbx_lang::parse(src)?);
         }
         let path = self.str("model").map_err(|_| {
-            bad("dê `model` (caminho relativo de um .gbx) ou `source` (texto .gbx)")
+            bad("give `model` (a relative path to a .gbx) or `source` (.gbx text)")
         })?;
         Ok(gbx_lang::load(&ctx.scoped(path)?)?)
     }
@@ -182,10 +182,10 @@ fn render_options(a: &Args, mesh: &Mesh) -> Result<RenderOptions> {
     o.size = (size, size);
     if let Some(v) = a.0.get("view").and_then(Value::as_str) {
         o.camera = Camera::parse(v)
-            .ok_or_else(|| bad(format!("`{v}`: vista desconhecida; veja list_api")))?;
+            .ok_or_else(|| bad(format!("`{v}`: unknown view; see list_api")))?;
     }
     if let Some(s) = a.0.get("style").and_then(Value::as_str) {
-        o.style = Style::parse(s).ok_or_else(|| bad(format!("`{s}`: use studio, toon ou mask")))?;
+        o.style = Style::parse(s).ok_or_else(|| bad(format!("`{s}`: use studio, toon or mask")))?;
     }
     o.supersample = a.usize_or("supersample", 2);
     o.shadows = a.bool_or("shadows", true);
@@ -263,7 +263,7 @@ pub fn list_api(_a: &Args, _ctx: &Context) -> Result<Output> {
             "comment": "//",
         },
         "blocks": ["part", "field", "voxel"],
-        "header": ["meta title", "meta note", "meta expect <dim> <min> <max>", "palette <nome> #RRGGBB"],
+        "header": ["meta title", "meta note", "meta expect <dim> <min> <max>", "palette <name> #RRGGBB"],
         "primitives": [
             "cube w= h= d=", "plane w= d=", "grid w= d= nx= nz=",
             "sphere r= seg= rings=", "icosphere r= sub=",
@@ -272,33 +272,33 @@ pub fn list_api(_a: &Args, _ctx: &Context) -> Result<Output> {
             "lathe r,y r,y ... seg= cap=", "tube x,y,z ... r= sides=",
         ],
         "modifiers": [
-            "move x y z", "scale s | scale x y z", "rotate <eixo> <graus> [about x,y,z]",
-            "mirror <eixo>", "material <slot>", "paint <cor> [where <região>]",
+            "move x y z", "scale s | scale x y z", "rotate <axis> <degrees> [about x,y,z]",
+            "mirror <axis>", "material <slot>", "paint <cor> [where <região>]",
             "drop where <região>", "ground", "center", "standing", "flip", "outward",
-            "weld [tol]", "flat", "smooth [graus]", "pivot x,y,z [parent <nome>]",
+            "weld [tol]", "flat", "smooth [graus]", "pivot x,y,z [parent <name>]",
             "budget <n> [crease=]",
         ],
         "field_shapes": [
             "sphere x,y,z r", "ellipsoid x,y,z rx,ry,rz", "cube x,y,z hx,hy,hz [round=]",
             "capsule a b r", "tapered a b ra rb", "cone x,y,z r0 r1 h",
             "torus x,y,z major minor", "below_y v",
-            "cut <forma>", "isect <forma>", "shell t", "offset d",
+            "cut <shape>", "isect <shape>", "shell t", "offset d",
         ],
         "field_options": {"res": 0.012, "blend": 0.0, "sharp": true, "block": 8,
-            "blend_guidance": "0,03 a 0,05 deixa pescoço e cintura visíveis; acima de 0,06 derrete tudo"},
-        "voxel": ["pal <char> #RRGGBB", "layer <fatia> ...", "row <fatia>"],
+            "blend_guidance": "0.03 to 0.05 keeps neck and waist visible; above 0.06 everything melts"},
+        "voxel": ["pal <char> #RRGGBB", "layer <slice> ...", "row <slice>"],
         "regions": ["all", "sphere c r", "ellipsoid c radii", "box min max",
-            "slab <eixo> min max", "above <eixo> v", "below <eixo> v",
-            "cylinder <eixo> c r", "and", "or", "not", "( )"],
+            "slab <axis> min max", "above <axis> v", "below <axis> v",
+            "cylinder <axis> c r", "and", "or", "not", "( )"],
         "outputs": ["model budget <n>", "lod <n> <n> ...", "collision hull|boxes|auto"],
-        "reuse": ["copy <parte> as <nova>", "mirror <parte> as <nova> [eixo]"],
+        "reuse": ["copy <part> as <new>", "mirror <part> as <new> [axis]"],
         "views": gbx_render::NAMED.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
         "styles": ["studio", "toon", "mask"],
         "pitfalls": [
-            "mancha de cor não é volume: use `paint ... where`, não um volume atravessando o corpo",
-            "corpo orgânico é UMA malha fundida: use um bloco `field` com `blend`",
-            "parâmetro desconhecido é erro, não padrão silencioso",
-            "orçamento de LOD é número absoluto, não fração",
+            "a colour patch is not a volume: use `paint ... where`, not a volume crossing the body",
+            "an organic body is ONE fused mesh: use a `field` block with `blend`",
+            "an unknown parameter is an error, not a silent default",
+            "a LOD budget is an absolute number, not a fraction",
         ],
     })))
 }
@@ -336,7 +336,7 @@ pub fn render(a: &Args, ctx: &Context) -> Result<Output> {
     let data = json!({
         "view": o.camera.name(),
         "style": format!("{:?}", o.style).to_lowercase(),
-        "image": image_info(&img, "render ortográfico; a escala não muda com o ângulo"),
+        "image": image_info(&img, "an orthographic render; the scale does not change with the angle"),
         "measures": measures(&mesh),
     });
     Ok(Output::json(data).image(img))
@@ -362,7 +362,7 @@ pub fn sheet(a: &Args, ctx: &Context) -> Result<Output> {
             .iter()
             .filter_map(Value::as_str)
             .map(|s| {
-                Camera::parse(s).ok_or_else(|| bad(format!("`{s}`: vista desconhecida")))
+                Camera::parse(s).ok_or_else(|| bad(format!("`{s}`: unknown view")))
             })
             .collect::<Result<Vec<_>>>()?,
         None => gbx_render::DEFAULT_VIEWS.to_vec(),
@@ -370,7 +370,7 @@ pub fn sheet(a: &Args, ctx: &Context) -> Result<Output> {
     let img = gbx_render::sheet(&mesh, &views, &o);
     let data = json!({
         "views": views.iter().map(|c| c.name()).collect::<Vec<_>>(),
-        "image": image_info(&img, "uma tira na mesma escala; a régua do primeiro painel vale para todos"),
+        "image": image_info(&img, "one strip at the same scale; the first panel's ruler applies to all of them"),
         "measures": measures(&mesh),
     });
     Ok(Output::json(data).image(img))
@@ -398,12 +398,12 @@ pub fn zoom(a: &Args, ctx: &Context) -> Result<Output> {
                 .iter()
                 .map(|p| p.name.clone())
                 .collect();
-            bad(format!("parte `{part}` não existe; há {}", names.join(", ")))
+            bad(format!("part `{part}` does not exist; there is {}", names.join(", ")))
         })?;
     let sub = mesh.part_mesh(part).unwrap_or_else(Mesh::empty);
     Ok(Output::json(json!({
         "part": part,
-        "image": image_info(&img, "ATENÇÃO: o zoom muda a escala; não compare com a folha"),
+        "image": image_info(&img, "WARNING: zooming changes the scale; do not compare it with the sheet"),
         "measures": measures(&sub),
     }))
     .image(img))
@@ -420,7 +420,7 @@ pub fn turntable(a: &Args, ctx: &Context) -> Result<Output> {
     let img = gbx_render::turntable(&mesh, count, &o);
     Ok(Output::json(json!({
         "count": count.clamp(2, 36),
-        "image": image_info(&img, "ângulos ao redor do modelo, mesma escala"),
+        "image": image_info(&img, "angles around the model, same scale"),
     }))
     .image(img))
 }
@@ -450,11 +450,11 @@ pub fn diff(a: &Args, ctx: &Context) -> Result<Output> {
     let deviation = gbx_remesh::measure(&before, &after, 4_000);
     let r = |x: f64| (x * 100_000.0).round() / 100_000.0;
     Ok(Output::json(json!({
-        "image": image_info(&img, "antes | depois | diferença; vermelho sumiu, verde apareceu"),
+        "image": image_info(&img, "before | after | difference; red disappeared, green appeared"),
         "triangles": {"before": before.triangle_count(), "after": after.triangle_count()},
         "deviation": {"max_m": r(deviation.max), "mean_m": r(deviation.mean),
                       "max_relative": r(deviation.max_relative),
-                      "note": "cota inferior da distância de Hausdorff, por amostragem de área"},
+                      "note": "a lower bound on the Hausdorff distance, by area sampling"},
     }))
     .image(img))
 }
@@ -472,28 +472,28 @@ pub fn validate(a: &Args, ctx: &Context) -> Result<Output> {
         if e["ok"] != json!(true) {
             findings.push(json!({
                 "severity": "fail",
-                "what": format!("dimensão `{}` fora da faixa declarada", e["dim"].as_str().unwrap_or("")),
+                "what": format!("dimension `{}` outside the declared range", e["dim"].as_str().unwrap_or("")),
                 "measured": e["measured"], "min": e["min"], "max": e["max"],
             }));
         }
     }
     if t.nonmanifold_edges > 0 {
-        findings.push(json!({"severity": "fail", "what": "arestas não-manifold",
+        findings.push(json!({"severity": "fail", "what": "non-manifold edges",
                              "count": t.nonmanifold_edges,
-                             "why": "nenhuma engine lida bem com aresta de três faces"}));
+                             "why": "no engine deals well with an edge shared by three faces"}));
     }
     if t.flipped_edges > 0 {
-        findings.push(json!({"severity": "fail", "what": "orientação incoerente",
+        findings.push(json!({"severity": "fail", "what": "inconsistent orientation",
                              "count": t.flipped_edges, "why": "aparece como face preta no render"}));
     }
     if t.open_edges > 0 {
         findings.push(json!({"severity": "note", "what": "arestas abertas",
                              "count": t.open_edges,
-                             "why": "correto numa folha ou pano; buraco num sólido"}));
+                             "why": "correct on a sheet or cloth; a hole in a solid"}));
     }
     if let Some(b) = budget {
         if mesh.triangle_count() > b {
-            findings.push(json!({"severity": "fail", "what": "acima do orçamento pedido",
+            findings.push(json!({"severity": "fail", "what": "above the requested budget",
                                  "triangles": mesh.triangle_count(), "budget": b}));
         }
     }
@@ -514,12 +514,12 @@ pub fn measure(a: &Args, ctx: &Context) -> Result<Output> {
     let pick = |key: &str| -> Result<Mesh> {
         let n = a.str(key)?;
         mesh.part_mesh(n)
-            .ok_or_else(|| bad(format!("parte `{n}` não existe; há {}", names.join(", "))))
+            .ok_or_else(|| bad(format!("part `{n}` does not exist; there is {}", names.join(", "))))
     };
     let first = pick("part")?;
     let r = |x: f64| (x * 100_000.0).round() / 100_000.0;
     let Some(fb) = first.used_bounds() else {
-        return Err(bad("a parte está vazia"));
+        return Err(bad("the part is empty"));
     };
     let mut out = json!({
         "part": a.str("part")?,
@@ -532,7 +532,7 @@ pub fn measure(a: &Args, ctx: &Context) -> Result<Output> {
     if a.0.get("other").is_some() {
         let second = pick("other")?;
         let Some(sb) = second.used_bounds() else {
-            return Err(bad("a outra parte está vazia"));
+            return Err(bad("the other part is empty"));
         };
         // Distância de superfície, não só de centro: é ela que diz se as peças
         // se tocam, flutuam ou se interpenetram.
@@ -581,7 +581,7 @@ pub fn verify(a: &Args, ctx: &Context) -> Result<Output> {
         }));
     }
     if fields.is_empty() {
-        return Err(bad("o modelo não tem campo de distância para comparar"));
+        return Err(bad("the model has no distance field to compare"));
     }
     let ok = fields.iter().all(|f| f["ok"] == json!(true));
     Ok(Output::json(json!({"min_iou": min_iou, "fields": fields, "ok": ok})))

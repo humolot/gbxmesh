@@ -35,7 +35,7 @@ fn build_set(a: &Args, ctx: &Context) -> Result<ReferenceSet> {
 obrigatório: imagem de referência tem dono")
         })?;
     if list.is_empty() {
-        return Err(bad("`references` está vazia"));
+        return Err(bad("`references` is empty"));
     }
     let height = a
         .0
@@ -115,7 +115,7 @@ pub fn palette(a: &Args, ctx: &Context) -> Result<Output> {
     let k = a.usize_or("colors", 6);
     let swatches = set.palette(k);
     if swatches.is_empty() {
-        return Err(bad("não consegui extrair cor nenhuma; confira a máscara"));
+        return Err(bad("could not extract any colour; check the mask"));
     }
     let prefix = a.str_or("prefix", "cor_");
     Ok(Output::json(json!({
@@ -175,7 +175,7 @@ pub fn critic(a: &Args, ctx: &Context) -> Result<Output> {
         "width": strip.width(),
         "height": strip.height(),
         "approx_tokens": gbx_render::approx_tokens(&strip),
-        "note": "referência em cinza, modelo em ciano; uma vista por painel",
+        "note": "the reference in grey, the model in cyan; one view per panel",
     });
     data["provenance"] = json!(set
         .refs
@@ -206,7 +206,7 @@ pub fn unwrap(a: &Args, ctx: &Context) -> Result<Output> {
     };
     let (uvm, report) = gbx_uv::unwrap(&mesh, &o);
     let Some(g) = gbx_bake::gbuffer(&uvm, size) else {
-        return Err(bad("o desdobramento não produziu UV utilizável"));
+        return Err(bad("unwrapping produced no usable UV"));
     };
     let albedo = gbx_bake::dilate(
         &gbx_bake::albedo(&uvm, &g),
@@ -219,7 +219,7 @@ pub fn unwrap(a: &Args, ctx: &Context) -> Result<Output> {
         "triangles": uvm.triangle_count(),
         "vertices_before": mesh.vertex_count(),
         "vertices_after": uvm.vertex_count(),
-        "note": "a costura é vértice dividido: a malha com UV tem mais vértices",
+        "note": "a seam is a split vertex: the mesh with UVs has more vertices",
     });
     data["image"] = json!({
         "width": albedo.width(),

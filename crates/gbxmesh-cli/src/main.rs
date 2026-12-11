@@ -377,13 +377,13 @@ fn parse_formats(s: &str) -> Result<Vec<Format>> {
             continue;
         }
         let f = Format::from_extension(token)
-            .with_context(|| format!("formato desconhecido: {token} (use glb, obj, stl ou ply)"))?;
+            .with_context(|| format!("unknown format: {token} (use glb, obj, stl or ply)"))?;
         if !out.contains(&f) {
             out.push(f);
         }
     }
     if out.is_empty() {
-        bail!("nenhum formato pedido");
+        bail!("no format requested");
     }
     Ok(out)
 }
@@ -409,12 +409,12 @@ fn cache_for(model: &Path, no_cache: bool, dir: Option<&Path>) -> Cache {
 fn evaluate(model: &Path, cache: &Cache) -> Result<(gbx_lang::Model, Evaluated, f64)> {
     let t0 = Instant::now();
     let parsed = gbx_lang::load(model)
-        .with_context(|| format!("falhou lendo {}", model.display()))?;
+        .with_context(|| format!("failed reading {}", model.display()))?;
     let parse_millis = t0.elapsed().as_secs_f64() * 1000.0;
     let ev = parsed
         .graph
         .eval_main(cache)
-        .with_context(|| format!("falhou avaliando {}", model.display()))?;
+        .with_context(|| format!("failed evaluating {}", model.display()))?;
     Ok((parsed, ev, parse_millis))
 }
 
@@ -433,9 +433,9 @@ fn primitive(c: &Command) -> Result<Mesh> {
         ..
     } = c
     else {
-        unreachable!("primitive só é chamada para Prim")
+        unreachable!("primitive is only called for Prim")
     };
-    let col = Srgb::parse(color).with_context(|| format!("cor inválida: {color} (use #RRGGBB)"))?;
+    let col = Srgb::parse(color).with_context(|| format!("invalid colour: {color} (use #RRGGBB)"))?;
     let m = match kind.as_str() {
         "cube" => prims::cube(*width, *height, *depth, col),
         "plane" => prims::plane(*width, *depth, col),
@@ -465,7 +465,7 @@ fn write_all(
     textures: &[gbx_io::gltf::TextureData],
     morphs: &[gbx_io::gltf::MorphData],
 ) -> Result<Vec<(String, usize)>> {
-    std::fs::create_dir_all(out).with_context(|| format!("não consegui criar {}", out.display()))?;
+    std::fs::create_dir_all(out).with_context(|| format!("could not create {}", out.display()))?;
     let mut artifacts = Vec::new();
     for f in formats {
         let path = out.join(format!("{stem}.{}", f.extension()));
@@ -484,7 +484,7 @@ fn write_all(
             }
             _ => gbx_io::write(mesh, &path),
         }
-        .with_context(|| format!("falhou escrevendo {}", path.display()))?;
+        .with_context(|| format!("failed writing {}", path.display()))?;
         let bytes = std::fs::metadata(&path)?.len() as usize;
         artifacts.push((path.display().to_string(), bytes));
     }
@@ -500,11 +500,11 @@ fn pose_model(model: &gbx_lang::Model, mesh: &Mesh, spec: &str) -> Result<Mesh> 
     let rig = model
         .rig
         .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("este modelo não tem `rig`"))?;
+        .ok_or_else(|| anyhow::anyhow!("this model has no `rig`"))?;
     let (nome, tempo) = match spec.split_once('@') {
         None => (spec, None),
         Some((n, t)) => (n, Some(t.parse::<f64>().map_err(|_| {
-            anyhow::anyhow!("`{t}` não é um tempo em segundos")
+            anyhow::anyhow!("`{t}` is not a time in seconds")
         })?)),
     };
     let clip = rig
@@ -513,7 +513,7 @@ fn pose_model(model: &gbx_lang::Model, mesh: &Mesh, spec: &str) -> Result<Mesh> 
         .find(|c| c.name == nome)
         .ok_or_else(|| {
             anyhow::anyhow!(
-                "animação desconhecida: `{nome}`. O modelo tem: {}",
+                "unknown animation: `{nome}`. The model has: {}",
                 rig.clips
                     .iter()
                     .map(|c| c.name.as_str())
@@ -522,7 +522,7 @@ fn pose_model(model: &gbx_lang::Model, mesh: &Mesh, spec: &str) -> Result<Mesh> 
             )
         })?;
     if clip.frames.is_empty() {
-        bail!("a animação `{nome}` não tem quadro");
+        bail!("animation `{nome}` has no frames");
     }
     let t = tempo.unwrap_or(clip.frames[0].0);
     // Interpola entre os dois quadros que cercam o tempo.
@@ -606,14 +606,14 @@ registro de auditoria junto com o SHA-256");
             .as_deref()
             .map(|s| {
                 gbx_core::Srgb::parse(s)
-                    .with_context(|| format!("cor de fundo inválida: {s}"))
+                    .with_context(|| format!("invalid background colour: {s}"))
             })
             .transpose()?,
     };
     let mut refs = Vec::with_capacity(input.images.len());
     for spec in &input.images {
         let (view, path) = spec.split_once('=').with_context(|| {
-            format!("`{spec}`: escreva `vista=arquivo.png`, por exemplo `front=ref/frente.png`")
+            format!("`{spec}`: write `view=file.png`, for example `front=ref/front.png`")
         })?;
         refs.push(
             gbx_ref::ReferenceSet::load(
@@ -708,7 +708,7 @@ fn main() -> Result<()> {
                 let sub = parsed.graph.eval(*node, &cache)?;
                 let path = out.join(format!("{stem}.{name}.{}", main_format.extension()));
                 gbx_io::write(&sub.mesh, &path)
-                    .with_context(|| format!("falhou escrevendo {}", path.display()))?;
+                    .with_context(|| format!("failed writing {}", path.display()))?;
                 let bytes = std::fs::metadata(&path)?.len() as usize;
                 let is_collision = name == "collision";
                 entries.push(manifest::Artifact {
@@ -798,7 +798,7 @@ fn main() -> Result<()> {
             silhouette,
         } => {
             let parsed = gbx_lang::load(model)
-                .with_context(|| format!("falhou lendo {}", model.display()))?;
+                .with_context(|| format!("failed reading {}", model.display()))?;
             let fields: Vec<&gbx_graph::Node> = parsed
                 .graph
                 .nodes()
@@ -806,7 +806,7 @@ fn main() -> Result<()> {
                 .filter(|n| matches!(n.op, gbx_graph::Op::Field { .. }))
                 .collect();
             if fields.is_empty() {
-                bail!("{} não tem campo de distância para comparar", model.display());
+                bail!("{} has no distance field to compare", model.display());
             }
             let mut out = Vec::new();
             for (i, node) in fields.iter().enumerate() {
@@ -903,7 +903,7 @@ fn main() -> Result<()> {
                 let set = parsed
                     .morphs
                     .as_ref()
-                    .context("o modelo não declara nenhum morph")?;
+                    .context("the model declares no morphs")?;
                 let (alvos, _) = gbx_lang::pipeline::montar_morphs(&mesh, set);
                 let mut pos: Vec<gbx_core::V3> =
                     (0..mesh.vertex_count()).map(|i| mesh.vertex(i)).collect();
@@ -917,7 +917,7 @@ fn main() -> Result<()> {
                         .find(|a| a.name == nome)
                         .with_context(|| {
                             format!(
-                                "morph desconhecido: `{nome}`. O modelo tem {}",
+                                "unknown morph: `{nome}`. The model has {}",
                                 alvos
                                     .iter()
                                     .map(|a| a.name.as_str())
@@ -949,16 +949,16 @@ fn main() -> Result<()> {
             o.zoom = zoom.clamp(0.1, 10.0);
             o.outline = *outline;
             o.camera = gbx_render::Camera::parse(view)
-                .with_context(|| format!("vista desconhecida: {view}"))?;
+                .with_context(|| format!("unknown view: {view}"))?;
             o.style = gbx_render::Style::parse(style)
-                .with_context(|| format!("estilo desconhecido: {style} (studio, toon ou mask)"))?;
+                .with_context(|| format!("unknown style: {style} (studio, toon or mask)"))?;
             o.ruler = *ruler;
             o.dimensions = *dimensions;
             if *fast {
                 o = o.fast();
             }
             let img = gbx_render::render(&mesh, &o);
-            let bytes = img.save(out).with_context(|| format!("falhou escrevendo {}", out.display()))?;
+            let bytes = img.save(out).with_context(|| format!("failed writing {}", out.display()))?;
             print_json(&serde_json::json!({
                 "file": out.display().to_string(),
                 "view": o.camera.name(),
@@ -985,12 +985,12 @@ fn main() -> Result<()> {
                 .split(',')
                 .map(|v| {
                     gbx_render::Camera::parse(v.trim())
-                        .with_context(|| format!("vista desconhecida: {v}"))
+                        .with_context(|| format!("unknown view: {v}"))
                 })
                 .collect::<Result<_>>()?;
             let mut o = gbx_render::RenderOptions::default().size(*size, *size);
             o.style = gbx_render::Style::parse(style)
-                .with_context(|| format!("estilo desconhecido: {style}"))?;
+                .with_context(|| format!("unknown style: {style}"))?;
             o.dimensions = true;
             if let Some(b) = ev.mesh.used_bounds() {
                 // Régua com unidade redonda para a altura do modelo.
@@ -1006,7 +1006,7 @@ fn main() -> Result<()> {
                 o = o.fast();
             }
             let img = gbx_render::sheet(&ev.mesh, &cams, &o);
-            let bytes = img.save(out).with_context(|| format!("falhou escrevendo {}", out.display()))?;
+            let bytes = img.save(out).with_context(|| format!("failed writing {}", out.display()))?;
             print_json(&serde_json::json!({
                 "file": out.display().to_string(),
                 "views": cams.iter().map(|c| c.name()).collect::<Vec<_>>(),
@@ -1014,7 +1014,7 @@ fn main() -> Result<()> {
                 "height": img.height(),
                 "bytes": bytes,
                 "approx_tokens": gbx_render::approx_tokens(&img),
-                "note": "todos os painéis na mesma escala; a régua do primeiro vale para todos",
+                "note": "all panels at the same scale; the first one's ruler applies to all of them",
             }));
         }
 
@@ -1024,7 +1024,7 @@ fn main() -> Result<()> {
             let rig = parsed
                 .rig
                 .as_ref()
-                .ok_or_else(|| anyhow::anyhow!("este modelo não tem `rig`"))?;
+                .ok_or_else(|| anyhow::anyhow!("this model has no `rig`"))?;
             let (_, relatorio) = gbx_rig::bind(&ev.mesh, &rig.skeleton, &rig.bind);
             let mut v = relatorio.to_json();
             v["skeleton"] = rig.skeleton.to_json();
@@ -1082,7 +1082,7 @@ fn main() -> Result<()> {
             let (uvm, report) = gbx_uv::unwrap(&ev.mesh, &o);
             let unwrap_ms = t0.elapsed().as_secs_f64() * 1000.0;
             let Some(g) = gbx_bake::gbuffer(&uvm, *size) else {
-                bail!("o desdobramento não produziu UV; veja o relatório");
+                bail!("unwrapping produced no UV; see the report");
             };
             std::fs::create_dir_all(out)?;
             let stem = stem_of(model);
@@ -1112,7 +1112,7 @@ fn main() -> Result<()> {
                 "triangles": uvm.triangle_count(),
                 "vertices_before": ev.mesh.vertex_count(),
                 "vertices_after": uvm.vertex_count(),
-                "note": "a costura é vértice dividido: a malha com UV tem mais vértices",
+                "note": "a seam is a split vertex: the mesh with UVs has more vertices",
             });
             r["atlas_coverage"] = serde_json::json!(report::round(g.coverage(), 4));
             r["maps"] = serde_json::json!(written);
@@ -1132,7 +1132,7 @@ fn main() -> Result<()> {
             no_open,
         } => {
             if !model.exists() {
-                bail!("{} não existe", model.display());
+                bail!("{} does not exist", model.display());
             }
             editor::servir(model, *port, !*no_open)?;
         }
@@ -1221,7 +1221,7 @@ fn main() -> Result<()> {
                         "file": out.display().to_string(),
                         "triangles": mesh.triangle_count(),
                         "hull": report.to_json(),
-                        "warning": "ENVELOPE, não reconstrução: blockout, nunca entrega final",
+                        "warning": "an ENVELOPE, not a reconstruction: blockout, never a final deliverable",
                     }));
                 }
                 RefAction::Critic { model, out, size, .. } => {
@@ -1258,7 +1258,7 @@ fn main() -> Result<()> {
 
         Command::Graph { model, out } => {
             let parsed = gbx_lang::load(model)
-                .with_context(|| format!("falhou lendo {}", model.display()))?;
+                .with_context(|| format!("failed reading {}", model.display()))?;
             let text = serde_json::to_string_pretty(&parsed.graph.to_json())? + "\n";
             match out {
                 Some(path) => {
@@ -1266,7 +1266,7 @@ fn main() -> Result<()> {
                         std::fs::create_dir_all(dir)?;
                     }
                     std::fs::write(path, &text)
-                        .with_context(|| format!("falhou escrevendo {}", path.display()))?;
+                        .with_context(|| format!("failed writing {}", path.display()))?;
                     println!("{}", path.display());
                 }
                 None => print!("{text}"),
@@ -1288,7 +1288,7 @@ fn main() -> Result<()> {
             CacheAction::Clear { dir } => {
                 let removed = Cache::with_dir(dir)
                     .clear_disk()
-                    .with_context(|| format!("falhou limpando {}", dir.display()))?;
+                    .with_context(|| format!("failed clearing {}", dir.display()))?;
                 print_json(&serde_json::json!({
                     "dir": dir.display().to_string(),
                     "removed_blobs": removed,
@@ -1306,7 +1306,7 @@ fn main() -> Result<()> {
                 let formats = parse_formats(formats)?;
                 let mesh = demos::build(name).with_context(|| {
                     let names: Vec<&str> = demos::CATALOG.iter().map(|(n, _)| *n).collect();
-                    format!("modelo desconhecido: {name}\ndisponíveis: {}", names.join(", "))
+                    format!("unknown model: {name}\navailable: {}", names.join(", "))
                 })?;
                 let artifacts = write_all(&mesh, out, name, &formats, None, &[], &[])?;
                 print_json(&report::with_artifacts(report::of(&mesh), &artifacts));
@@ -1316,7 +1316,7 @@ fn main() -> Result<()> {
         Command::Prim { out, .. } => {
             let mesh = primitive(&cli.command)?;
             gbx_io::write(&mesh, out)
-                .with_context(|| format!("falhou escrevendo {}", out.display()))?;
+                .with_context(|| format!("failed writing {}", out.display()))?;
             let bytes = std::fs::metadata(out)?.len() as usize;
             print_json(&report::with_artifacts(
                 report::of(&mesh),

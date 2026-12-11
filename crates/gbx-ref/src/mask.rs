@@ -26,7 +26,7 @@ use crate::sha256;
 pub enum Error {
     #[error("{0}")]
     Io(#[from] std::io::Error),
-    #[error("{path}: não consegui ler como PNG: {source}")]
+    #[error("{path}: could not read as PNG: {source}")]
     Decode {
         path: String,
         #[source]
@@ -82,7 +82,7 @@ impl RefImage {
                 .collect(),
             (c, d) => {
                 return Err(Error::Invalid(format!(
-                    "{label}: formato {c:?}/{d:?} não suportado; converta para PNG RGBA de 8 bits"
+                    "{label}: format {c:?}/{d:?} is not supported; convert to 8-bit RGBA PNG"
                 )))
             }
         };
@@ -394,7 +394,7 @@ pub fn extract(img: &RefImage, o: &MaskOptions) -> Mask {
             height: img.height,
             bits: Vec::new(),
             method: MaskMethod::Alpha,
-            warnings: vec!["imagem vazia".into()],
+            warnings: vec!["empty image".into()],
         };
     }
 
@@ -428,20 +428,20 @@ fn finish_warnings(mut mask: Mask) -> Mask {
     let c = mask.coverage();
     if c < 0.005 {
         mask.warnings.push(format!(
-            "o objeto ocupa só {:.2}% da imagem; a extração pode ter falhado",
+            "the object covers only {:.2}% of the image; extraction may have failed",
             c * 100.0
         ));
     }
     if c > 0.95 {
         mask.warnings.push(format!(
-            "o objeto ocupa {:.1}% da imagem; o fundo provavelmente não foi reconhecido",
+            "the object covers {:.1}% of the image; the background was probably not recognized",
             c * 100.0
         ));
     }
     let parts = mask.components();
     if parts > 3 {
         mask.warnings.push(format!(
-            "{parts} pedaços soltos; costuma ser ruído de fundo"
+            "{parts} loose pieces; usually background noise"
         ));
     }
     mask
@@ -477,8 +477,8 @@ fn flood_from_border(img: &RefImage, o: &MaskOptions, warnings: &mut Vec<String>
     let agree = hits as f64 / border.len() as f64;
     if agree < 0.6 {
         warnings.push(format!(
-            "só {:.0}% da borda tem a mesma cor; o fundo não parece uniforme e a máscara pode \
-estar errada — prefira um PNG com alfa",
+            "only {:.0}% of the border is the same colour; the background does not look \
+uniform and the mask may be wrong — prefer a PNG with alpha",
             agree * 100.0
         ));
     }

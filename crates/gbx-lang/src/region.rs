@@ -67,7 +67,7 @@ impl<'a> Parser<'a> {
                 self.at += 1;
                 Ok(s.clone())
             }
-            None => self.line.err("a região terminou antes do esperado"),
+            None => self.line.err("the region ended sooner than expected"),
         }
     }
 
@@ -106,7 +106,7 @@ impl<'a> Parser<'a> {
             self.at += 1;
             let inner = self.expr()?;
             if self.peek() != Some(")") {
-                return self.line.err("falta `)` na região");
+                return self.line.err("a `)` is missing in the region");
             }
             self.at += 1;
             return Ok(inner);
@@ -185,8 +185,8 @@ impl<'a> Parser<'a> {
             }
             other => {
                 return self.line.err(format!(
-                    "`{other}` não é uma forma de região; use all, sphere, ellipsoid, box, slab, \
-above, below ou cylinder"
+                    "`{other}` is not a region shape; use all, sphere, ellipsoid, box, slab, \
+above, below or cylinder"
                 ))
             }
         })
@@ -196,7 +196,7 @@ above, below ou cylinder"
 /// Lê uma região a partir das palavras que seguem `where`.
 pub fn parse(line: &Line, words: &[String]) -> Result<Region> {
     if words.is_empty() {
-        return line.err("`where` precisa de uma região");
+        return line.err("`where` needs a region");
     }
     let mut p = Parser {
         line,
@@ -205,7 +205,7 @@ pub fn parse(line: &Line, words: &[String]) -> Result<Region> {
     };
     let r = p.expr()?;
     if p.at != p.t.len() {
-        return line.err(format!("sobrou `{}` depois da região", p.t[p.at]));
+        return line.err(format!("`{}` is left over after the region", p.t[p.at]));
     }
     Ok(r)
 }
@@ -304,12 +304,12 @@ mod tests {
 
     #[test]
     fn errors_are_specific() {
-        assert!(fails("").contains("precisa de uma região"));
-        assert!(fails("banana").contains("não é uma forma de região"));
-        assert!(fails("sphere 0,1,0").contains("terminou antes do esperado"));
+        assert!(fails("").contains("needs a region"));
+        assert!(fails("banana").contains("is not a region shape"));
+        assert!(fails("sphere 0,1,0").contains("ended sooner than expected"));
         assert!(fails("sphere 0,1 0.5").contains("x,y,z"));
-        assert!(fails("above w 1").contains("eixo é x, y ou z"));
-        assert!(fails("(above y 1").contains("falta `)`"));
-        assert!(fails("above y 1 banana").contains("sobrou"));
+        assert!(fails("above w 1").contains("an axis is x, y or z"));
+        assert!(fails("(above y 1").contains("a `)` is missing"));
+        assert!(fails("above y 1 banana").contains("left over"));
     }
 }

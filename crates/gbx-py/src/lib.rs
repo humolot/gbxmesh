@@ -86,7 +86,7 @@ impl Model {
         let bytes = self
             .glb
             .as_deref()
-            .ok_or_else(|| erro("o modelo não pôde ser exportado como GLB"))?;
+            .ok_or_else(|| erro("the model could not be exported as GLB"))?;
         Ok(PyBytes::new(py, bytes))
     }
 
@@ -98,7 +98,7 @@ impl Model {
     #[pyo3(signature = (view = "3q", size = 512))]
     fn render<'py>(&self, py: Python<'py>, view: &str, size: u32) -> PyResult<Bound<'py, PyBytes>> {
         let camera = gbx_render::Camera::parse(view)
-            .ok_or_else(|| erro(format!("vista desconhecida: {view}")))?;
+            .ok_or_else(|| erro(format!("unknown view: {view}")))?;
         let lado = size.clamp(16, 4096) as usize;
         let mut o = gbx_render::RenderOptions::default().size(lado, lado);
         o.camera = camera;
@@ -111,7 +111,7 @@ impl Model {
 
     fn __repr__(&self) -> String {
         format!(
-            "<gbxmesh.Model {} triângulos, {} partes>",
+            "<gbxmesh.Model {} triangles, {} parts>",
             self.mesh.triangle_count(),
             self.mesh.parts().len()
         )

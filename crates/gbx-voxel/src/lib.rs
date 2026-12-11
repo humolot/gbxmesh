@@ -47,25 +47,25 @@ pub enum Anchor {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("camada {layer}: a linha {row} tem {got} células, as outras têm {want}")]
+    #[error("layer {layer}: row {row} has {got} cells, the others have {want}")]
     RaggedLayer {
         layer: usize,
         row: usize,
         got: usize,
         want: usize,
     },
-    #[error("camada {layer}: tem {got} linhas, as outras têm {want}")]
+    #[error("layer {layer}: has {got} rows, the others have {want}")]
     RaggedStack { layer: usize, got: usize, want: usize },
-    #[error("caractere `{c}` na camada {layer}, linha {row}, coluna {col} não está na paleta")]
+    #[error("character `{c}` at layer {layer}, row {row}, column {col} is not in the palette")]
     UnknownChar {
         c: char,
         layer: usize,
         row: usize,
         col: usize,
     },
-    #[error("grade vazia")]
+    #[error("empty grid")]
     Empty,
-    #[error("célula precisa ser positiva")]
+    #[error("cell size must be positive")]
     BadCell,
 }
 

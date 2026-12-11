@@ -56,7 +56,7 @@ impl Artifact {
                 "mean_m": round(d.mean, 6),
                 "max_relative": round(d.max_relative, 5),
                 "samples": d.samples,
-                "note": "cota inferior da distância de Hausdorff, por amostragem de área",
+                "note": "a lower bound on the Hausdorff distance, by area sampling",
             });
         }
         if let Some(c) = &self.collision {
@@ -101,10 +101,10 @@ pub fn build(
         "total_bytes": total,
         "total_mb": round(total as f64 / 1_048_576.0, 3),
         "import": {
-            "glb": "glTF 2.0 binário, indexado, um nó por parte nomeada",
-            "lod": "arquivos irmãos `<nome>.lodN.glb`, do mais caro ao mais barato",
-            "collision": "arquivo irmão `<nome>.collision.glb`, proxy convexo",
-            "note": "pacote nativo de engine não é gerado; veja a nota do módulo manifest",
+            "glb": "binary glTF 2.0, indexed, one node per named part",
+            "lod": "sibling files `<name>.lodN.glb`, most expensive to cheapest",
+            "collision": "sibling file `<name>.collision.glb`, a convex proxy",
+            "note": "no native engine package is produced; see the manifest module's note",
         },
     });
     // Nada de seção vazia: o que as operações contaram vai inteiro.

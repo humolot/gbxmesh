@@ -243,7 +243,7 @@ pub fn to_glb(mesh: &Mesh, o: &GlbOptions) -> Result<Vec<u8>> {
     if let Some(s) = &o.skin {
         if s.joints.len() != welded.vertex_count() {
             return Err(crate::Error::Invalid(format!(
-                "o rig tem pesos para {} vértices e a malha tem {}",
+                "the rig has weights for {} vertices and the mesh has {}",
                 s.joints.len(),
                 welded.vertex_count()
             )));
@@ -616,10 +616,10 @@ pub fn unpack_glb(raw: &[u8]) -> Result<(Value, Vec<u8>)> {
     }
     let u32_at = |i: usize| u32::from_le_bytes([raw[i], raw[i + 1], raw[i + 2], raw[i + 3]]);
     if u32_at(0) != MAGIC {
-        return Err(bad("não é um GLB"));
+        return Err(bad("not a GLB"));
     }
     if u32_at(4) != VERSION {
-        return Err(bad("GLB não é versão 2"));
+        return Err(bad("the GLB is not version 2"));
     }
     let mut doc = None;
     let mut bin = Vec::new();
@@ -628,15 +628,15 @@ pub fn unpack_glb(raw: &[u8]) -> Result<(Value, Vec<u8>)> {
         let len = u32_at(at) as usize;
         let kind = u32_at(at + 4);
         let start = at + 8;
-        let end = start.checked_add(len).ok_or_else(|| bad("chunk inválido"))?;
+        let end = start.checked_add(len).ok_or_else(|| bad("invalid chunk"))?;
         if end > raw.len() {
-            return Err(bad("chunk passa do fim do arquivo"));
+            return Err(bad("chunk runs past the end of the file"));
         }
         match kind {
             CHUNK_JSON => {
                 doc = Some(
                     serde_json::from_slice::<Value>(&raw[start..end])
-                        .map_err(|e| bad(&format!("JSON do GLB inválido: {e}")))?,
+                        .map_err(|e| bad(&format!("invalid GLB JSON: {e}")))?,
                 )
             }
             CHUNK_BIN => bin = raw[start..end].to_vec(),
@@ -708,10 +708,10 @@ mod skin_tests {
         // Os nós de osso existem, com nome e translação, e o encadeamento
         // pai-filho está lá.
         let nodes = doc["nodes"].as_array().unwrap();
-        assert_eq!(nodes.len(), 1 + 3, "um nó de malha e três de osso");
+        assert_eq!(nodes.len(), 1 + 3, "one mesh node and three bone nodes");
         assert_eq!(nodes[1]["name"], json!("osso0"));
         assert!(nodes[1]["children"].is_array());
-        assert!(nodes[3]["children"].is_null(), "a ponta não tem filho");
+        assert!(nodes[3]["children"].is_null(), "the tip has no child");
 
         // A cena lista a malha e a RAIZ do esqueleto, não os ossos do meio.
         let cena = doc["scenes"][0]["nodes"].as_array().unwrap();
@@ -861,10 +861,10 @@ mod skin_binary {
             let soma: f32 = w[k * 4..k * 4 + 4].iter().sum();
             pior = pior.max((soma - 1.0).abs());
             for x in &j[k * 4..k * 4 + 4] {
-                assert!((*x as usize) < ossos, "osso {x} fora da faixa");
+                assert!((*x as usize) < ossos, "bone {x} out of range");
             }
         }
-        assert!(pior < 1e-5, "peso não soma um: desvio {pior:e}");
+        assert!(pior < 1e-5, "weights do not sum to one: deviation {pior:e}");
 
         // Matrizes de bind: uma por osso.
         let ibm = read_f32(
@@ -883,7 +883,7 @@ mod skin_binary {
         let q = read_f32(&doc, &bin, saida, 4);
         for k in 0..q.len() / 4 {
             let n2: f32 = q[k * 4..k * 4 + 4].iter().map(|v| v * v).sum();
-            assert!((n2.sqrt() - 1.0).abs() < 1e-5, "quatérnio {k} não normalizado");
+            assert!((n2.sqrt() - 1.0).abs() < 1e-5, "quaternion {k} is not normalized");
         }
         // E os tempos saem em ordem crescente, que é o que o amostrador exige.
         let entrada = anim["samplers"][0]["input"].as_u64().unwrap() as usize;

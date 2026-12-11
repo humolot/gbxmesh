@@ -49,10 +49,10 @@ impl HullReport {
             "volume_m3": r(self.volume_m3),
             "box_fraction": r(self.box_fraction),
             "marginal_reduction": self.marginal_reduction.iter().map(|x| r(*x)).collect::<Vec<_>>(),
-            "marginal_note": "quanto do volume cada vista removeu; perto de zero significa que \
-aquela vista não acrescentou restrição",
+            "marginal_note": "how much volume each view removed; near zero means that view \
+added no constraint",
             "is_upper_bound": true,
-            "limits": "silhueta não enxerga concavidade; vistas axiais deixam as diagonais soltas",
+            "limits": "a silhouette cannot see concavity; axial views leave the diagonals unconstrained",
             "notes": self.notes,
         })
     }
@@ -84,14 +84,14 @@ pub fn build(
     color: Srgb,
 ) -> std::result::Result<(Mesh, VoxelGrid, HullReport), String> {
     if masks.is_empty() || views.len() != masks.len() || reg.views.len() != masks.len() {
-        return Err("é preciso uma vista e um registro por máscara".into());
+        return Err("one view and one registration per mask are required".into());
     }
     let res = resolution.clamp(8, 256);
     let frame = reg.frame();
     let size = frame.size();
     let cell = size.max_element() / res as f64;
     if cell <= 0.0 || cell.is_nan() {
-        return Err("a caixa derivada do registro está vazia".into());
+        return Err("the box derived from the registration is empty".into());
     }
     let dims = [
         ((size.x / cell).ceil() as usize).max(1),
@@ -157,13 +157,13 @@ pub fn build(
     for (i, m) in marginal.iter().enumerate() {
         if *m < 0.01 && i > 0 {
             notes.push(format!(
-                "a vista {i} removeu menos de 1% do volume: ela não acrescentou restrição",
+                "view {i} removed less than 1% of the volume: it added no constraint",
             ));
         }
     }
     if count == 0 {
         notes.push(
-            "o casco ficou vazio: as vistas provavelmente não estão registradas entre si".into(),
+            "the hull came out empty: the views are probably not registered to each other".into(),
         );
     }
     let volume = count as f64 * cell.powi(3);

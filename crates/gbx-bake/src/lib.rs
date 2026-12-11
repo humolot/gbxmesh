@@ -414,8 +414,8 @@ impl ProjectionReport {
             "per_reference": self.per_reference.iter()
                 .map(|(n, f)| json!({"label": n, "fraction": r(*f)}))
                 .collect::<Vec<_>>(),
-            "note": "texel não observado por nenhuma vista fica com a cor de preenchimento; \
-nenhuma foto vê o que está do outro lado da superfície",
+            "note": "a texel no view observed keeps the fill colour; no photograph sees \
+what is on the other side of the surface",
             "notes": self.notes,
         })
     }
@@ -492,8 +492,8 @@ pub fn project_references(
     let mut notes = Vec::new();
     if fraction < 0.75 && covered > 0 {
         notes.push(format!(
-            "só {:.0}% da superfície foi vista por alguma referência; o resto ficou com a cor de \
-preenchimento. Mais vistas, inclusive obliquas, cobrem mais",
+            "only {:.0}% of the surface was seen by any reference; the rest kept the fill \
+colour. More views, oblique ones included, cover more",
             fraction * 100.0
         ));
     }

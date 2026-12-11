@@ -163,8 +163,8 @@ impl BindReport {
             "mean_influences": r(self.mean_influences),
             "cross_limb": self.cross_limb,
             "max_weight_error": r(self.max_weight_error),
-            "note": "pesos por distância ao osso com linha de visada; não é difusão de calor, \
-então dedo colado em dedo vaza e aparece em cross_limb",
+            "note": "weights by distance to the bone with a line of sight; this is not heat \
+diffusion, so a finger against a finger leaks and shows up in cross_limb",
         })
     }
 }
@@ -617,7 +617,7 @@ pub fn measure_pose(rest: &Mesh, posed: &Mesh) -> PoseReport {
             .iter()
             .find(|p| p.tris.contains(&t))
             .map(|p| p.name.as_str())
-            .unwrap_or("(sem parte)")
+            .unwrap_or("(no part)")
     };
     let mut por_parte: std::collections::BTreeMap<String, usize> =
         std::collections::BTreeMap::new();

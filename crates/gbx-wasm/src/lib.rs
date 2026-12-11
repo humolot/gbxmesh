@@ -110,7 +110,7 @@ unsafe fn texto<'a>(ptr: *const u8, len: usize) -> Result<&'a str, String> {
         return Err("ponteiro nulo".into());
     }
     std::str::from_utf8(std::slice::from_raw_parts(ptr, len))
-        .map_err(|_| "a fonte não é UTF-8".to_string())
+        .map_err(|_| "the source is not UTF-8".to_string())
 }
 
 /// Monta o modelo inteiro: geometria, textura, esqueleto, animação e morphs.
@@ -184,7 +184,7 @@ pub unsafe extern "C" fn gbx_render(
         let fonte = texto(ptr, len)?;
         let vista = texto(vista_ptr, vista_len)?;
         let camera = gbx_render::Camera::parse(vista)
-            .ok_or_else(|| format!("vista desconhecida: {vista}"))?;
+            .ok_or_else(|| format!("unknown view: {vista}"))?;
         let malha = avaliar(fonte)?;
         let lado = tamanho.clamp(32, 2048) as usize;
         let mut o = gbx_render::RenderOptions::default().size(lado, lado);
@@ -271,7 +271,7 @@ mod tests {
             gbx_inspecionar(p, n)
         })
         .unwrap_err();
-        assert!(e.contains("linha"), "{e}");
+        assert!(e.contains("line"), "{e}");
     }
 
     #[test]

@@ -204,13 +204,13 @@ pub enum WfcError {
 impl std::fmt::Display for WfcError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::SemPecas => write!(f, "a grade não tem peça nenhuma"),
-            Self::PecaDesconhecida(n) => write!(f, "peça desconhecida: `{n}`"),
-            Self::ForaDaGrade { x, z } => write!(f, "a célula {x},{z} está fora da grade"),
+            Self::SemPecas => write!(f, "the grid has no tiles at all"),
+            Self::PecaDesconhecida(n) => write!(f, "unknown tile: `{n}`"),
+            Self::ForaDaGrade { x, z } => write!(f, "cell {x},{z} is outside the grid"),
             Self::Encurralou { attempts } => write!(
                 f,
-                "a grade se encurralou em {attempts} tentativas: ou falta peça \
-                 que case com o resto, ou os encaixes são apertados demais"
+                "the grid painted itself into a corner in {attempts} attempts: either a \
+                 tile that matches the rest is missing, or the sockets are too tight"
             ),
         }
     }

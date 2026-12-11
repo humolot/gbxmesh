@@ -150,8 +150,8 @@ impl ErodeReport {
             } else {
                 r(self.clamped as f64 / self.cuts as f64)
             },
-            "note": "gotículas em sequência, uma lendo o que a anterior escreveu: em paralelo \
-o resultado dependeria da ordem de chegada",
+            "note": "droplets in sequence, each reading what the previous one wrote: in parallel \
+the result would depend on arrival order",
         })
     }
 }

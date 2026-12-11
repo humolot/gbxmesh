@@ -73,7 +73,7 @@ pub enum Error {
     /// Algo que o modelo declarou não pôde ser montado.
     #[error("{0}")]
     Pipeline(String),
-    #[error("linha {line}: {source}")]
+    #[error("line {line}: {source}")]
     Voxel {
         line: usize,
         #[source]
@@ -481,7 +481,7 @@ impl Builder {
         let known: Vec<&str> = self.meta.palette.keys().map(|s| s.as_str()).collect();
         Err(line
             .error(format!(
-                "cor `{text}` não é #RRGGBB nem nome da paleta{}",
+                "colour `{text}` is neither #RRGGBB nor a palette name{}",
                 if known.is_empty() {
                     String::new()
                 } else {
@@ -504,7 +504,7 @@ impl Builder {
         if !unknown.is_empty() {
             return Err(line
                 .error(format!(
-                    "parâmetro desconhecido: {}; `{}` aceita {}",
+                    "unknown parameter: {}; `{}` accepts {}",
                     unknown.join(", "),
                     line.verb(),
                     known.join(", ")
@@ -619,7 +619,7 @@ impl Builder {
                 }
                 if profile.len() < 2 {
                     return Err(line
-                        .error("`lathe` precisa de pelo menos dois pontos raio,altura")
+                        .error("`lathe` needs at least two radius,height points")
                         .into());
                 }
                 Op::Lathe {
@@ -660,7 +660,7 @@ impl Builder {
                     path.push(line.vec3(w)?);
                 }
                 if path.len() < 2 {
-                    return Err(line.error("`tube` precisa de pelo menos dois pontos").into());
+                    return Err(line.error("`tube` needs at least two points").into());
                 }
                 Op::Tube {
                     path,
@@ -681,7 +681,7 @@ impl Builder {
         let n = |i: usize| -> Result<f64> {
             let t = r
                 .get(i)
-                .ok_or_else(|| line.error(format!("`{v}` precisa de mais um número")))?;
+                .ok_or_else(|| line.error(format!("`{v}` needs one more number")))?;
             Ok(line.number(t)?)
         };
         let op = match v.as_str() {
@@ -689,7 +689,7 @@ impl Builder {
             "scale" => match r.len() {
                 1 => op::scale(n(0)?, n(0)?, n(0)?),
                 3 => op::scale(n(0)?, n(1)?, n(2)?),
-                _ => return Err(line.error("`scale` recebe 1 ou 3 números").into()),
+                _ => return Err(line.error("`scale` takes 1 or 3 numbers").into()),
             },
             "rotate" => {
                 let axis = line.axis(r.first().map(|s| s.as_str()).unwrap_or(""))?;
@@ -699,13 +699,13 @@ impl Builder {
                     Some("about") => {
                         let pivot = line.vec3(
                             r.get(3)
-                                .ok_or_else(|| line.error("`about` precisa de x,y,z"))?,
+                                .ok_or_else(|| line.error("`about` needs x,y,z"))?,
                         )?;
                         Op::Transform(Xform::rotate_about(axis, deg, pivot))
                     }
                     Some(other) => {
                         return Err(line
-                            .error(format!("esperava `about` depois do ângulo, veio `{other}`"))
+                            .error(format!("expected `about` after the angle, got `{other}`"))
                             .into())
                     }
                 }
@@ -743,7 +743,7 @@ impl Builder {
                 let modo = r
                     .first()
                     .map(|s| s.to_ascii_lowercase())
-                    .ok_or_else(|| line.error("`array` precisa de `radial` ou `line`"))?;
+                    .ok_or_else(|| line.error("`array` needs `radial` or `line`"))?;
                 self.check_pairs(
                     line,
                     &["n", "axis", "radius", "tilt", "start", "step", "scale", "twist"],
@@ -765,7 +765,7 @@ impl Builder {
                         step: match line.pair("step") {
                             None => {
                                 return Err(line
-                                    .error("`array line` precisa de `step=x,y,z`")
+                                    .error("`array line` needs `step=x,y,z`")
                                     .into())
                             }
                             Some(s) => line.vec3(s)?,
@@ -773,7 +773,7 @@ impl Builder {
                     },
                     outro => {
                         return Err(line
-                            .error(format!("`array {outro}`: use `radial` ou `line`"))
+                            .error(format!("`array {outro}`: use `radial` or `line`"))
                             .into())
                     }
                 };
@@ -787,14 +787,14 @@ impl Builder {
             }
             "material" => Op::Material(
                 r.first()
-                    .ok_or_else(|| line.error("`material` precisa do nome do slot"))?
+                    .ok_or_else(|| line.error("`material` needs the slot name"))?
                     .clone(),
             ),
             "paint" => {
                 let color = self.color(
                     line,
                     r.first()
-                        .ok_or_else(|| line.error("`paint` precisa de uma cor"))?,
+                        .ok_or_else(|| line.error("`paint` needs a colour"))?,
                 )?;
                 match r.get(1).map(|s| s.to_ascii_lowercase()) {
                     None => Op::Paint(color),
@@ -804,14 +804,14 @@ impl Builder {
                     },
                     Some(w) => {
                         return Err(line
-                            .error(format!("esperava `where` depois da cor, veio `{w}`"))
+                            .error(format!("expected `where` after the colour, got `{w}`"))
                             .into())
                     }
                 }
             }
             "drop" => {
                 if r.first().map(|s| s.to_ascii_lowercase()).as_deref() != Some("where") {
-                    return Err(line.error("`drop` precisa de `where <região>`").into());
+                    return Err(line.error("`drop` needs `where <region>`").into());
                 }
                 Op::DropRegion {
                     region: region::parse(line, &r[1..])?,
@@ -838,7 +838,7 @@ impl Builder {
             "budget" => {
                 let budget = line.count(
                     r.first()
-                        .ok_or_else(|| line.error("`budget` precisa de um número de triângulos"))?,
+                        .ok_or_else(|| line.error("`budget` needs a triangle count"))?,
                     "budget",
                 )?;
                 self.check_pairs(line, &["crease"])?;
@@ -850,13 +850,13 @@ impl Builder {
             "pivot" => {
                 let pivot = line.vec3(
                     r.first()
-                        .ok_or_else(|| line.error("`pivot` precisa de x,y,z"))?,
+                        .ok_or_else(|| line.error("`pivot` needs x,y,z"))?,
                 )?;
                 let parent = match r.get(1).map(|s| s.to_ascii_lowercase()) {
                     None => None,
                     Some(w) if w == "parent" => Some(
                         r.get(2)
-                            .ok_or_else(|| line.error("`parent` precisa de um nome"))?
+                            .ok_or_else(|| line.error("`parent` needs a name"))?
                             .clone(),
                     ),
                     Some(w) => {
@@ -891,14 +891,14 @@ impl Builder {
         match open {
             Open::Skeleton(s) => {
                 if s.skel.is_empty() {
-                    return Err(fail(format!("o esqueleto `{}` ficou sem osso", s.name)));
+                    return Err(fail(format!("skeleton `{}` ended up with no bones", s.name)));
                 }
                 self.skeletons.insert(s.name, s.skel);
                 return Ok(());
             }
             Open::Clip(c) => {
                 if c.frames.is_empty() {
-                    return Err(fail(format!("a animação `{}` ficou sem quadro", c.name)));
+                    return Err(fail(format!("animation `{}` ended up with no frames", c.name)));
                 }
                 self.clips.push((c.name, c.frames));
                 return Ok(());
@@ -918,16 +918,16 @@ impl Builder {
         };
         let (name, node) = match open {
             // Tratada acima, com retorno: textura não vira nó.
-            Open::Texture(_) => unreachable!("textura sai antes de virar peça"),
+            Open::Texture(_) => unreachable!("a texture is taken out before it becomes a part"),
             Open::Part(b) => {
                 let Some(node) = b.node else {
-                    return Err(fail(format!("a parte `{}` ficou sem geometria", b.name)));
+                    return Err(fail(format!("part `{}` ended up with no geometry", b.name)));
                 };
                 (b.name, node)
             }
             Open::Field(f) => {
                 let Some(root) = f.current else {
-                    return Err(fail(format!("o campo `{}` ficou sem forma alguma", f.name)));
+                    return Err(fail(format!("field `{}` ended up with no shapes at all", f.name)));
                 };
                 let name = f.name;
                 let tape = f.builder.build(root);
@@ -943,7 +943,7 @@ impl Builder {
             }
             Open::Voxel(v) => {
                 if v.layers.is_empty() {
-                    return Err(fail(format!("o voxel `{}` ficou sem camada", v.name)));
+                    return Err(fail(format!("voxel `{}` ended up with no layers", v.name)));
                 }
                 let grid = VoxelGrid::from_layers(&v.layers, v.cell, &v.palette)
                     .map_err(|source| Error::Voxel {
@@ -962,7 +962,7 @@ impl Builder {
             Open::Terrain(t) => {
                 if t.spec.layers.is_empty() {
                     return Err(fail(format!(
-                        "o terreno `{}` ficou sem camada alguma: ele seria um plano",
+                        "terrain `{}` ended up with no layers at all: it would be a plane",
                         t.name
                     )));
                 }
@@ -974,18 +974,18 @@ impl Builder {
                 (name, node)
             }
             Open::Skeleton(_) | Open::Clip(_) => {
-                unreachable!("esqueleto e animação saem antes, no ramo acima")
+                unreachable!("skeleton and animation are taken out earlier, in the branch above")
             }
             Open::Sweep(s) => {
                 let Some(profile) = s.profile else {
                     return Err(fail(format!(
-                        "a varredura `{}` ficou sem `profile`",
+                        "sweep `{}` ended up with no `profile`",
                         s.name
                     )));
                 };
                 if s.path.len() < 2 {
                     return Err(fail(format!(
-                        "a varredura `{}` precisa de pelo menos dois `at`",
+                        "sweep `{}` needs at least two `at` points",
                         s.name
                     )));
                 }
@@ -1005,8 +1005,8 @@ impl Builder {
                 if !bb.morphs.is_empty() {
                     if self.morphs.is_some() {
                         return Err(fail(format!(
-                            "`{name}` declara morph e outro corpo já declarou: o glTF liga os \
-                             alvos a UMA malha, então só um corpo do modelo pode tê-los"
+                            "`{name}` declares morphs and another body already did: glTF ties the \
+                             targets to ONE mesh, so only one body in the model can have them"
                         )));
                     }
                     self.morphs = Some(MorphSet {
@@ -1048,7 +1048,7 @@ impl Builder {
             Open::Tiles(t) => {
                 if t.spec.tiles.is_empty() {
                     return Err(fail(format!(
-                        "o kit `{}` não declarou peça nenhuma",
+                        "kit `{}` declared no tiles at all",
                         t.name
                     )));
                 }
@@ -1073,7 +1073,7 @@ impl Builder {
             Open::Plant(p) => {
                 if p.system.rules.is_empty() {
                     return Err(fail(format!(
-                        "a planta `{}` ficou sem regra: ela seria só o axioma",
+                        "plant `{}` ended up with no rules: it would be just the axiom",
                         p.name
                     )));
                 }
@@ -1115,7 +1115,7 @@ impl Builder {
                 let m = verb.clone();
                 verb = words
                     .first()
-                    .ok_or_else(|| line.error(format!("`{m}` precisa de uma forma")))?
+                    .ok_or_else(|| line.error(format!("`{m}` needs a shape")))?
                     .to_ascii_lowercase();
                 words.remove(0);
                 m
@@ -1126,13 +1126,13 @@ impl Builder {
         let n = |i: usize| -> Result<f64> {
             let w = words
                 .get(i)
-                .ok_or_else(|| line.error(format!("`{verb}` precisa de mais um número")))?;
+                .ok_or_else(|| line.error(format!("`{verb}` needs one more number")))?;
             Ok(line.number(w)?)
         };
         let v = |i: usize| -> Result<V3> {
             let w = words
                 .get(i)
-                .ok_or_else(|| line.error(format!("`{verb}` precisa de um ponto x,y,z")))?;
+                .ok_or_else(|| line.error(format!("`{verb}` needs an x,y,z point")))?;
             Ok(line.vec3(w)?)
         };
 
@@ -1140,7 +1140,7 @@ impl Builder {
         if verb == "shell" || verb == "offset" {
             let current = f
                 .current
-                .ok_or_else(|| line.error(format!("`{verb}` precisa de uma forma antes")))?;
+                .ok_or_else(|| line.error(format!("`{verb}` needs a shape before it")))?;
             let d = n(0)?;
             f.current = Some(if verb == "shell" {
                 f.builder.shell(current, d)
@@ -1163,7 +1163,7 @@ impl Builder {
             other => {
                 return Err(line
                     .error(format!(
-                        "`{other}` não é forma de campo; use {}",
+                        "`{other}` is not a field shape; use {}",
                         FIELD_VERBS.join(", ")
                     ))
                     .into())
@@ -1177,7 +1177,7 @@ impl Builder {
             (None, "add") => shape,
             (None, m) => {
                 return Err(line
-                    .error(format!("`{m}` precisa de uma forma antes para operar"))
+                    .error(format!("`{m}` needs a shape before it to operate on"))
                     .into())
             }
             (Some(cur), "add") if f.blend > 0.0 => f.builder.smooth_union(cur, shape, f.blend),
@@ -1196,15 +1196,15 @@ impl Builder {
                 let ch = r
                     .first()
                     .and_then(|s| s.chars().next())
-                    .ok_or_else(|| line.error("`pal` precisa de um caractere e uma cor"))?;
+                    .ok_or_else(|| line.error("`pal` needs a character and a colour"))?;
                 if r[0].chars().count() != 1 {
                     return Err(line
-                        .error(format!("`pal {}`: use um caractere só", r[0]))
+                        .error(format!("`pal {}`: use a single character", r[0]))
                         .into());
                 }
                 let text = r
                     .get(1)
-                    .ok_or_else(|| line.error("`pal` precisa de uma cor #RRGGBB"))?;
+                    .ok_or_else(|| line.error("`pal` needs a #RRGGBB colour"))?;
                 let c = self.color(line, text)?;
                 v.palette.insert(ch, c);
             }
@@ -1212,7 +1212,7 @@ impl Builder {
             "row" => {
                 let text = r
                     .first()
-                    .ok_or_else(|| line.error("`row` precisa do texto da fatia"))?;
+                    .ok_or_else(|| line.error("`row` needs the slice text"))?;
                 if v.layers.is_empty() {
                     v.layers.push(Vec::new());
                 }
@@ -1221,7 +1221,7 @@ impl Builder {
             other => {
                 return Err(line
                     .error(format!(
-                        "`{other}` não vale dentro de `voxel`; use {}",
+                        "`{other}` is not valid inside `voxel`; use {}",
                         VOXEL_VERBS.join(", ")
                     ))
                     .into())
@@ -1239,12 +1239,12 @@ impl Builder {
         {
             return Err(line
                 .error(format!(
-                    "nome de parte `{name}`: use letras, números, `_`, `-` ou `.`"
+                    "part name `{name}`: use letters, digits, `_`, `-` or `.`"
                 ))
                 .into());
         }
         if self.parts.contains_key(name) || self.open.as_ref().is_some_and(|b| b.name() == name) {
-            return Err(line.error(format!("parte `{name}` já existe")).into());
+            return Err(line.error(format!("part `{name}` already exists")).into());
         }
         Ok(())
     }
@@ -1256,7 +1256,7 @@ impl Builder {
         let n = |i: usize| -> Result<f64> {
             let s = w
                 .get(i)
-                .ok_or_else(|| line.error(format!("`{verb}` precisa de um número")))?;
+                .ok_or_else(|| line.error(format!("`{verb}` needs a number")))?;
             Ok(line.number(s)?)
         };
         let p = &mut bb.spec.proportions;
@@ -1287,11 +1287,11 @@ impl Builder {
             "morph" => {
                 let nome = w
                     .first()
-                    .ok_or_else(|| line.error("`morph` precisa de um nome"))?
+                    .ok_or_else(|| line.error("`morph` needs a name"))?
                     .clone();
                 if bb.morphs.iter().any(|(n, _)| *n == nome) {
                     return Err(line
-                        .error(format!("o morph `{nome}` já foi declarado"))
+                        .error(format!("morph `{nome}` has already been declared"))
                         .into());
                 }
                 self.check_pairs(line, &[
@@ -1322,14 +1322,14 @@ impl Builder {
             "naming" => {
                 bb.spec.naming = gbx_rig::Naming::parse(&w[0]).ok_or_else(|| {
                     line.error(format!(
-                        "convenção desconhecida: `{}`. Use unity, rigify ou mixamo",
+                        "unknown convention: `{}`. Use unity, rigify or mixamo",
                         w[0]
                     ))
                 })?
             }
             outro => {
                 return Err(line
-                    .error(format!("`{outro}` não é parâmetro de `body`"))
+                    .error(format!("`{outro}` is not a `body` parameter"))
                     .into())
             }
         }
@@ -1343,7 +1343,7 @@ impl Builder {
         let n = |i: usize| -> Result<f64> {
             let s = w
                 .get(i)
-                .ok_or_else(|| line.error(format!("`{verb}` precisa de um número")))?;
+                .ok_or_else(|| line.error(format!("`{verb}` needs a number")))?;
             Ok(line.number(s)?)
         };
         match verb.as_str() {
@@ -1375,7 +1375,7 @@ impl Builder {
             }
             outro => {
                 return Err(line
-                    .error(format!("`{outro}` não é parâmetro de `city`"))
+                    .error(format!("`{outro}` is not a `city` parameter"))
                     .into())
             }
         }
@@ -1387,7 +1387,7 @@ impl Builder {
         let w = line.rest().to_vec();
         let nome = w
             .first()
-            .ok_or_else(|| line.error("`decal` precisa de um nome"))?
+            .ok_or_else(|| line.error("`decal` needs a name"))?
             .clone();
         self.check_pairs(
             line,
@@ -1398,7 +1398,7 @@ impl Builder {
         )?;
         let at = line.vec3(
             line.pair("at")
-                .ok_or_else(|| line.error("`decal` precisa de `at=x,y,z`"))?,
+                .ok_or_else(|| line.error("`decal` needs `at=x,y,z`"))?,
         )?;
         let dir = match line.pair("dir") {
             None => V3::Z,
@@ -1424,7 +1424,7 @@ impl Builder {
             },
             Some(outro) => {
                 return Err(line
-                    .error(format!("forma `{outro}`: use ellipse, rect ou ring"))
+                    .error(format!("shape `{outro}`: use ellipse, rect or ring"))
                     .into())
             }
         };
@@ -1458,11 +1458,11 @@ impl Builder {
             "tile" => {
                 let nome = w
                     .first()
-                    .ok_or_else(|| line.error("`tile` precisa de um nome"))?
+                    .ok_or_else(|| line.error("`tile` needs a name"))?
                     .clone();
                 if tb.spec.tiles.iter().any(|t| t.name == nome) {
                     return Err(line
-                        .error(format!("a peça `{nome}` já foi declarada neste kit"))
+                        .error(format!("tile `{nome}` has already been declared in this kit"))
                         .into());
                 }
                 // `tile <nome> from <parte>` ou `tile <nome> empty`.
@@ -1475,24 +1475,24 @@ impl Builder {
                     }
                     Some("from") => {
                         let parte = w.get(2).ok_or_else(|| {
-                            line.error("`tile <nome> from <parte>` precisa da parte")
+                            line.error("`tile <name> from <part>` needs the part")
                         })?;
                         self.existing(line, parte)?
                     }
                     _ => {
                         return Err(line
-                            .error("escreva `tile <nome> from <parte>` ou `tile <nome> empty`")
+                            .error("write `tile <name> from <part>` or `tile <name> empty`")
                             .into())
                     }
                 };
                 let encaixes = line.pair("sockets").ok_or_else(|| {
-                    line.error("`tile` precisa de `sockets=<-x>,<+x>,<-z>,<+z>`")
+                    line.error("`tile` needs `sockets=<-x>,<+x>,<-z>,<+z>`")
                 })?;
                 let partes: Vec<&str> = encaixes.split(',').map(|s| s.trim()).collect();
                 if partes.len() != 4 || partes.iter().any(|s| s.is_empty()) {
                     return Err(line
                         .error(format!(
-                            "`sockets={encaixes}`: são quatro encaixes, na ordem -x,+x,-z,+z"
+                            "`sockets={encaixes}`: there are four sockets, in the order -x,+x,-z,+z"
                         ))
                         .into());
                 }
@@ -1519,7 +1519,7 @@ impl Builder {
             "edge" => {
                 let nome = w
                     .first()
-                    .ok_or_else(|| line.error("`edge` precisa do nome de uma peça"))?;
+                    .ok_or_else(|| line.error("`edge` needs a tile name"))?;
                 tb.spec.fixos.push(gbx_wfc::Fixo::Borda {
                     tile: nome.clone(),
                 });
@@ -1527,13 +1527,13 @@ impl Builder {
             "fix" => {
                 let pos = w
                     .first()
-                    .ok_or_else(|| line.error("`fix` precisa de `x,z` e de uma peça"))?;
+                    .ok_or_else(|| line.error("`fix` needs `x,z` and a tile"))?;
                 let (x, z) = pos
                     .split_once(',')
-                    .ok_or_else(|| line.error(format!("`fix {pos}`: escreva a célula como `x,z`")))?;
+                    .ok_or_else(|| line.error(format!("`fix {pos}`: write the cell as `x,z`")))?;
                 let nome = w
                     .get(1)
-                    .ok_or_else(|| line.error("`fix x,z <peça>` precisa da peça"))?;
+                    .ok_or_else(|| line.error("`fix x,z <tile>` needs the tile"))?;
                 tb.spec.fixos.push(gbx_wfc::Fixo::Celula {
                     x: line.number(x)?.max(0.0) as usize,
                     z: line.number(z)?.max(0.0) as usize,
@@ -1542,7 +1542,7 @@ impl Builder {
             }
             outro => {
                 return Err(line
-                    .error(format!("`{outro}` não é parâmetro de `tiles`"))
+                    .error(format!("`{outro}` is not a `tiles` parameter"))
                     .into())
             }
         }
@@ -1552,7 +1552,7 @@ impl Builder {
     fn existing(&self, line: &Line, name: &str) -> Result<NodeId> {
         self.parts.get(name).copied().ok_or_else(|| {
             line.error(format!(
-                "parte `{name}` não existe ainda; declare-a antes de referenciá-la"
+                "part `{name}` does not exist yet; declare it before referring to it"
             ))
             .into()
         })
@@ -1603,31 +1603,31 @@ pub fn parse(src: &str) -> Result<Model> {
                     Some("title") => {
                         b.meta.title = Some(
                             r.get(1)
-                                .ok_or_else(|| line.error("`meta title` precisa de um texto"))?
+                                .ok_or_else(|| line.error("`meta title` needs a text"))?
                                 .clone(),
                         )
                     }
                     Some("note") => b.meta.notes.push(
                         r.get(1)
-                            .ok_or_else(|| line.error("`meta note` precisa de um texto"))?
+                            .ok_or_else(|| line.error("`meta note` needs a text"))?
                             .clone(),
                     ),
                     Some("expect") => {
                         let dim = Dim::parse(r.get(1).map(|s| s.as_str()).unwrap_or(""))
                             .ok_or_else(|| {
-                                line.error("`meta expect` precisa de width, height ou depth")
+                                line.error("`meta expect` needs width, height or depth")
                             })?;
                         let min = line.number(
                             r.get(2)
-                                .ok_or_else(|| line.error("`meta expect` precisa de min e max"))?,
+                                .ok_or_else(|| line.error("`meta expect` needs min and max"))?,
                         )?;
                         let max = line.number(
                             r.get(3)
-                                .ok_or_else(|| line.error("`meta expect` precisa de min e max"))?,
+                                .ok_or_else(|| line.error("`meta expect` needs min and max"))?,
                         )?;
                         if min > max {
                             return Err(line
-                                .error(format!("faixa invertida: {min} a {max}"))
+                                .error(format!("inverted range: {min} to {max}"))
                                 .into());
                         }
                         b.meta.expect.push(Expect { dim, min, max });
@@ -1635,7 +1635,7 @@ pub fn parse(src: &str) -> Result<Model> {
                     other => {
                         return Err(line
                             .error(format!(
-                                "`meta {}`: use title, note ou expect",
+                                "`meta {}`: use title, note or expect",
                                 other.unwrap_or("")
                             ))
                             .into())
@@ -1647,12 +1647,12 @@ pub fn parse(src: &str) -> Result<Model> {
                 b.close_block(line.number)?;
                 let name = r
                     .first()
-                    .ok_or_else(|| line.error("`palette` precisa de um nome"))?;
+                    .ok_or_else(|| line.error("`palette` needs a name"))?;
                 let text = r
                     .get(1)
-                    .ok_or_else(|| line.error("`palette` precisa de uma cor #RRGGBB"))?;
+                    .ok_or_else(|| line.error("`palette` needs a #RRGGBB colour"))?;
                 let color = Srgb::parse(text)
-                    .ok_or_else(|| line.error(format!("`{text}` não é uma cor #RRGGBB")))?;
+                    .ok_or_else(|| line.error(format!("`{text}` is not a #RRGGBB colour")))?;
                 b.meta.palette.insert(name.clone(), color);
             }
 
@@ -1660,7 +1660,7 @@ pub fn parse(src: &str) -> Result<Model> {
                 b.close_block(line.number)?;
                 let name = r
                     .first()
-                    .ok_or_else(|| line.error("`part` precisa de um nome"))?
+                    .ok_or_else(|| line.error("`part` needs a name"))?
                     .clone();
                 b.check_name(&line, &name)?;
                 // O nó fica pendente: a próxima linha precisa ser uma primitiva.
@@ -1685,7 +1685,7 @@ pub fn parse(src: &str) -> Result<Model> {
                 for w in &r[2..] {
                     if *w == name {
                         return Err(line
-                            .error(format!("`{name}` não pode entrar em si mesma"))
+                            .error(format!("`{name}` cannot contain itself"))
                             .into());
                     }
                     inputs.push(b.existing(&line, w)?);
@@ -1706,7 +1706,7 @@ pub fn parse(src: &str) -> Result<Model> {
                 b.close_block(line.number)?;
                 let name = r
                     .first()
-                    .ok_or_else(|| line.error("`prop` precisa de um nome"))?
+                    .ok_or_else(|| line.error("`prop` needs a name"))?
                     .clone();
                 b.check_name(&line, &name)?;
                 b.open = Some(Open::Part(Block {
@@ -1727,7 +1727,7 @@ pub fn parse(src: &str) -> Result<Model> {
                 {
                     return Err(line
                         .error(
-                            format!("escreva `{verb} <nome> from <peça> on <alvo>`, e os parâmetros nas linhas seguintes"),
+                            format!("write `{verb} <name> from <piece> on <target>`, with the parameters on the following lines"),
                         )
                         .into());
                 }
@@ -1737,7 +1737,7 @@ pub fn parse(src: &str) -> Result<Model> {
                 let target = b.existing(&line, &r[4])?;
                 if r[2] == r[4] {
                     return Err(line
-                        .error("a peça e o alvo são a mesma parte: ela seria espalhada sobre si mesma")
+                        .error("the piece and the target are the same part: it would be scattered over itself")
                         .into());
                 }
                 b.open = Some(Open::Scatter(ScatterBlock {
@@ -1752,21 +1752,21 @@ pub fn parse(src: &str) -> Result<Model> {
                 b.close_block(line.number)?;
                 let name = r
                     .first()
-                    .ok_or_else(|| line.error("`skeleton` precisa de um nome"))?
+                    .ok_or_else(|| line.error("`skeleton` needs a name"))?
                     .clone();
                 b.check_pairs(&line, &["humanoid", "naming"])?;
                 // `naming` só faz sentido com `humanoid`: num esqueleto escrito
                 // à mão os nomes são os que o autor escreveu.
                 if line.pair("naming").is_some() && line.pair("humanoid").is_none() {
                     return Err(line
-                        .error("`naming` precisa de `humanoid=<altura>`; num esqueleto escrito à mão os nomes são os seus")
+                        .error("`naming` needs `humanoid=<height>`; in a hand-written skeleton the names are yours")
                         .into());
                 }
                 let naming = match line.pair("naming") {
                     None => gbx_rig::Naming::Unity,
                     Some(n) => gbx_rig::Naming::parse(n).ok_or_else(|| {
                         line.error(format!(
-                            "convenção desconhecida: `{n}`. Use unity, rigify ou mixamo"
+                            "unknown convention: `{n}`. Use unity, rigify or mixamo"
                         ))
                     })?,
                 };
@@ -1789,7 +1789,7 @@ pub fn parse(src: &str) -> Result<Model> {
                 b.close_block(line.number)?;
                 let name = r
                     .first()
-                    .ok_or_else(|| line.error("`clip` precisa de um nome"))?
+                    .ok_or_else(|| line.error("`clip` needs a name"))?
                     .clone();
                 b.open = Some(Open::Clip(ClipBlock {
                     name,
@@ -1806,7 +1806,7 @@ pub fn parse(src: &str) -> Result<Model> {
                 b.close_block(line.number)?;
                 let nome = r
                     .first()
-                    .ok_or_else(|| line.error("`rig` precisa do nome de um esqueleto"))?
+                    .ok_or_else(|| line.error("`rig` needs a skeleton name"))?
                     .clone();
                 b.check_pairs(
                     &line,
@@ -1839,7 +1839,7 @@ pub fn parse(src: &str) -> Result<Model> {
                 b.close_block(line.number)?;
                 let Some((_, o)) = b.rig.as_mut() else {
                     return Err(line
-                        .error("`rigid` precisa vir depois de `rig <esqueleto>`")
+                        .error("`rigid` must come after `rig <skeleton>`")
                         .into());
                 };
                 o.rigid.push((r[0].clone(), r[1].clone()));
@@ -1849,7 +1849,7 @@ pub fn parse(src: &str) -> Result<Model> {
                 b.close_block(line.number)?;
                 let name = r
                     .first()
-                    .ok_or_else(|| line.error("`sweep` precisa de um nome"))?
+                    .ok_or_else(|| line.error("`sweep` needs a name"))?
                     .clone();
                 b.check_name(&line, &name)?;
                 b.check_pairs(&line, &["color"])?;
@@ -1871,7 +1871,7 @@ pub fn parse(src: &str) -> Result<Model> {
                 b.close_block(line.number)?;
                 let name = r
                     .first()
-                    .ok_or_else(|| line.error("`body` precisa de um nome"))?
+                    .ok_or_else(|| line.error("`body` needs a name"))?
                     .clone();
                 b.check_name(&line, &name)?;
                 b.check_pairs(&line, &["h", "sides"])?;
@@ -1893,7 +1893,7 @@ pub fn parse(src: &str) -> Result<Model> {
                 b.close_block(line.number)?;
                 let name = r
                     .first()
-                    .ok_or_else(|| line.error("`city` precisa de um nome"))?
+                    .ok_or_else(|| line.error("`city` needs a name"))?
                     .clone();
                 b.check_name(&line, &name)?;
                 b.check_pairs(&line, &["w", "d", "seed"])?;
@@ -1924,7 +1924,7 @@ pub fn parse(src: &str) -> Result<Model> {
                 b.close_block(line.number)?;
                 let name = r
                     .first()
-                    .ok_or_else(|| line.error("`tiles` precisa de um nome"))?
+                    .ok_or_else(|| line.error("`tiles` needs a name"))?
                     .clone();
                 b.check_name(&line, &name)?;
                 b.check_pairs(&line, &["w", "d", "cell", "seed", "attempts"])?;
@@ -1946,7 +1946,7 @@ pub fn parse(src: &str) -> Result<Model> {
                 b.close_block(line.number)?;
                 let name = r
                     .first()
-                    .ok_or_else(|| line.error("`cloth` precisa de um nome"))?
+                    .ok_or_else(|| line.error("`cloth` needs a name"))?
                     .clone();
                 b.check_name(&line, &name)?;
                 b.check_pairs(&line, &["w", "d", "nx", "nz", "seed", "color"])?;
@@ -1972,7 +1972,7 @@ pub fn parse(src: &str) -> Result<Model> {
                 b.close_block(line.number)?;
                 let name = r
                     .first()
-                    .ok_or_else(|| line.error("`plant` precisa de um nome"))?
+                    .ok_or_else(|| line.error("`plant` needs a name"))?
                     .clone();
                 b.check_name(&line, &name)?;
                 b.check_pairs(&line, &["seed", "color"])?;
@@ -1999,7 +1999,7 @@ pub fn parse(src: &str) -> Result<Model> {
                 b.close_block(line.number)?;
                 let name = r
                     .first()
-                    .ok_or_else(|| line.error("`terrain` precisa de um nome"))?
+                    .ok_or_else(|| line.error("`terrain` needs a name"))?
                     .clone();
                 b.check_name(&line, &name)?;
                 b.check_pairs(&line, &["w", "d", "res", "seed", "color"])?;
@@ -2024,7 +2024,7 @@ pub fn parse(src: &str) -> Result<Model> {
                 b.close_block(line.number)?;
                 let name = r
                     .first()
-                    .ok_or_else(|| line.error("`field` precisa de um nome"))?
+                    .ok_or_else(|| line.error("`field` needs a name"))?
                     .clone();
                 b.check_name(&line, &name)?;
                 b.check_pairs(&line, &["res", "blend", "sharp", "block"])?;
@@ -2043,7 +2043,7 @@ pub fn parse(src: &str) -> Result<Model> {
                 b.close_block(line.number)?;
                 let name = r
                     .first()
-                    .ok_or_else(|| line.error("`voxel` precisa de um nome"))?
+                    .ok_or_else(|| line.error("`voxel` needs a name"))?
                     .clone();
                 b.check_name(&line, &name)?;
                 b.check_pairs(&line, &["cell", "greedy", "anchor"])?;
@@ -2054,7 +2054,7 @@ pub fn parse(src: &str) -> Result<Model> {
                     other => {
                         return Err(line
                             .error(format!(
-                                "anchor `{other}`: use standing, center ou corner"
+                                "anchor `{other}`: use standing, center or corner"
                             ))
                             .into())
                     }
@@ -2097,18 +2097,18 @@ pub fn parse(src: &str) -> Result<Model> {
                 if r.is_empty() {
                     return Err(line
                         .error(
-                            "`lod` precisa de um orçamento por nível, do mais caro ao mais \
-barato: `lod 8000 3000 1000`",
+                            "`lod` needs one budget per level, most expensive to \
+cheapest: `lod 8000 3000 1000`",
                         )
                         .into());
                 }
                 let mut budgets = Vec::with_capacity(r.len());
                 for w in &r {
-                    budgets.push(line.count(w, "orçamento de LOD")?);
+                    budgets.push(line.count(w, "LOD budget")?);
                 }
                 if budgets.windows(2).any(|w| w[1] >= w[0]) {
                     return Err(line
-                        .error("os orçamentos de LOD têm de cair a cada nível")
+                        .error("LOD budgets have to fall at every level")
                         .into());
                 }
                 b.meta.lod = budgets;
@@ -2118,16 +2118,16 @@ barato: `lod 8000 3000 1000`",
                 b.close_block(line.number)?;
                 let kind = r
                     .first()
-                    .ok_or_else(|| line.error("`collision` precisa de hull, boxes ou auto"))?;
+                    .ok_or_else(|| line.error("`collision` needs hull, boxes or auto"))?;
                 b.meta.collision = Some(Collision::parse(kind).ok_or_else(|| {
-                    line.error(format!("`{kind}`: use hull, boxes ou auto"))
+                    line.error(format!("`{kind}`: use hull, boxes or auto"))
                 })?);
             }
 
             "model" => {
                 b.close_block(line.number)?;
                 if r.is_empty() {
-                    return Err(line.error("`model` precisa de uma operação").into());
+                    return Err(line.error("`model` needs an operation").into());
                 }
                 // Reusa o leitor de modificadores sobre as palavras depois de `model`.
                 let sub = Line {
@@ -2140,7 +2140,7 @@ barato: `lod 8000 3000 1000`",
                     Some(op) => model_ops.push(op),
                     None => {
                         return Err(line
-                            .error(format!("`model {}`: operação desconhecida", sub.verb()))
+                            .error(format!("`model {}`: unknown operation", sub.verb()))
                             .into())
                     }
                 }
@@ -2233,7 +2233,7 @@ barato: `lod 8000 3000 1000`",
                             clip_line(&line, &mut cb)?;
                             b.open = Some(Open::Clip(cb));
                         }
-                        _ => unreachable!("`own` só vale para campo, voxel, scatter ou terreno"),
+                        _ => unreachable!("`own` only applies to field, voxel, scatter or terrain"),
                     }
                     continue;
                 }
@@ -2271,7 +2271,7 @@ barato: `lod 8000 3000 1000`",
                 let Some(Open::Part(block)) = b.open.take() else {
                     return Err(line
                         .error(format!(
-                            "`{verb}` fora de uma parte; abra com `part <nome>` antes"
+                            "`{verb}` outside a part; open one with `part <name>` first"
                         ))
                         .into());
                 };
@@ -2280,8 +2280,8 @@ barato: `lod 8000 3000 1000`",
                         let Some(op) = b.primitive(&line)? else {
                             return Err(line
                                 .error(format!(
-                                    "a parte `{}` precisa começar por uma primitiva; \
-`{verb}` não é uma",
+                                    "part `{}` must begin with a primitive; \
+`{verb}` is not one",
                                     block.name
                                 ))
                                 .into());
@@ -2293,15 +2293,15 @@ barato: `lod 8000 3000 1000`",
                         if b.primitive(&line)?.is_some() {
                             return Err(line
                                 .error(format!(
-                                    "a parte `{}` já tem geometria; `{verb}` criaria uma \
-segunda — abra outra `part`",
+                                    "part `{}` already has geometry; `{verb}` would create a \
+second one — open another `part`",
                                     block.name
                                 ))
                                 .into());
                         }
                         let Some(op) = b.modifier(&line)? else {
                             return Err(line
-                                .error(format!("`{verb}` não é uma operação conhecida"))
+                                .error(format!("`{verb}` is not a known operation"))
                                 .into());
                         };
                         b.graph.modify(current, op)?
@@ -2347,14 +2347,14 @@ segunda — abra outra `part`",
             let skeleton = b.skeletons.get(&nome).cloned().ok_or_else(|| {
                 LexError {
                     line: src.lines().count().max(1),
-                    message: format!("`rig {nome}`: esqueleto desconhecido"),
+                    message: format!("`rig {nome}`: unknown skeleton"),
                 }
             })?;
             for (parte, osso) in &bind.rigid {
                 if skeleton.index_of(osso).is_none() {
                     return Err(LexError {
                         line: src.lines().count().max(1),
-                        message: format!("`rigid {parte} {osso}`: osso desconhecido"),
+                        message: format!("`rigid {parte} {osso}`: unknown bone"),
                     }
                     .into());
                 }
@@ -2367,7 +2367,7 @@ segunda — abra outra `part`",
                     for (osso, giro) in giros {
                         let i = skeleton.index_of(osso).ok_or_else(|| LexError {
                             line: src.lines().count().max(1),
-                            message: format!("`clip {nome_clip}`: osso desconhecido `{osso}`"),
+                            message: format!("`clip {nome_clip}`: unknown bone `{osso}`"),
                         })?;
                         pose.set(i, *giro);
                     }
@@ -2410,7 +2410,7 @@ fn mask_parse(line: &Line, words: &[String]) -> Result<gbx_terrain::Mask> {
     let m = mask_or(line, words, &mut i)?;
     if i < words.len() {
         return Err(line
-            .error(format!("sobrou `{}` depois da máscara", words[i]))
+            .error(format!("`{}` is left over after the mask", words[i]))
             .into());
     }
     Ok(m)
@@ -2454,24 +2454,24 @@ fn mask_atom(line: &Line, w: &[String], i: &mut usize) -> Result<gbx_terrain::Ma
     use gbx_terrain::Mask;
     let head = w
         .get(*i)
-        .ok_or_else(|| line.error("faltou a máscara: use all, disc, ring ou rect"))?
+        .ok_or_else(|| line.error("the mask is missing: use all, disc, ring or rect"))?
         .to_ascii_lowercase();
     *i += 1;
     let num = |i: &mut usize| -> Result<f64> {
         let s = w
             .get(*i)
-            .ok_or_else(|| line.error(format!("`{head}` precisa de mais um número")))?;
+            .ok_or_else(|| line.error(format!("`{head}` needs one more number")))?;
         *i += 1;
         Ok(line.number(s)?)
     };
     let ponto = |i: &mut usize| -> Result<V2> {
         let s = w
             .get(*i)
-            .ok_or_else(|| line.error(format!("`{head}` precisa de um ponto `x,z`")))?;
+            .ok_or_else(|| line.error(format!("`{head}` needs an `x,z` point")))?;
         *i += 1;
         let (a, b) = s
             .split_once(',')
-            .ok_or_else(|| line.error(format!("`{s}` não é um ponto `x,z`")))?;
+            .ok_or_else(|| line.error(format!("`{s}` is not an `x,z` point")))?;
         Ok(V2::new(line.number(a)?, line.number(b)?))
     };
     match head.as_str() {
@@ -2515,7 +2515,7 @@ fn mask_atom(line: &Line, w: &[String], i: &mut usize) -> Result<gbx_terrain::Ma
         }
         other => Err(line
             .error(format!(
-                "`{other}` não é uma máscara; use all, disc, ring ou rect"
+                "`{other}` is not a mask; use all, disc, ring or rect"
             ))
             .into()),
     }
@@ -2533,7 +2533,7 @@ fn terrain_line(
     let n = |i: usize| -> Result<f64> {
         let s = w
             .get(i)
-            .ok_or_else(|| line.error(format!("`{verb}` precisa de um número")))?;
+            .ok_or_else(|| line.error(format!("`{verb}` needs a number")))?;
         Ok(line.number(s)?)
     };
     // Máscara a partir da palavra `i`; sem palavra nenhuma, vale tudo.
@@ -2555,7 +2555,7 @@ fn terrain_line(
             if !desconhecidos.is_empty() {
                 return Err(line
                     .error(format!(
-                        "parâmetro desconhecido em `noise`: {}; use amp, freq, oct, gain, \
+                        "unknown parameter in `noise`: {}; use amp, freq, oct, gain, \
 lac, damp, ridge, warp, warpfreq",
                         desconhecidos.join(", ")
                     ))
@@ -2612,7 +2612,7 @@ lac, damp, ridge, warp, warpfreq",
         "terrace" => {
             let step = n(0)?;
             if step <= 0.0 {
-                return Err(line.error("`terrace` precisa de um degrau positivo").into());
+                return Err(line.error("`terrace` needs a positive step").into());
             }
             tb.spec.layers.push(Layer::Terrace { step });
         }
@@ -2624,7 +2624,7 @@ lac, damp, ridge, warp, warpfreq",
             if !desconhecidos.is_empty() {
                 return Err(line
                     .error(format!(
-                        "parâmetro desconhecido em `erode`: {}",
+                        "unknown parameter in `erode`: {}",
                         desconhecidos.join(", ")
                     ))
                     .into());
@@ -2649,11 +2649,11 @@ lac, damp, ridge, warp, warpfreq",
         "tint" => {
             let texto = w
                 .first()
-                .ok_or_else(|| line.error("`tint` precisa de uma cor"))?;
+                .ok_or_else(|| line.error("`tint` needs a colour"))?;
             let color = match palette.get(texto) {
                 Some(c) => *c,
                 None => Srgb::parse(texto)
-                    .ok_or_else(|| line.error(format!("cor desconhecida: `{texto}`")))?,
+                    .ok_or_else(|| line.error(format!("unknown colour: `{texto}`")))?,
             };
             let mut p = Paint {
                 color,
@@ -2681,7 +2681,7 @@ lac, damp, ridge, warp, warpfreq",
                     other => {
                         return Err(line
                             .error(format!(
-                                "`{other}` não é filtro de `tint`; use below, above, slope ou where"
+                                "`{other}` is not a `tint` filter; use below, above, slope or where"
                             ))
                             .into())
                     }
@@ -2692,8 +2692,8 @@ lac, damp, ridge, warp, warpfreq",
         other => {
             return Err(line
                 .error(format!(
-                    "`{other}` não é camada de `terrain`; use add, noise, scale, flatten, \
-terrace, erode, clip, skirt ou tint"
+                    "`{other}` is not a `terrain` layer; use add, noise, scale, flatten, \
+terrace, erode, clip, skirt or tint"
                 ))
                 .into())
         }
@@ -2708,14 +2708,14 @@ fn scatter_line(line: &Line, s: &mut ScatterBlock) -> Result<()> {
     let n = |i: usize| -> Result<f64> {
         let w = words
             .get(i)
-            .ok_or_else(|| line.error(format!("`{verb}` precisa de um número")))?;
+            .ok_or_else(|| line.error(format!("`{verb}` needs a number")))?;
         Ok(line.number(w)?)
     };
     match verb.as_str() {
         "count" => {
             let v = n(0)?;
             if v < 0.0 || v > 2e6 {
-                return Err(line.error("`count` fora de 0 a 2.000.000").into());
+                return Err(line.error("`count` outside 0 to 2,000,000").into());
             }
             s.options.count = v as usize;
         }
@@ -2729,7 +2729,7 @@ fn scatter_line(line: &Line, s: &mut ScatterBlock) -> Result<()> {
             };
             if lo <= 0.0 || hi < lo {
                 return Err(line
-                    .error(format!("faixa de tamanho inválida: {lo} a {hi}"))
+                    .error(format!("invalid size range: {lo} to {hi}"))
                     .into());
             }
             s.options.scale = (lo, hi);
@@ -2739,7 +2739,7 @@ fn scatter_line(line: &Line, s: &mut ScatterBlock) -> Result<()> {
                 None | Some("true") => true,
                 Some("false") => false,
                 Some(other) => {
-                    return Err(line.error(format!("`yaw {other}`: use true ou false")).into())
+                    return Err(line.error(format!("`yaw {other}`: use true or false")).into())
                 }
             }
         }
@@ -2747,14 +2747,14 @@ fn scatter_line(line: &Line, s: &mut ScatterBlock) -> Result<()> {
         "slope" => {
             let v = n(0)?;
             if !(0.0..=90.0).contains(&v) {
-                return Err(line.error("`slope` é em graus, de 0 a 90").into());
+                return Err(line.error("`slope` is in degrees, from 0 to 90").into());
             }
             s.options.slope_max = v;
         }
         "tilt" => {
             let v = n(0)?;
             if !(0.0..=45.0).contains(&v) {
-                return Err(line.error("`tilt` é em graus, de 0 a 45").into());
+                return Err(line.error("`tilt` is in degrees, from 0 to 45").into());
             }
             s.options.tilt = v;
         }
@@ -2766,10 +2766,10 @@ fn scatter_line(line: &Line, s: &mut ScatterBlock) -> Result<()> {
         "at" => {
             let w = words
                 .first()
-                .ok_or_else(|| line.error("`at` precisa de um ponto `x,z`"))?;
+                .ok_or_else(|| line.error("`at` needs an `x,z` point"))?;
             let (a, b) = w
                 .split_once(',')
-                .ok_or_else(|| line.error(format!("`{w}` não é um ponto `x,z`")))?;
+                .ok_or_else(|| line.error(format!("`{w}` is not an `x,z` point")))?;
             s.options
                 .points
                 .push(V2::new(line.number(a)?, line.number(b)?));
@@ -2783,8 +2783,8 @@ fn scatter_line(line: &Line, s: &mut ScatterBlock) -> Result<()> {
         other => {
             return Err(line
                 .error(format!(
-                    "`{other}` não é parâmetro de `scatter`; use count, seed, spacing, \
-size, yaw, sink, slope, tilt ou area"
+                    "`{other}` is not a `scatter` parameter; use count, seed, spacing, \
+size, yaw, sink, slope, tilt or area"
                 ))
                 .into())
         }
@@ -2799,30 +2799,30 @@ fn cloth_line(line: &Line, cb: &mut ClothBlock) -> Result<()> {
     let n = |i: usize| -> Result<f64> {
         let s = w
             .get(i)
-            .ok_or_else(|| line.error(format!("`{verb}` precisa de um número")))?;
+            .ok_or_else(|| line.error(format!("`{verb}` needs a number")))?;
         Ok(line.number(s)?)
     };
     match verb.as_str() {
         "pin" => {
             let s = w
                 .first()
-                .ok_or_else(|| line.error("`pin` precisa de uma borda"))?;
+                .ok_or_else(|| line.error("`pin` needs an edge"))?;
             cb.spec.pin = gbx_cloth::Pin::parse(s).ok_or_else(|| {
                 line.error(format!(
-                    "`pin {s}`: use -x, +x, -z, +z, corners-x, corners-z ou none"
+                    "`pin {s}`: use -x, +x, -z, +z, corners-x, corners-z or none"
                 ))
             })?;
         }
         "gravity" => {
             cb.spec.gravity = line.vec3(
                 w.first()
-                    .ok_or_else(|| line.error("`gravity` precisa de `x,y,z`"))?,
+                    .ok_or_else(|| line.error("`gravity` needs `x,y,z`"))?,
             )?
         }
         "wind" => {
             cb.spec.wind = line.vec3(
                 w.first()
-                    .ok_or_else(|| line.error("`wind` precisa de `x,y,z`"))?,
+                    .ok_or_else(|| line.error("`wind` needs `x,y,z`"))?,
             )?
         }
         "gust" => cb.spec.gust = n(0)?.clamp(0.0, 4.0),
@@ -2838,7 +2838,7 @@ fn cloth_line(line: &Line, cb: &mut ClothBlock) -> Result<()> {
         "sphere" => {
             let c = line.vec3(
                 w.first()
-                    .ok_or_else(|| line.error("`sphere` precisa de centro `x,y,z` e raio"))?,
+                    .ok_or_else(|| line.error("`sphere` needs a centre `x,y,z` and a radius"))?,
             )?;
             cb.spec.spheres.push(gbx_cloth::Sphere {
                 center: c,
@@ -2847,7 +2847,7 @@ fn cloth_line(line: &Line, cb: &mut ClothBlock) -> Result<()> {
         }
         outro => {
             return Err(line
-                .error(format!("`{outro}` não é parâmetro de `cloth`"))
+                .error(format!("`{outro}` is not a `cloth` parameter"))
                 .into())
         }
     }
@@ -2866,13 +2866,13 @@ fn sweep_line(
     let n = |i: usize| -> Result<f64> {
         let s = w
             .get(i)
-            .ok_or_else(|| line.error(format!("`{verb}` precisa de um número")))?;
+            .ok_or_else(|| line.error(format!("`{verb}` needs a number")))?;
         Ok(line.number(s)?)
     };
     let perfil = |line: &Line, w: &[String]| -> Result<gbx_curve::Profile> {
         let forma = w
             .first()
-            .ok_or_else(|| line.error("`profile` precisa de uma forma"))?
+            .ok_or_else(|| line.error("`profile` needs a shape"))?
             .to_ascii_lowercase();
         let num = |i: usize, padrao: f64| -> Result<f64> {
             match w.get(i) {
@@ -2901,7 +2901,7 @@ fn sweep_line(
             outro => {
                 return Err(line
                     .error(format!(
-                        "perfil `{outro}`: use circle, polygon, star ou ribbon"
+                        "profile `{outro}`: use circle, polygon, star or ribbon"
                     ))
                     .into())
             }
@@ -2913,7 +2913,7 @@ fn sweep_line(
         "at" => {
             let p = w
                 .first()
-                .ok_or_else(|| line.error("`at` precisa de um ponto `x,y,z`"))?;
+                .ok_or_else(|| line.error("`at` needs an `x,y,z` point"))?;
             sb.path.push(line.vec3(p)?);
         }
         "smooth" => sb.options.smooth = n(0)?.clamp(0.0, 64.0) as usize,
@@ -2931,7 +2931,7 @@ fn sweep_line(
         "close" => sb.options.closed = w.first().map(|s| s != "false").unwrap_or(true),
         outro => {
             return Err(line
-                .error(format!("`{outro}` não é parâmetro de `sweep`"))
+                .error(format!("`{outro}` is not a `sweep` parameter"))
                 .into())
         }
     }
@@ -2949,25 +2949,25 @@ fn plant_line(
     let n = |i: usize| -> Result<f64> {
         let s = w
             .get(i)
-            .ok_or_else(|| line.error(format!("`{verb}` precisa de um número")))?;
+            .ok_or_else(|| line.error(format!("`{verb}` needs a number")))?;
         Ok(line.number(s)?)
     };
     match verb.as_str() {
         "axiom" => {
             pb.system.axiom = w
                 .first()
-                .ok_or_else(|| line.error("`axiom` precisa de uma cadeia"))?
+                .ok_or_else(|| line.error("`axiom` needs a string"))?
                 .clone()
         }
         // `rule F -> FF[+F][-F]`, e `|` separa alternativas com peso igual.
         "rule" => {
             let simbolo = w
                 .first()
-                .ok_or_else(|| line.error("`rule` precisa do símbolo"))?;
+                .ok_or_else(|| line.error("`rule` needs the symbol"))?;
             let c = simbolo.chars().next().unwrap_or(' ');
             if simbolo.chars().count() != 1 {
                 return Err(line
-                    .error(format!("`{simbolo}` não é um símbolo só"))
+                    .error(format!("`{simbolo}` is not a single symbol"))
                     .into());
             }
             let seta = w
@@ -2975,12 +2975,12 @@ fn plant_line(
                 .map(|s| s == "->" || s == "=>")
                 .unwrap_or(false);
             if !seta {
-                return Err(line.error("escreva `rule <símbolo> -> <corpo>`").into());
+                return Err(line.error("write `rule <symbol> -> <body>`").into());
             }
             let corpo = w[2..].join(" ");
             let partes: Vec<&str> = corpo.split('|').map(|s| s.trim()).collect();
             if partes.is_empty() || partes[0].is_empty() {
-                return Err(line.error("a regra ficou sem corpo").into());
+                return Err(line.error("the rule ended up with no body").into());
             }
             let mut regra = gbx_grammar::Rule::new(c, partes[0]);
             for p in &partes[1..] {
@@ -3003,7 +3003,7 @@ fn plant_line(
                 pb.mesh.leaf = match palette.get(c) {
                     Some(v) => *v,
                     None => Srgb::parse(c)
-                        .ok_or_else(|| line.error(format!("cor desconhecida: `{c}`")))?,
+                        .ok_or_else(|| line.error(format!("unknown colour: `{c}`")))?,
                 };
             }
             if let Some(d) = w.get(1) {
@@ -3014,14 +3014,14 @@ fn plant_line(
                 Some("blade") => gbx_grammar::mesh::LeafShape::Blade,
                 Some(outro) => {
                     return Err(line
-                        .error(format!("folha `{outro}`: use cross ou blade"))
+                        .error(format!("leaf `{outro}`: use cross or blade"))
                         .into())
                 }
             };
         }
         outro => {
             return Err(line
-                .error(format!("`{outro}` não é parâmetro de `plant`"))
+                .error(format!("`{outro}` is not a `plant` parameter"))
                 .into())
         }
     }
@@ -3036,31 +3036,31 @@ fn joint_line(line: &Line, sb: &mut SkeletonBlock) -> Result<()> {
     let w = line.rest().to_vec();
     let nome = w
         .first()
-        .ok_or_else(|| line.error("`joint` precisa de um nome"))?;
+        .ok_or_else(|| line.error("`joint` needs a name"))?;
     if sb.skel.index_of(nome).is_some() {
-        return Err(line.error(format!("osso repetido: `{nome}`")).into());
+        return Err(line.error(format!("duplicate bone: `{nome}`")).into());
     }
     let cabeca = line.vec3(
         w.get(1)
-            .ok_or_else(|| line.error("`joint` precisa da cabeça `x,y,z`"))?,
+            .ok_or_else(|| line.error("`joint` needs the head `x,y,z`"))?,
     )?;
     let ponta = line.vec3(
         w.get(2)
-            .ok_or_else(|| line.error("`joint` precisa da ponta `x,y,z`"))?,
+            .ok_or_else(|| line.error("`joint` needs the tip `x,y,z`"))?,
     )?;
     let pai = match w.get(3) {
         None => None,
         Some(p) => Some(sb.skel.index_of(p).ok_or_else(|| {
             line.error(format!(
-                "osso pai desconhecido: `{p}`. Declare o pai ANTES do filho"
+                "unknown parent bone: `{p}`. Declare the parent BEFORE the child"
             ))
         })?),
     };
     if pai.is_none() && !sb.skel.is_empty() {
         return Err(line
             .error(format!(
-                "`{nome}` ficaria sem pai, e o esqueleto já tem raiz: dois \
-esqueletos soltos no mesmo bloco"
+                "`{nome}` would have no parent, and the skeleton already has a root: two \
+loose skeletons in the same block"
             ))
             .into());
     }
@@ -3075,13 +3075,13 @@ fn clip_line(line: &Line, cb: &mut ClipBlock) -> Result<()> {
     if verb == "frame" {
         let t = line.number(
             w.first()
-                .ok_or_else(|| line.error("`frame` precisa de um tempo em segundos"))?,
+                .ok_or_else(|| line.error("`frame` needs a time in seconds"))?,
         )?;
         if let Some((anterior, _)) = cb.frames.last() {
             if t <= *anterior {
                 return Err(line
                     .error(format!(
-                        "o tempo tem de crescer: {t} vem depois de {anterior}"
+                        "time has to increase: {t} comes after {anterior}"
                     ))
                     .into());
             }
@@ -3091,12 +3091,12 @@ fn clip_line(line: &Line, cb: &mut ClipBlock) -> Result<()> {
     }
     let Some((_, ossos)) = cb.frames.last_mut() else {
         return Err(line
-            .error("abra um `frame <tempo>` antes de girar um osso")
+            .error("open a `frame <time>` before rotating a bone")
             .into());
     };
     let giro = line.vec3(
         w.first()
-            .ok_or_else(|| line.error(format!("`{verb}` precisa de um giro `x,y,z` em graus")))?,
+            .ok_or_else(|| line.error(format!("`{verb}` needs an `x,y,z` rotation in degrees")))?,
     )?;
     ossos.push((line.head(), giro));
     Ok(())
@@ -3340,7 +3340,7 @@ part b
         // O erro mais perigoso de linguagem declarativa: `segs` em vez de `seg`,
         // ignorado em silêncio, deixando o modelo diferente do que o autor leu.
         let e = fails("part a\n  sphere r=1 segs=64");
-        assert!(e.contains("parâmetro desconhecido"), "{e}");
+        assert!(e.contains("unknown parameter"), "{e}");
         assert!(e.contains("segs"), "{e}");
         assert!(e.contains("seg"), "a mensagem lista o que é aceito: {e}");
     }
@@ -3348,29 +3348,29 @@ part b
     #[test]
     fn errors_point_at_the_line() {
         for (src, needle) in [
-            ("part a\n  cube\n  banana 1", "linha 3"),
-            ("move 1 2 3", "fora de uma parte"),
-            ("part a\n  move 1 2 3", "precisa começar por uma primitiva"),
-            ("part a\n  cube\n  cube", "já tem geometria"),
-            ("part a\n  cube\npart a\n  cube", "já existe"),
-            ("part a\npart b\n  cube", "ficou sem geometria"),
-            ("part a!\n  cube", "nome de parte"),
-            ("copy fantasma as x", "não existe ainda"),
-            ("part a\n  cube\n  move 1 2", "mais um número"),
-            ("part a\n  cube\n  scale 1 2", "1 ou 3 números"),
-            ("part a\n  cube\n  rotate w 10", "eixo é x, y ou z"),
-            ("part a\n  cube\n  rotate y 10 perto 0,0,0", "esperava `about`"),
-            ("part a\n  cube\n  paint naoexiste", "não é #RRGGBB nem nome da paleta"),
-            ("part a\n  cube\n  paint #fff onde all", "esperava `where`"),
-            ("part a\n  cube\n  drop all", "precisa de `where"),
-            ("meta expect height 2 1", "faixa invertida"),
-            ("meta expect volume 1 2", "width, height ou depth"),
-            ("meta banana", "use title, note ou expect"),
-            ("palette c naoecor", "não é uma cor"),
-            ("model", "precisa de uma operação"),
-            ("model banana", "operação desconhecida"),
-            ("part a\n  lathe 0.1,0", "pelo menos dois pontos"),
-            ("part a\n  tube 0,0,0", "pelo menos dois pontos"),
+            ("part a\n  cube\n  banana 1", "line 3"),
+            ("move 1 2 3", "outside a part"),
+            ("part a\n  move 1 2 3", "must begin with a primitive"),
+            ("part a\n  cube\n  cube", "already has geometry"),
+            ("part a\n  cube\npart a\n  cube", "already exists"),
+            ("part a\npart b\n  cube", "ended up with no geometry"),
+            ("part a!\n  cube", "part name"),
+            ("copy fantasma as x", "does not exist yet"),
+            ("part a\n  cube\n  move 1 2", "one more number"),
+            ("part a\n  cube\n  scale 1 2", "1 or 3 numbers"),
+            ("part a\n  cube\n  rotate w 10", "an axis is x, y or z"),
+            ("part a\n  cube\n  rotate y 10 perto 0,0,0", "expected `about`"),
+            ("part a\n  cube\n  paint naoexiste", "neither #RRGGBB nor a palette name"),
+            ("part a\n  cube\n  paint #fff onde all", "expected `where`"),
+            ("part a\n  cube\n  drop all", "needs `where"),
+            ("meta expect height 2 1", "inverted range"),
+            ("meta expect volume 1 2", "width, height or depth"),
+            ("meta banana", "use title, note or expect"),
+            ("palette c naoecor", "is not a #RRGGBB colour"),
+            ("model", "needs an operation"),
+            ("model banana", "unknown operation"),
+            ("part a\n  lathe 0.1,0", "at least two"),
+            ("part a\n  tube 0,0,0", "at least two points"),
         ] {
             let e = fails(src);
             assert!(e.contains(needle), "esperava `{needle}` em `{e}` para:\n{src}");
@@ -3537,24 +3537,24 @@ voxel a cell=0.1
         let cases: Vec<(&str, &str)> = vec![
             // Erro de digitação dentro do bloco aponta o bloco, não o
             // modificador seguinte: é por isso que só modificador fecha o bloco.
-            ("field a res=0.1\n  spehre 0,0,0 1", "não é forma de campo"),
-            ("field a\n  banana 0,0,0 1", "não é forma de campo"),
-            ("field a\n  cut sphere 0,0,0 1", "precisa de uma forma antes para operar"),
-            ("field a\n  shell 0.1", "precisa de uma forma antes"),
-            ("field a\n  sphere 0,0,0", "precisa de mais um número"),
+            ("field a res=0.1\n  spehre 0,0,0 1", "is not a field shape"),
+            ("field a\n  banana 0,0,0 1", "is not a field shape"),
+            ("field a\n  cut sphere 0,0,0 1", "needs a shape before it to operate on"),
+            ("field a\n  shell 0.1", "needs a shape before it"),
+            ("field a\n  sphere 0,0,0", "needs one more number"),
             ("field a\n  sphere 0,0 1", "x,y,z"),
-            ("field a\nmodel ground", "ficou sem forma alguma"),
-            ("field a res=0.1\n  move 1 2 3", "ficou sem forma alguma"),
-            ("field a\n  sphere 0,0,0 1 segs=4", "parâmetro desconhecido"),
-            ("field", "precisa de um nome"),
-            ("voxel a\nmodel ground", "ficou sem camada"),
-            ("voxel a\n  pal bb #FFFFFF\n  layer b", "use um caractere só"),
-            ("voxel a\n  pal b naoecor\n  layer b", "não é #RRGGBB"),
-            ("voxel a\n  layer bb\n  banana", "não vale dentro de `voxel`"),
-            ("voxel a anchor=torto\n  layer b", "use standing, center ou corner"),
-            ("voxel a cell=0.1\n  pal b #FFF\n  layer bb b", "células"),
-            ("voxel a cell=0.1\n  pal b #FFF\n  layer bb\n  layer bb bb", "linhas"),
-            ("voxel a cell=0.1\n  layer bb", "não está na paleta"),
+            ("field a\nmodel ground", "no shapes at all"),
+            ("field a res=0.1\n  move 1 2 3", "no shapes at all"),
+            ("field a\n  sphere 0,0,0 1 segs=4", "unknown parameter"),
+            ("field", "needs a name"),
+            ("voxel a\nmodel ground", "no layers"),
+            ("voxel a\n  pal bb #FFFFFF\n  layer b", "use a single character"),
+            ("voxel a\n  pal b naoecor\n  layer b", "neither #RRGGBB nor a palette name"),
+            ("voxel a\n  layer bb\n  banana", "is not valid inside `voxel`"),
+            ("voxel a anchor=torto\n  layer b", "use standing, center or corner"),
+            ("voxel a cell=0.1\n  pal b #FFF\n  layer bb b", "cells"),
+            ("voxel a cell=0.1\n  pal b #FFF\n  layer bb\n  layer bb bb", "rows"),
+            ("voxel a cell=0.1\n  layer bb", "is not in the palette"),
         ];
         for (src, needle) in cases {
             let e = fails(src);
@@ -3661,11 +3661,11 @@ collision hull
     #[test]
     fn lod_budgets_must_fall() {
         let e = fails("part a\n  sphere r=1\nlod 100 300");
-        assert!(e.contains("têm de cair"), "{e}");
+        assert!(e.contains("have to fall"), "{e}");
         let e = fails("part a\n  sphere r=1\nlod 100 100");
-        assert!(e.contains("têm de cair"), "{e}");
-        assert!(fails("part a\n  sphere r=1\nlod").contains("orçamento por nível"));
-        assert!(fails("part a\n  sphere r=1\nlod dez").contains("inteiro"));
+        assert!(e.contains("have to fall"), "{e}");
+        assert!(fails("part a\n  sphere r=1\nlod").contains("one budget per level"));
+        assert!(fails("part a\n  sphere r=1\nlod dez").contains("integer"));
     }
 
     #[test]
@@ -3678,15 +3678,15 @@ collision hull
             let src = format!("part a\n  sphere r=1\ncollision {kind}");
             assert_eq!(parse(&src).unwrap().meta.collision, Some(want));
         }
-        assert!(fails("part a\n  sphere r=1\ncollision vhacd").contains("hull, boxes ou auto"));
-        assert!(fails("part a\n  sphere r=1\ncollision").contains("precisa de hull"));
+        assert!(fails("part a\n  sphere r=1\ncollision vhacd").contains("hull, boxes or auto"));
+        assert!(fails("part a\n  sphere r=1\ncollision").contains("needs hull"));
     }
 
     #[test]
     fn budget_errors_are_specific() {
-        assert!(fails("part a\n  cube\n  budget").contains("número de triângulos"));
-        assert!(fails("part a\n  cube\n  budget dez").contains("inteiro"));
-        assert!(fails("part a\n  cube\n  budget 10 creas=60").contains("parâmetro desconhecido"));
+        assert!(fails("part a\n  cube\n  budget").contains("triangle count"));
+        assert!(fails("part a\n  cube\n  budget dez").contains("integer"));
+        assert!(fails("part a\n  cube\n  budget 10 creas=60").contains("unknown parameter"));
     }
 
     #[test]
@@ -3839,7 +3839,7 @@ model weld
 ",
         );
         assert!(
-            e.contains("quatro encaixes"),
+            e.contains("four sockets"),
             "a mensagem não explica a ordem: {e}"
         );
     }
@@ -4072,7 +4072,7 @@ body b h=1.6
 model weld
 ",
         );
-        assert!(e.contains("UMA malha"), "a mensagem não explica: {e}");
+        assert!(e.contains("ONE mesh"), "a mensagem não explica: {e}");
     }
 
     #[test]
@@ -4085,6 +4085,6 @@ body a h=1.8
 model weld
 ",
         );
-        assert!(e.contains("já foi declarado"), "{e}");
+        assert!(e.contains("already been declared"), "{e}");
     }
 }

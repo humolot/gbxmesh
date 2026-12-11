@@ -199,7 +199,7 @@ impl UvReport {
             "stretch": {
                 "mean": r(self.stretch_mean),
                 "max": r(self.stretch_max),
-                "note": "razão entre os valores singulares do mapa de cada triângulo; 1 é conforme",
+                "note": "the ratio between the singular values of each triangle's map; 1 is conformal",
             },
             "texel_density": {
                 "texture_size": self.texture_size,
@@ -208,17 +208,17 @@ impl UvReport {
                 "max_per_m": r(self.texel_density_max),
                 "spread_per_triangle": r(self.density_spread()),
                 "spread_between_charts": r(self.chart_density_spread),
-                "note": "a dispersão ENTRE CHARTS é o que a normalização controla; a dispersão \
-POR TRIÂNGULO é inerente a um mapa conforme, que preserva ângulo e deixa a escala variar dentro \
-do chart",
+                "note": "the spread BETWEEN CHARTS is what normalization controls; the spread \
+PER TRIANGLE is inherent to a conformal map, which preserves angle and lets scale vary within \
+the chart",
             },
             "padding_texels": r(self.padding_texels),
             "overlap": {
                 "texels": self.overlapping_texels,
                 "covered_texels": self.covered_texels,
                 "fraction": r(self.overlap_fraction()),
-                "note": "texel coberto por mais de um triângulo corrompe o baking: dois pedaços \
-da superfície escrevem no mesmo lugar",
+                "note": "a texel covered by more than one triangle corrupts baking: two pieces \
+of the surface write to the same place",
             },
             "flipped_triangles": self.flipped_triangles,
             "skipped_triangles": self.skipped_triangles,

@@ -497,7 +497,7 @@ mod nomes {
             for n in nomes {
                 assert!(
                     s.index_of(n).is_some(),
-                    "{conv:?} não tem `{n}`; tem: {:?}",
+                    "{conv:?} has no `{n}`; it has: {:?}",
                     s.joints.iter().map(|j| &j.name).collect::<Vec<_>>()
                 );
             }

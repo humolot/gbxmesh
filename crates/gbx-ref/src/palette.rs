@@ -137,7 +137,7 @@ pub fn to_gbx(swatches: &[Swatch], prefix: &str) -> String {
         .map(|(i, s)| {
             let b = s.color.to_rgba8().0;
             format!(
-                "palette {prefix}{} #{:02X}{:02X}{:02X}   // {:.0}% da imagem\n",
+                "palette {prefix}{} #{:02X}{:02X}{:02X}   // {:.0}% of the image\n",
                 i + 1,
                 b[0],
                 b[1],

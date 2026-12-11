@@ -59,17 +59,17 @@ impl NodeId {
 
 #[derive(Debug, thiserror::Error)]
 pub enum GraphError {
-    #[error("`{op}` não aceita entrada, recebeu {got}")]
+    #[error("`{op}` takes no input, got {got}")]
     SourceWithInputs { op: &'static str, got: usize },
-    #[error("`{op}` precisa de exatamente uma entrada, recebeu {got}")]
+    #[error("`{op}` needs exactly one input, got {got}")]
     UnaryArity { op: &'static str, got: usize },
-    #[error("`{op}` precisa de duas entradas, a peça e o alvo; recebeu {got}")]
+    #[error("`{op}` needs two inputs, the piece and the target; got {got}")]
     BinaryArity { op: &'static str, got: usize },
-    #[error("identificador de nó inválido")]
+    #[error("invalid node id")]
     BadNode,
-    #[error("o grafo não tem saída definida")]
+    #[error("the graph has no output defined")]
     NoOutput,
-    #[error("saída desconhecida: {0}")]
+    #[error("unknown output: {0}")]
     UnknownOutput(String),
 }
 
@@ -323,8 +323,8 @@ impl Graph {
                             json!({
                                 "kind": node.op.kind(),
                                 "from_cache": true,
-                                "note": "veio do cache; o relatório não é guardado junto da \
-malha. Rode com --no-cache para vê-lo",
+                                "note": "came from the cache; the report is not stored alongside the \
+mesh. Run with --no-cache to see it",
                             })
                         });
                         return (id, hit, false, note);
@@ -336,7 +336,7 @@ malha. Rode com --no-cache para vê-lo",
                         .map(|i| {
                             done.get(i)
                                 .cloned()
-                                .expect("entrada em nível anterior já foi avaliada")
+                                .expect("an input at an earlier level has already been evaluated")
                         })
                         .collect();
                     let (mesh, report) = node.op.eval_reporting(&inputs);
@@ -357,7 +357,7 @@ malha. Rode com --no-cache para vê-lo",
 
         let mesh = done
             .remove(&target)
-            .expect("a saída está no último nível avaliado");
+            .expect("the output is in the last evaluated level");
         Ok(Evaluated {
             mesh,
             nodes_total: total,

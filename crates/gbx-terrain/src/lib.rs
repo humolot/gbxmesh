@@ -159,7 +159,7 @@ impl TerrainReport {
             "height_m": [r(self.min_height), r(self.max_height)],
             "max_slope_deg": r(self.max_slope),
             "erosion": self.erosion.as_ref().map(|e| e.to_json()),
-            "note": "campo de altura: uma função de (x,z), portanto sem caverna nem balanço",
+            "note": "a height field: a function of (x,z), so no caves and no overhangs",
         })
     }
 }

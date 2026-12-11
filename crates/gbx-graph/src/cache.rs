@@ -75,9 +75,9 @@ pub fn blob_subpath(h: &ContentHash) -> PathBuf {
 pub enum CacheError {
     #[error("blob truncado: esperava {expected} bytes, tem {got}")]
     Truncated { expected: usize, got: usize },
-    #[error("não é um blob de malha do gbxmesh")]
+    #[error("not a gbxmesh mesh blob")]
     BadMagic,
-    #[error("versão de blob não suportada: {0}")]
+    #[error("unsupported blob version: {0}")]
     BadVersion(u16),
     #[error("blob inconsistente: {0}")]
     Inconsistent(String),
@@ -131,7 +131,7 @@ impl<'a> Reader<'a> {
         let n = self.u32()? as usize;
         let s = self.take(n)?;
         String::from_utf8(s.to_vec())
-            .map_err(|_| CacheError::Inconsistent("nome não é UTF-8".into()))
+            .map_err(|_| CacheError::Inconsistent("name is not UTF-8".into()))
     }
 }
 
@@ -235,14 +235,14 @@ pub fn decode(bytes: &[u8]) -> Result<(ContentHash, Mesh)> {
     let key = ContentHash::from_bytes(
         r.take(32)?
             .try_into()
-            .map_err(|_| CacheError::Inconsistent("chave de nó truncada".into()))?,
+            .map_err(|_| CacheError::Inconsistent("truncated node key".into()))?,
     );
     let v = r.u32()? as usize;
     let ni = r.u32()? as usize;
     let np = r.u32()? as usize;
     if ni % 3 != 0 {
         return Err(CacheError::Inconsistent(format!(
-            "{ni} índices não formam trios"
+            "{ni} indices do not form triples"
         )));
     }
 
@@ -256,7 +256,7 @@ pub fn decode(bytes: &[u8]) -> Result<(ContentHash, Mesh)> {
         idx.push(r.u32()?);
     }
     if idx.iter().any(|&i| (i as usize) >= v) {
-        return Err(CacheError::Inconsistent("índice fora da faixa".into()));
+        return Err(CacheError::Inconsistent("index out of range".into()));
     }
     let normal = if flags & F_NORMAL != 0 {
         Some(
@@ -292,7 +292,7 @@ pub fn decode(bytes: &[u8]) -> Result<(ContentHash, Mesh)> {
         let end = r.u32()? as usize;
         if start > end || end > tris {
             return Err(CacheError::Inconsistent(format!(
-                "faixa de parte {start}..{end} fora de 0..{tris}"
+                "part range {start}..{end} outside 0..{tris}"
             )));
         }
         let material = (r.u8()? == 1).then(|| r.string()).transpose()?;

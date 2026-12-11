@@ -31,7 +31,7 @@ const PAGINA: &str = include_str!("editor.html");
 pub fn servir(modelo: &Path, porta: u16, abrir: bool) -> Result<()> {
     let modelo = modelo.to_path_buf();
     let escuta = TcpListener::bind(("127.0.0.1", porta))
-        .with_context(|| format!("não consegui escutar em 127.0.0.1:{porta}"))?;
+        .with_context(|| format!("could not listen on 127.0.0.1:{porta}"))?;
     let url = format!("http://127.0.0.1:{porta}/");
     eprintln!("editor em {url}  (Ctrl+C para sair)");
     eprintln!("editando {}", modelo.display());
@@ -42,10 +42,10 @@ pub fn servir(modelo: &Path, porta: u16, abrir: bool) -> Result<()> {
         match conexao {
             Ok(fluxo) => {
                 if let Err(e) = atender(fluxo, &modelo) {
-                    eprintln!("pedido falhou: {e}");
+                    eprintln!("request failed: {e}");
                 }
             }
-            Err(e) => eprintln!("conexão falhou: {e}"),
+            Err(e) => eprintln!("connection failed: {e}"),
         }
     }
     Ok(())
@@ -87,7 +87,7 @@ fn ler_pedido(fluxo: &TcpStream) -> Result<Pedido> {
     // Teto no corpo: um `.gbx` tem alguns kilobytes, e aceitar qualquer
     // tamanho é convidar um pedido grande a comer a memória da máquina.
     if tamanho > 8 * 1024 * 1024 {
-        anyhow::bail!("corpo grande demais: {tamanho} bytes");
+        anyhow::bail!("body too large: {tamanho} bytes");
     }
     let mut corpo = vec![0u8; tamanho];
     leitor.read_exact(&mut corpo)?;
@@ -166,7 +166,7 @@ fn avaliar(fonte: &str) -> Result<gbx_mesh::Mesh> {
 fn renderizar(fonte: &str, vista: &str) -> Result<Vec<u8>> {
     let malha = avaliar(fonte)?;
     let camera = gbx_render::Camera::parse(vista)
-        .ok_or_else(|| anyhow::anyhow!("vista desconhecida: {vista}"))?;
+        .ok_or_else(|| anyhow::anyhow!("unknown view: {vista}"))?;
     let mut o = gbx_render::RenderOptions::default().size(480, 480);
     o.camera = camera;
     o.outline = false;
@@ -209,7 +209,7 @@ mod tests {
         // vezes ela está pela metade. Derrubar o servidor a cada vírgula
         // faltando tornaria o editor inútil.
         let e = inspecionar("part x\n  isso_nao_existe\n").unwrap_err();
-        assert!(e.to_string().contains("linha"), "{e}");
+        assert!(e.to_string().contains("line"), "{e}");
         assert!(renderizar("part x\n", "front").is_err());
         assert!(renderizar(FONTE, "de-lado").is_err());
     }

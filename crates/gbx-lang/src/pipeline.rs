@@ -113,7 +113,7 @@ pub fn desenhar_textura(
     let (uvm, uv_report) = gbx_uv::unwrap(mesh, &gbx_uv::UvOptions::default());
     let Some(g) = gbx_bake::gbuffer(&uvm, spec.size) else {
         return Err(crate::Error::Pipeline(
-            "a textura pediu atlas mas o desdobramento não produziu UV".into(),
+            "the texture asked for an atlas but unwrapping produced no UV".into(),
         ));
     };
     let base = gbx_bake::albedo(&uvm, &g);
@@ -141,9 +141,9 @@ pub fn montar_morphs(final_mesh: &Mesh, set: &crate::MorphSet) -> (Vec<MorphData
             Some(json!({
                 "applied": false,
                 "why": format!(
-                    "a malha exportada tem {} vértices e o corpo base {}: alguma operação \
-                     depois do `body` mudou a malha, e o delta deixaria de valer. \
-                     Desdobramento de UV é uma dessas operações: ele parte vértice na costura",
+                    "the exported mesh has {} vertices and the base body {}: some operation \
+                     after the `body` changed the mesh, and the delta would stop being valid. \
+                     UV unwrapping is one of those operations: it splits vertices at the seam",
                     final_mesh.vertex_count(),
                     base.vertex_count()
                 ),
@@ -160,8 +160,8 @@ pub fn montar_morphs(final_mesh: &Mesh, set: &crate::MorphSet) -> (Vec<MorphData
             Vec::new(),
             Some(json!({
                 "applied": false,
-                "why": "a malha exportada tem a mesma contagem do corpo base mas outras \
-                        posições: o corpo foi transformado depois, e o delta ficaria torto",
+                "why": "the exported mesh has the same count as the base body but different \
+                        positions: the body was transformed afterwards, and the delta would be skewed",
             })),
         );
     }
@@ -193,8 +193,8 @@ pub fn montar_morphs(final_mesh: &Mesh, set: &crate::MorphSet) -> (Vec<MorphData
         Some(json!({
             "applied": true,
             "targets": resumo,
-            "note": "a solda do exportador fica DESLIGADA com morph: o delta é por vértice \
-                     na ordem da malha, e soldar reordenaria a lista",
+            "note": "the exporter's welding is OFF when there are morphs: the delta is per \
+                     vertex in mesh order, and welding would reorder the list",
         })),
     )
 }
@@ -298,9 +298,9 @@ model weld
         );
         assert!(a.morphs.is_empty(), "o morph foi aplicado sobre malha trocada");
         let porque = a.reports["morphs"]["why"].as_str().unwrap_or("");
-        assert!(porque.contains("vértices"), "sem motivo: {porque}");
+        assert!(porque.contains("vertices"), "sem motivo: {porque}");
         assert!(
-            porque.contains("costura") || porque.contains("UV"),
+            porque.contains("seam") || porque.contains("UV"),
             "o motivo não aponta o desdobramento: {porque}"
         );
     }

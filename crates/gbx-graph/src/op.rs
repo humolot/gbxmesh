@@ -579,7 +579,7 @@ impl Op {
             inputs
                 .first()
                 .cloned()
-                .expect("o grafo valida a aridade antes de avaliar")
+                .expect("the graph validates arity before evaluating")
         };
         match self {
             Cube { w, h, d, color } => prims::cube(*w, *h, *d, *color),

@@ -98,7 +98,7 @@ impl Rng {
     /// # Panics
     /// Se `limit` for zero.
     pub fn below(&mut self, limit: u64) -> u64 {
-        assert!(limit > 0, "below(0) não tem resultado possível");
+        assert!(limit > 0, "below(0) has no possible result");
         if limit.is_power_of_two() {
             return self.next_u64() & (limit - 1);
         }

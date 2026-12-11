@@ -11,7 +11,7 @@ use gbx_mesh::{prims, Mesh};
 /// Nome e descrição de cada modelo embutido.
 pub const CATALOG: &[(&str, &str)] = &[(
     "terreno",
-    "terreno semeado: grade deslocada por fBm, cor por altura e inclinação",
+    "a seeded terrain: a grid displaced by fBm, coloured by height and slope",
 )];
 
 /// Constrói um modelo embutido pelo nome.

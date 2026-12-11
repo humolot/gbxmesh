@@ -52,7 +52,7 @@ fn critica(
     let (mesh, _) = corpo.build();
     let r = set
         .critic(&mesh, size)
-        .map_err(|e| anyhow::anyhow!("crítica falhou: {e}"))?
+        .map_err(|e| anyhow::anyhow!("the critique failed: {e}"))?
         .0;
     let vistas = r
         .views

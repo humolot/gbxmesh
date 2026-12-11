@@ -23,7 +23,7 @@ pub use gltf::{to_glb, GlbOptions};
 pub enum Error {
     #[error("{0}")]
     Io(#[from] std::io::Error),
-    #[error("formato não reconhecido: {0}")]
+    #[error("unrecognized format: {0}")]
     UnknownFormat(String),
     #[error("{0}")]
     Invalid(String),
@@ -104,7 +104,7 @@ pub fn write(m: &gbx_mesh::Mesh, path: &Path) -> Result<()> {
         Error::UnknownFormat(
             path.extension()
                 .and_then(|e| e.to_str())
-                .unwrap_or("(sem extensão)")
+                .unwrap_or("(no extension)")
                 .to_string(),
         )
     })?;

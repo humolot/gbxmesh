@@ -112,8 +112,8 @@ impl DecalReport {
                 .map(|(n, c)| json!({ "decal": n, "texels": c }))
                 .collect::<Vec<_>>(),
             "missed": self.missed(),
-            "note": "decalque com zero texel errou o alvo: ponto dentro da malha, \
-`dir` ao contrário, ou a peça não tem UV ali",
+            "note": "a decal with zero texels missed its target: the point is inside the \
+mesh, `dir` points the wrong way, or the part has no UV there",
         })
     }
 }

@@ -124,24 +124,24 @@ impl Mesh {
         parts: Vec<Part>,
     ) -> Mesh {
         let n = pos.len();
-        assert_eq!(idx.len() % 3, 0, "índices precisam vir em trios");
+        assert_eq!(idx.len() % 3, 0, "indices must come in triples");
         assert!(
             idx.iter().all(|&i| (i as usize) < n),
-            "índice fora da faixa de vértices"
+            "index out of the vertex range"
         );
         if let Some(v) = &normal {
-            assert_eq!(v.len(), n, "um normal por vértice");
+            assert_eq!(v.len(), n, "one normal per vertex");
         }
         if let Some(v) = &uv0 {
-            assert_eq!(v.len(), n, "um UV por vértice");
+            assert_eq!(v.len(), n, "one UV per vertex");
         }
         if let Some(v) = &color {
-            assert_eq!(v.len(), n, "uma cor por vértice");
+            assert_eq!(v.len(), n, "one colour per vertex");
         }
         let tris = idx.len() / 3;
         assert!(
             parts.iter().all(|p| p.tris.end <= tris && p.tris.start <= p.tris.end),
-            "faixa de parte fora da malha"
+            "part range outside the mesh"
         );
         Mesh(Arc::new(MeshData {
             pos,
@@ -1137,13 +1137,13 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "índice fora da faixa")]
+    #[should_panic(expected = "index out of the vertex range")]
     fn bad_index_fails_loudly() {
         Mesh::new(vec![[0.0; 3]], vec![0, 1, 2], None, None, None, vec![]);
     }
 
     #[test]
-    #[should_panic(expected = "um normal por vértice")]
+    #[should_panic(expected = "one normal per vertex")]
     fn mismatched_stream_fails_loudly() {
         Mesh::new(
             vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],

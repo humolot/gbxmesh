@@ -140,8 +140,8 @@ impl CriticReport {
                 "label": v.label, "yaw": v.yaw, "pitch": v.pitch,
                 "iou": r(v.iou), "missing": r(v.missing), "extra": r(v.extra),
             })).collect::<Vec<_>>(),
-            "iou_note": "comparação de FORMA: as duas máscaras são recortadas na própria caixa \
-antes de comparar, então enquadramento não entra. A escala aparece em height_error",
+            "iou_note": "a SHAPE comparison: both masks are cropped to their own box before \
+comparing, so framing does not enter. Scale shows up in height_error",
             "notes": self.notes,
         })
     }
@@ -157,7 +157,7 @@ pub fn compare(
     size: usize,
 ) -> std::result::Result<(CriticReport, Vec<Image>), String> {
     if reference_masks.is_empty() || views.len() != reference_masks.len() {
-        return Err("é preciso uma vista declarada por máscara de referência".into());
+        return Err("one declared view per reference mask is required".into());
     }
     let size = size.clamp(64, 1024);
     let mut verdicts = Vec::with_capacity(views.len());
@@ -238,20 +238,20 @@ pub fn compare(
     let mut notes = Vec::new();
     if height_error > 0.05 {
         notes.push(format!(
-            "o modelo mede {measured:.3} m contra {declared_height_m:.3} m declarados: \
-{:.0}% de diferença",
+            "the model measures {measured:.3} m against the {declared_height_m:.3} m \
+declared: {:.0}% difference",
             height_error * 100.0
         ));
     }
     if let Some(w) = verdicts.iter().min_by(|a, b| a.iou.total_cmp(&b.iou)) {
         if w.missing > w.extra * 1.5 {
             notes.push(format!(
-                "na vista `{}` falta mais do que sobra: o modelo está magro ou curto demais",
+                "in view `{}` more is missing than is in excess: the model is too thin or too short",
                 w.label
             ));
         } else if w.extra > w.missing * 1.5 {
             notes.push(format!(
-                "na vista `{}` sobra mais do que falta: o modelo está gordo ou longo demais",
+                "in view `{}` more is in excess than is missing: the model is too fat or too long",
                 w.label
             ));
         }

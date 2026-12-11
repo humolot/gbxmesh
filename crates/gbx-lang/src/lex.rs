@@ -11,7 +11,7 @@ use gbx_core::{Axis, V2, V3};
 
 /// Erro de leitura, sempre com a linha.
 #[derive(Debug, thiserror::Error)]
-#[error("linha {line}: {message}")]
+#[error("line {line}: {message}")]
 pub struct LexError {
     pub line: usize,
     pub message: String,
@@ -153,9 +153,9 @@ impl Line {
     pub fn number(&self, text: &str) -> Result<f64> {
         let v: f64 = text
             .parse()
-            .map_err(|_| self.error(format!("`{text}` não é um número")))?;
+            .map_err(|_| self.error(format!("`{text}` is not a number")))?;
         if !v.is_finite() {
-            return Err(self.error(format!("`{text}`: número precisa ser finito")));
+            return Err(self.error(format!("`{text}`: a number must be finite")));
         }
         Ok(v)
     }
@@ -163,7 +163,7 @@ impl Line {
     pub fn count(&self, text: &str, what: &str) -> Result<usize> {
         let v: usize = text
             .parse()
-            .map_err(|_| self.error(format!("{what} precisa ser um inteiro, veio `{text}`")))?;
+            .map_err(|_| self.error(format!("{what} must be an integer, got `{text}`")))?;
         Ok(v)
     }
 
@@ -188,7 +188,7 @@ impl Line {
         let p: Vec<&str> = text.split(',').collect();
         if p.len() != 3 {
             return Err(self.error(format!(
-                "`{text}`: um ponto se escreve x,y,z sem espaço"
+                "`{text}`: a point is written x,y,z with no space"
             )));
         }
         Ok(V3::new(
@@ -202,7 +202,7 @@ impl Line {
     pub fn vec2(&self, text: &str) -> Result<V2> {
         let p: Vec<&str> = text.split(',').collect();
         if p.len() != 2 {
-            return Err(self.error(format!("`{text}`: um par se escreve a,b sem espaço")));
+            return Err(self.error(format!("`{text}`: a pair is written a,b with no space")));
         }
         Ok(V2::new(
             self.number(p[0].trim())?,
@@ -211,7 +211,7 @@ impl Line {
     }
 
     pub fn axis(&self, text: &str) -> Result<Axis> {
-        Axis::parse(text).ok_or_else(|| self.error(format!("`{text}`: eixo é x, y ou z")))
+        Axis::parse(text).ok_or_else(|| self.error(format!("`{text}`: an axis is x, y or z")))
     }
 
     pub fn error(&self, message: impl Into<String>) -> LexError {
@@ -282,7 +282,7 @@ mod tests {
         let l = &lines("x\nmove abc 0 0")[1];
         let e = l.number("abc").unwrap_err();
         assert_eq!(e.line, 2);
-        assert!(e.message.contains("não é um número"), "{e}");
+        assert!(e.message.contains("is not a number"), "{e}");
         assert!(l.number("inf").is_err(), "infinito não é número útil aqui");
         assert!(l.number("nan").is_err());
         assert!(l.vec3("1,2").is_err());
