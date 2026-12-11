@@ -222,7 +222,7 @@ mod tests {
     ///
     /// O teste roda na máquina, não no navegador — o que ele prova é a
     /// disciplina de ponteiro, que é onde isto quebraria. Que o módulo
-    /// compile para wasm é outra coisa, e está em `docs/validacao-externa.md`.
+    /// compile para wasm é outra coisa, e está em `docs/external-validation.md`.
     fn chamar(fonte: &str, f: impl Fn(*const u8, usize) -> u32) -> Result<Vec<u8>, String> {
         unsafe {
             let n = fonte.len();

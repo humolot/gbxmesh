@@ -39,11 +39,11 @@
 
 <header>
   <b>gbxmesh</b>
-  <span id="sobre">carregando o motor…</span>
+  <span id="sobre">loading the engine…</span>
   <span style="margin-left:auto"></span>
-  <label class="botao">Abrir .gbx<input type="file" id="arquivo" accept=".gbx,.txt,text/plain"></label>
-  <button id="gravar">Gravar .gbx</button>
-  <button id="baixar">Baixar .glb</button>
+  <label class="botao">Open .gbx<input type="file" id="arquivo" accept=".gbx,.txt,text/plain"></label>
+  <button id="gravar">Save .gbx</button>
+  <button id="baixar">Download .glb</button>
 </header>
 
 <main>
@@ -51,52 +51,52 @@
   <div id="direita">
     <div id="palco">
       <canvas id="visor"></canvas>
-      <img id="imagem" alt="render do motor">
+      <img id="imagem" alt="engine render">
     </div>
     <div id="estado"></div>
     <div id="barra">
       <button id="modo3d" aria-pressed="true">3D</button>
-      <button id="modoRender" aria-pressed="false">render do motor</button>
+      <button id="modoRender" aria-pressed="false">engine render</button>
       <select id="vista" disabled>
-        <option value="3q">três quartos</option>
-        <option value="front">frente</option>
-        <option value="right">direita</option>
-        <option value="top">topo</option>
-        <option value="game">jogo</option>
+        <option value="3q">three-quarter</option>
+        <option value="front">front</option>
+        <option value="right">right</option>
+        <option value="top">top</option>
+        <option value="game">game</option>
       </select>
       <span id="tempo" style="margin-left:auto;color:var(--fraco)"></span>
     </div>
   </div>
 </main>
 
-<div id="solta">solte um arquivo .gbx</div>
+<div id="solta">drop a .gbx file</div>
 
 <script type="module">
 import { Gbxmesh } from "./gbxmesh.js";
 import { Visor } from "./visor.js";
 
 const $ = id => document.getElementById(id);
-const EXEMPLO = `// Tudo isto roda no seu navegador. Nada sobe para servidor nenhum.
-// Arraste um .gbx aqui, ou use Abrir.
-meta title "Exemplo"
+const EXEMPLO = `// All of this runs in your browser. Nothing is uploaded anywhere.
+// Drag a .gbx in here, or use Open.
+meta title "Example"
 
-palette casca  #6B4A32
-palette folha  #7CB518
+palette bark   #6B4A32
+palette leaf   #7CB518
 
-prop copa
-  cone r=0.62 h=0.46 seg=7 color=folha
+prop canopy
+  cone r=0.62 h=0.46 seg=7 color=leaf
   flat
   array line n=7 step=0,0.30,0 scale=0.14 twist=140
   move 0 0.62 0
 
-prop toco
-  cylinder r=0.13 h=0.6 seg=6 color=casca
+prop trunk
+  cylinder r=0.13 h=0.6 seg=6 color=bark
   move 0 0.3 0
   flat
 
-group pinheiro from toco copa
+group pine from trunk canopy
 
-part chao
+part ground
   plane w=4 d=4 color=#9AA08A
 
 model weld
@@ -110,19 +110,20 @@ async function iniciar() {
   try {
     motor = await Gbxmesh.carregar();
   } catch (e) {
-    $("sobre").textContent = "não consegui carregar gbxmesh.wasm: " + e.message;
+    $("sobre").textContent = "could not load gbxmesh.wasm: " + e.message;
     return;
   }
   try {
     visor = new Visor($("visor"));
   } catch (e) {
-    // Sem WebGL2 o visor some e o render do motor assume. Melhor que uma
-    // tela preta sem explicação.
+    // Without WebGL2 the viewer disappears and the engine render takes over.
+  // Better than
+    // a black screen with no explanation.
     document.body.classList.add("plano");
-    semWebgl = "sem WebGL2 aqui, usando o render do motor — ";
+    semWebgl = "no WebGL2 here, using the engine render — ";
   }
   $("sobre").textContent =
-    semWebgl + `v${motor.versao} — ${motor.paralelo ? "com thread" : "uma thread"} — tudo local`;
+    semWebgl + `v${motor.versao} — ${motor.paralelo ? "threaded" : "one thread"} — all local`;
   $("fonte").value = EXEMPLO;
   addEventListener("resize", () => visor && visor.desenhar());
   construir();
@@ -137,12 +138,12 @@ async function construir() {
       const png = motor.render(fonte, $("vista").value, 560);
       $("imagem").src = URL.createObjectURL(new Blob([png], { type: "image/png" }));
     } else {
-      // O visor lê o MESMO GLB que o botão Baixar entrega: o que aparece na
-      // tela é o arquivo, não uma rota paralela que poderia divergir dele.
+      // The viewer reads the SAME GLB the Download button hands over: what
+      // appears on screen is the file, not a parallel path that could drift.
       await visor.carregar(motor.glb(fonte));
     }
     $("estado").textContent =
-      `${r.triangulos.toLocaleString("pt-BR")} triângulos, ${r.partes.length} partes`;
+      `${r.triangulos.toLocaleString("en-US")} triangles, ${r.partes.length} parts`;
     $("estado").className = "";
   } catch (e) {
     $("estado").textContent = e.message;
@@ -153,8 +154,8 @@ async function construir() {
 
 function agendar() {
   clearTimeout(pendente);
-  // Espera a digitação parar: construir a cada tecla manda o motor avaliar
-  // modelos que ninguém terminou de escrever.
+  // Waits for typing to stop: building on every key sends the engine to
+  // evaluate models nobody has finished writing.
   pendente = setTimeout(construir, 400);
 }
 
@@ -183,8 +184,8 @@ $("arquivo").onchange = async e => {
   e.target.value = "";
 };
 
-// Arrastar e soltar. O `dragover` precisa de `preventDefault`, senão o
-// navegador abre o arquivo numa aba e o playground some.
+// Drag and drop. The `dragover` needs `preventDefault`, otherwise the
+// browser opens the file in a tab and the playground vanishes.
 let profundidade = 0;
 addEventListener("dragover", e => e.preventDefault());
 addEventListener("dragenter", e => {

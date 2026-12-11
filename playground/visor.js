@@ -1,15 +1,16 @@
-// Visor 3D: lê o GLB que o próprio motor exporta e desenha em WebGL2.
+// 3D viewer: reads the GLB the engine itself exports and draws it in WebGL2.
 //
-// Por que ler o GLB em vez de um canal próprio: o GLB é o que o motor
-// ENTREGA. Um visor com caminho privado mostraria uma coisa e o arquivo
-// entregue teria outra — e a divergência só apareceria no dia em que alguém
-// abrisse o modelo noutro lugar. Assim, o que se vê aqui é literalmente o
-// arquivo, e o visor vira uma terceira conferência da exportação, depois do
-// Blender e do programa em C.
+// Why read the GLB instead of having a channel of its own: the GLB is what the
+// engine DELIVERS. A viewer with a private path would show one thing while the
+// delivered file held another — and the divergence would only show up the day
+// someone opened the model elsewhere. This way, what you see here is literally
+// the
+// file, and the viewer becomes a third check on the export, after
+// Blender and the C program.
 //
-// Sem biblioteca: um leitor de glTF mínimo e um shader. O que o motor escreve
-// é um subconjunto pequeno e conhecido do formato, e carregar trezentos
-// kilobytes de biblioteca genérica para ler isso seria desproporcional.
+// No library: a minimal glTF reader and a shader. What the engine writes is a
+// small, known subset of the format, and loading three hundred kilobytes of
+// generic library to read that would be out of proportion.
 
 const VERT = `#version 300 es
 in vec3 pos; in vec3 nrm; in vec4 cor; in vec2 uv;
@@ -28,17 +29,17 @@ uniform vec3 sol; uniform int temTextura; uniform sampler2D mapa;
 out vec4 saida;
 void main() {
   vec3 n = normalize(vN);
-  // Três luzes fixas: uma chave, um preenchimento frio do lado oposto e um
-  // toque de cima. É o bastante para a forma ser legível girando, e não
-  // tenta imitar o render do motor — esse é outro botão, e o visor não deve
-  // fingir ser ele.
+  // Three fixed lights: a key, a cool fill on the opposite side and a
+  // touch from above. Enough for the shape to read while orbiting, and it does
+  // not try to imitate the engine render — that is another button, and the
+  // viewer should not pretend to be it.
   float chave = max(dot(n, sol), 0.0);
   float preen = max(dot(n, -sol), 0.0) * 0.25;
   float topo  = max(n.y, 0.0) * 0.18;
   vec3 base = temTextura == 1 ? texture(mapa, vUv).rgb : vC.rgb;
   vec3 c = base * (0.22 + chave * 0.95 + preen + topo);
-  // De linear para sRGB, igual ao resto do motor: misturar e iluminar em
-  // sRGB escurece o meio do caminho.
+  // Linear to sRGB, like the rest of the engine: blending and lighting in
+  // sRGB darkens the midpoint.
   saida = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
 }`;
 
@@ -61,7 +62,7 @@ const ARRANJO = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array,
 
 export function lerGlb(bytes) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (dv.getUint32(0, true) !== 0x46546c67) throw new Error("não é GLB");
+  if (dv.getUint32(0, true) !== 0x46546c67) throw new Error("not a GLB");
   let p = 12, json = null, bin = null;
   while (p < dv.byteLength) {
     const n = dv.getUint32(p, true), tipo = dv.getUint32(p + 4, true);
@@ -70,7 +71,7 @@ export function lerGlb(bytes) {
     else if (tipo === 0x004e4942) bin = corpo;
     p += 8 + n + ((4 - (n % 4)) % 4);
   }
-  if (!json) throw new Error("GLB sem JSON");
+  if (!json) throw new Error("GLB with no JSON");
   return { json, bin };
 }
 
@@ -80,11 +81,11 @@ function lerAcessor({ json, bin }, indice) {
   const itens = ITENS[a.type];
   const inicio = (v.byteOffset || 0) + (a.byteOffset || 0);
   const Tipo = ARRANJO[a.componentType];
-  // `byteStride` só aparece quando o exportador intercala atributos; o nosso
-  // não intercala, mas um GLB vindo de fora pode, e cair em silêncio aqui
-  // daria geometria embaralhada em vez de erro.
+  // `byteStride` only appears when the exporter interleaves attributes; ours
+  // does not interleave, but a GLB from elsewhere may, and failing silently
+  // here would give scrambled geometry instead of an error.
   if (v.byteStride && v.byteStride !== itens * TAMANHO[a.componentType]) {
-    throw new Error("GLB com atributos intercalados não é suportado aqui");
+    throw new Error("a GLB with interleaved attributes is not supported here");
   }
   return new Tipo(bin.buffer, bin.byteOffset + inicio, a.count * itens);
 }
@@ -95,7 +96,7 @@ export class Visor {
   constructor(canvas) {
     this.canvas = canvas;
     this.gl = canvas.getContext("webgl2", { antialias: true, alpha: false });
-    if (!this.gl) throw new Error("este navegador não tem WebGL2");
+    if (!this.gl) throw new Error("this browser has no WebGL2");
     const gl = this.gl;
     const prog = gl.createProgram();
     gl.attachShader(prog, compilar(gl, gl.VERTEX_SHADER, VERT));
@@ -122,7 +123,7 @@ export class Visor {
     const glb = lerGlb(glbBytes);
     const { json } = glb;
 
-    // Texturas, quando houver. O motor embute o PNG no próprio GLB.
+    // Textures, when there are any. The engine embeds the PNG in the GLB.
     const texturas = await Promise.all((json.textures || []).map(async t => {
       const img = json.images[t.source];
       const v = json.bufferViews[img.bufferView];
@@ -157,8 +158,8 @@ export class Visor {
           const a = json.accessors[prim.attributes.COLOR_0];
           const cor = lerAcessor(glb, prim.attributes.COLOR_0);
           const itens = ITENS[a.type];
-          // O motor escreve a cor como byte normalizado; o shader quer vec4,
-          // então falta de alfa vira 1.
+          // The engine writes colour as a normalized byte; the shader wants vec4,
+          // so a missing alpha becomes 1.
           this.#atributo(2, cor, itens, a.componentType === 5126 ? gl.FLOAT : gl.UNSIGNED_BYTE,
                          a.componentType !== 5126, itens === 3 ? [0, 0, 0, 1] : null);
         } else {
@@ -215,8 +216,8 @@ export class Visor {
     c.addEventListener("pointermove", e => {
       if (!arrastando) return;
       this.orbita.giro -= (e.clientX - px) * 0.008;
-      // A altura trava um pouco antes do polo: exatamente no polo o vetor
-      // "para cima" fica paralelo à visada e a matriz degenera.
+      // Height stops just short of the pole: exactly at the pole the "up"
+      // vector is parallel to the view and the matrix degenerates.
       this.orbita.altura = Math.max(-1.45, Math.min(1.45,
         this.orbita.altura + (e.clientY - py) * 0.008));
       px = e.clientX; py = e.clientY;

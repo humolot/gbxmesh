@@ -1,91 +1,96 @@
 # Playground
 
-A página roda o motor **no navegador**, por WebAssembly. Nada sobe para
-servidor nenhum: a fonte, a geometria e o PNG ficam na aba.
+*Original in Portuguese: [`README.pt-BR.md`](README.pt-BR.md).*
 
-## Construir
+The page runs the engine **in the browser**, through WebAssembly. Nothing is
+uploaded anywhere: the source, the geometry and the PNG stay in the tab.
+
+## Building
 
 ```sh
-rustup target add wasm32-unknown-unknown        # uma vez
+rustup target add wasm32-unknown-unknown        # once
 cargo build --release -p gbx-wasm --target wasm32-unknown-unknown
 cp target/wasm32-unknown-unknown/release/gbxmesh_wasm.wasm playground/gbxmesh.wasm
 ```
 
-Depois é só servir a pasta por qualquer servidor estático:
+Then serve the folder with any static server:
 
 ```sh
 python -m http.server -d playground 8080
 ```
 
-## O que a página faz
+## What the page does
 
-- **Visor 3D** com órbita e zoom, lendo o **mesmo GLB** que o botão Baixar
-  entrega. O visor não tem rota própria: o que aparece na tela é o arquivo, e
-  não uma segunda implementação que poderia divergir dele. De quebra, ele é
-  uma terceira conferência da exportação, depois do Blender e do programa em C.
-- **Render do motor** no outro botão, com oclusão de ambiente e sombra. É mais
-  lento e é o acabamento que o motor promete; o visor é para navegar.
-- **Abrir e arrastar** um `.gbx`, **gravar** o texto e **baixar** o `.glb`.
+- A **3D viewer** with orbit and zoom, reading the **same GLB** the Download
+  button hands over. The viewer has no path of its own: what appears on screen
+  is the file, not a second implementation that could drift from it. As a
+  bonus, it is a third check on the export, after Blender and the C program.
+- The **engine's render** on the other button, with ambient occlusion and
+  shadow. It is slower and it is the finish the engine promises; the viewer is
+  for navigating.
+- **Open and drag** a `.gbx`, **save** the text and **download** the `.glb`.
 
-Sem WebGL2 o visor some e o render do motor assume, com um aviso no
-cabeçalho — melhor que uma tela preta sem explicação.
+Without WebGL2 the viewer disappears and the engine's render takes over, with a
+notice in the header — better than a black screen with no explanation.
 
-## Sem `wasm-bindgen`, de propósito
+## No `wasm-bindgen`, on purpose
 
-`wasm-bindgen` exigiria `cargo install wasm-bindgen-cli`, e um projeto cuja
-promessa é "sem instalar 1000 coisas" não devia começar pedindo a instalação
-de uma ferramenta **para gerar cola**. A ABI do módulo é crua — ponteiro e
-tamanho — e a cola são as 98 linhas legíveis de `gbxmesh.js`.
+`wasm-bindgen` would require `cargo install wasm-bindgen-cli`, and a project
+whose promise is "without installing a thousand things" should not start by
+asking you to install a tool **to generate glue**. The module's ABI is raw —
+pointer and length — and the glue is the 98 readable lines of `gbxmesh.js`.
 
-O preço: strings e vetores atravessam como par ponteiro/tamanho, e cabe ao JS
-liberar o que recebeu. `gbxmesh.js` encapsula isso; é a mesma disciplina do
-`gbx-ffi`, pelas mesmas razões.
+The price: strings and vectors cross as a pointer/length pair, and it is up to
+the JS to free what it received. `gbxmesh.js` encapsulates that; it is the same
+discipline as `gbx-ffi`, for the same reasons.
 
-## Uma thread, e isso não custa nada aqui
+## One thread, and that costs nothing here
 
-A build para o navegador é **serial** por padrão. Thread no navegador exige
-`SharedArrayBuffer`, que exige cabeçalhos COOP/COEP no servidor — e exigir
-configuração de servidor contradiz "abrir sem instalar nada".
+The browser build is **serial** by default. Threads in the browser require
+`SharedArrayBuffer`, which requires COOP/COEP headers on the server — and
+requiring server configuration contradicts "opens without installing
+anything".
 
-O que normalmente seria um sacrifício, aqui não é: medido na máquina de
-desenvolvimento, com 16 núcleos, a build serial **empata** com a paralela, e
-num render de 2400 px é 4% mais rápida. O trecho que o motor paraleliza é por
-vértice; o laço que domina um render grande é por pixel, em série. Está em
-`docs/validacao-externa.md`.
+What would normally be a sacrifice is not one here: measured on the development
+machine, with 16 cores, the serial build **ties** with the parallel one, and on
+a 2400 px render it is 4% faster. The section the engine parallelizes is per
+vertex; the loop that dominates a large render is per pixel, serial. It is in
+`docs/external-validation.md`.
 
-## Medido no navegador — 11 de dezembro de 2026
+## Measured in the browser — 11 December 2026
 
-O módulo tem **1,08 MB**, ou **413 KB comprimido**, que é o que viaja. Para
-comparar, o executável da linha de comando tem 3,32 MB.
+The module is **1.08 MB**, or **413 KB compressed**, which is what travels. For
+comparison, the command-line executable is 3.32 MB.
 
-Construir e renderizar, numa aba, com uma thread, render de 560 px:
+Building and rendering, in a tab, on one thread, a 560 px render:
 
-| caso | triângulos | construir | renderizar |
+| case | triangles | build | render |
 | --- | ---: | ---: | ---: |
-| árvore do exemplo | 124 | 1 ms | 184 ms |
-| corpo paramétrico | 1 168 | 4 ms | 158 ms |
-| terreno 40 m, célula 0,5 | 12 800 | 8 ms | 280 ms |
-| esfera subdividida 5× | 20 480 | 10 ms | 746 ms |
-| corpo por SDF | 56 292 | 501 ms | 2 013 ms |
+| the example tree | 124 | 1 ms | 184 ms |
+| parametric body | 1,168 | 4 ms | 158 ms |
+| 40 m terrain, 0.5 cell | 12,800 | 8 ms | 280 ms |
+| sphere subdivided 5× | 20,480 | 10 ms | 746 ms |
+| SDF body | 56,292 | 501 ms | 2,013 ms |
 
-Exportar GLB do terreno: 314 KB em 16 ms.
+Exporting the terrain's GLB: 314 KB in 16 ms.
 
-Construir é rápido; **renderizar é o que custa**, e isso bate com a medição da
-parte 1 da fase: o laço que domina um render é por pixel e está em série, com
-ou sem thread. Para um playground, meio segundo num modelo de vinte mil
-triângulos é confortável; dois segundos num de cinquenta e seis mil já pede
-paciência.
+Building is fast; **rendering is what costs**, and that matches the measurement
+from part 1 of the phase: the loop that dominates a render is per pixel and
+serial, with or without threads. For a playground, half a second on a
+twenty-thousand-triangle model is comfortable; two seconds on a
+fifty-six-thousand one already asks for patience.
 
-### O primeiro erro, que só aparece no navegador
+### The first error, which only appears in the browser
 
-O módulo carregava, dizia a versão, e trapava com `unreachable` na primeira
-construção — sem pista nenhuma, porque no wasm um pânico vira exatamente isso.
+The module loaded, reported its version, and trapped with `unreachable` on the
+first build — with no clue at all, because in wasm a panic becomes exactly
+that.
 
-A causa: `Instant::now()` **entra em pânico** em `wasm32-unknown-unknown`. A
-plataforma não tem relógio e o alvo não finge que tem. O grafo cronometrava a
-avaliação para o relatório.
+The cause: `Instant::now()` **panics** on `wasm32-unknown-unknown`. The
+platform has no clock and the target does not pretend it has one. The graph was
+timing the evaluation for the report.
 
-O conserto está em `gbx-graph`: um cronômetro com `cfg`, que no navegador
-devolve zero. O relatório diz zero, e o campo documenta que é por falta de
-relógio e não por velocidade — número inventado seria pior que número
-ausente.
+The fix is in `gbx-graph`: a `cfg`-gated clock that returns zero in the
+browser. The report says zero, and the field documents that this is for want of
+a clock and not for speed — an invented number would be worse than a missing
+one.

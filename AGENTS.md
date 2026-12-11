@@ -32,10 +32,10 @@ a capability the checkout does not have.
 
 **What does not work together**: `texture` with `morph`. UV unwrapping splits
 vertices along seams, the morph delta stops being valid, and the engine drops
-the morphs saying why. See `docs/validacao-externa.md`.
+the morphs saying why. See `docs/external-validation.md`.
 
 **What outside tools confirmed**, with numbers, in
-[`docs/validacao-externa.md`](docs/validacao-externa.md): Blender 5.3
+[`docs/external-validation.md`](docs/external-validation.md): Blender 5.3
 importing rig, animation, morphs and texture; a C program linking against the
 library; a `pip install` of a wheel; and the engine running in a browser tab
 over WebAssembly. **Unity, Godot and the Khronos glTF-Validator were not

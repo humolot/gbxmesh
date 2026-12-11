@@ -759,10 +759,10 @@ tem um portão numérico que os confirma ou os derruba.
 | **4. Visão e portão** | Render CPU determinístico + wgpu fora de tela, **MCP completo devolvendo imagem**, servidor stdio + HTTP/SSE, visualizador com live reload | Agente conclui um loop completo do método **só** por MCP, vendo os renders; `sheet` de 4 vistas ≤ 1.500 tokens; zero dependência de navegador |
 | **5. Referência por imagem** | `reference_add/palette/hull/fit/project/critic`; níveis 0–2 de §2.3.7 | IoU de silhueta reportado por vista; erro de registro reportado; procedência (SHA-256 + origem) obrigatória no JSON |
 | **6. UV e textura** | Unwrap (charts + LSCM/ABF + packing), atlas, baking (AO, curvatura, normal, projeção de referência) | Distorção e overlap de UV dentro do limite declarado; densidade de texel reportada; fração de texels observados na projeção |
-| **7. Rig e deformação** | Esqueleto compatível com Humanoid da Unity, skinning rígido → pesos suaves, skins/animações glTF, morphs no núcleo | Personagem animado abrindo em Unity, Godot e Blender sem ajuste manual — **cumprido só no Blender**, ver [validação externa](docs/validacao-externa.md) |
+| **7. Rig e deformação** | Esqueleto compatível com Humanoid da Unity, skinning rígido → pesos suaves, skins/animações glTF, morphs no núcleo | Personagem animado abrindo em Unity, Godot e Blender sem ajuste manual — **cumprido só no Blender**, ver [validação externa](docs/validacao-externa.pt-BR.md) |
 | **8. Ajuste por referência** | Nível 3 de §2.3.7: otimizador sobre o vetor de morphs contra as silhuetas | Ajuste determinístico em ≤ 10 s; IoU médio ≥ 0,9 em 4 vistas num caso de teste declarado |
 | **9. Geração nova** | L-system, WFC, grafo→cidade, curvas (sweep/loft/revolve), física de pano, erosão | Cada gerador com um exemplo que passa o portão de revisão |
-| **10. Superfícies** | wasm, pyo3, C ABI, editor de nós **sobre a fonte**, não sobre o `.gbxg` | **Cumprido e medido**: playground em 1,08 MB rodando numa aba sem instalação, e morfologia em Python sobre o núcleo Rust. Ver [validação externa](docs/validacao-externa.md) |
+| **10. Superfícies** | wasm, pyo3, C ABI, editor de nós **sobre a fonte**, não sobre o `.gbxg` | **Cumprido e medido**: playground em 1,08 MB rodando numa aba sem instalação, e morfologia em Python sobre o núcleo Rust. Ver [validação externa](docs/validacao-externa.pt-BR.md) |
 
 Leitura do roteiro:
 

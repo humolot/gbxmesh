@@ -1,21 +1,21 @@
-// Cola entre o navegador e `gbxmesh.wasm`.
+// Glue between the browser and `gbxmesh.wasm`.
 //
-// Cem linhas legíveis, em vez de uma ferramenta a instalar para gerar cola.
-// A ABI do módulo é crua — ponteiro e tamanho — e tudo que este arquivo faz é
-// escrever a fonte na memória linear, chamar, e ler o resultado de volta.
+// A hundred readable lines, instead of a tool to install in order to generate
+// glue. The module's ABI is raw — pointer and length — and all this file does is
+// write the source into linear memory, call, and read the result back.
 //
-// A disciplina que importa: toda saída é liberada depois de lida. No wasm a
-// memória linear só CRESCE; o que vaza não volta, e um playground que renderiza
-// a cada tecla vaza um PNG por tecla.
+// The discipline that matters: every output is freed after being read. In wasm
+// linear memory only GROWS; what leaks never comes back, and a playground that
+// renders on every key leaks one PNG per key.
 
 export class Gbxmesh {
   #ex; #mem;
 
   static async carregar(url = "./gbxmesh.wasm") {
     const g = new Gbxmesh();
-    // `instantiateStreaming` exige que o servidor mande application/wasm.
-    // Quando não manda — ou quando a página veio de file:// — cai para o
-    // caminho por ArrayBuffer, que funciona em qualquer lugar.
+    // `instantiateStreaming` requires the server to send application/wasm.
+    // When it does not — or when the page came from file:// — it falls back to
+    // the ArrayBuffer path, which works everywhere.
     let fonte;
     try {
       fonte = await WebAssembly.instantiateStreaming(fetch(url), {});
@@ -37,7 +37,7 @@ export class Gbxmesh {
     return this.#ex.gbx_paralelo() === 1;
   }
 
-  /// Relatório do modelo, como objeto.
+  /// The model's report, as an object.
   inspecionar(fonte) {
     return JSON.parse(this.#comFonte(fonte, (p, n) => this.#ex.gbx_inspecionar(p, n), "texto"));
   }
@@ -84,8 +84,8 @@ export class Gbxmesh {
     try {
       chamar(p, n);
       const sp = this.#ex.gbx_saida_ptr(), sn = this.#ex.gbx_saida_len();
-      // `slice` COPIA: a memória linear pode ser realocada na próxima
-      // chamada, e uma view sobre ela viraria lixo silenciosamente.
+      // `slice` COPIES: linear memory may be reallocated on the next call, and
+      // a view over it would silently turn into garbage.
       const bytes = this.#mem().slice(sp, sp + sn);
       const erro = this.#ex.gbx_saida_erro() === 1;
       this.#ex.gbx_descartar();

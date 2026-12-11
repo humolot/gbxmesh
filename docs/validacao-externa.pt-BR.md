@@ -1,5 +1,7 @@
 # Validação externa
 
+*Versão em inglês: [`external-validation.md`](external-validation.md). Esta é o original.*
+
 O relatório do motor descreve **o que ele escreveu**, não o que o outro lado
 leu. Um importador aceita calado muita coisa incompleta, e nenhuma quantidade
 de teste próprio cobre essa diferença. Este documento registra o que foi

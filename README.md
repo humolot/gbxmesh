@@ -174,7 +174,7 @@ without manual adjustment. **One of the three is done**: Blender 5.3 imports
 `faisca.glb` with 12 named bones, **zero unweighted vertices**, 2.935
 influences per vertex, and the `acena` action moving the mesh by 9.65 cm.
 Unity and Godot are not installed on this machine and were not tried. See
-[`docs/validacao-externa.md`](docs/validacao-externa.md).
+[`docs/external-validation.md`](docs/external-validation.md).
 
 **Phase 8 gate** — deterministic fit in at most 10 s, mean IoU of at least 0.9
 across four views. Fitting a body against silhouettes the engine itself
@@ -319,7 +319,7 @@ block is on the surface. A shape that violates it opens a hole in the mesh,
 and the hole shows up far from the cause.
 
 **Checked by outside tools**, with numbers, in
-[`docs/validacao-externa.md`](docs/validacao-externa.md): Blender 5.3, a C
+[`docs/external-validation.md`](docs/external-validation.md): Blender 5.3, a C
 program linking against the shared library, a `pip install` of the wheel, and
 the engine running in a browser tab.
 

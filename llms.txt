@@ -15,7 +15,7 @@ for 1.80 shows both numbers.
   contribution rules. Read it before writing code.
 - [docs/gbx-language.md](docs/gbx-language.md): the whole `.gbx` language,
   with what each number means and why the defaults are what they are.
-- [docs/validacao-externa.md](docs/validacao-externa.md): what outside tools
+- [docs/external-validation.md](docs/external-validation.md): what outside tools
   confirmed, with numbers, and what they did **not**.
 - [README.md](README.md): measurements and the phase gates.
 
