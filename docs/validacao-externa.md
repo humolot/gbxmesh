@@ -179,3 +179,31 @@ fonte **é** o formato, então gravar não perde nada.
 A posição dos nós fica fora do arquivo de propósito. O grafo é endereçado por
 conteúdo: se arrastar um cartão mudasse a fonte, mudaria o hash, e o cache
 reconstruiria o modelo inteiro porque alguém moveu uma caixa.
+
+## Playground em WebAssembly — 11 de dezembro de 2026
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo build --release -p gbx-wasm --target wasm32-unknown-unknown
+cp target/wasm32-unknown-unknown/release/gbxmesh.wasm playground/
+python -m http.server -d playground 8080
+```
+
+Conferido numa aba de verdade. O módulo tem **1,08 MB** (413 KB comprimido) e
+o motor roda inteiro ali: construir, renderizar e exportar GLB, sem servidor.
+
+| caso | triângulos | construir | renderizar 560 px |
+| --- | ---: | ---: | ---: |
+| árvore do exemplo | 124 | 1 ms | 184 ms |
+| corpo paramétrico | 1 168 | 4 ms | 158 ms |
+| terreno 40 m | 12 800 | 8 ms | 280 ms |
+| esfera subdividida 5× | 20 480 | 10 ms | 746 ms |
+| corpo por SDF | 56 292 | 501 ms | 2 013 ms |
+
+GLB do terreno: 314 KB em 16 ms, com a assinatura certa.
+
+**Um número desconfiado que valeu conferir:** o primeiro teste deu um terreno
+de 2 triângulos. Rodei a mesma fonte nativamente — também 2. Logo wasm e
+nativo concordavam, e o errado era meu teste: `res` no `terrain` é o tamanho
+da célula em metros, não a contagem de células. Discordância entre duas
+medidas não diz qual das duas está errada, e desta vez não era o motor.

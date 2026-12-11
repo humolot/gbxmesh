@@ -27,7 +27,6 @@
 //! existe passo de ordenação em nenhum lugar deste crate.
 
 use std::collections::HashMap;
-use std::time::Instant;
 
 use gbx_core::{ContentHash, Hasher};
 use gbx_mesh::Mesh;
@@ -85,6 +84,38 @@ pub struct Node {
     pub hash: ContentHash,
     /// Distância máxima até uma fonte. Nós de mesma profundidade são independentes.
     pub depth: u32,
+}
+
+/// Cronômetro que não existe no navegador.
+///
+/// `Instant::now` em `wasm32-unknown-unknown` entra em PÂNICO: a plataforma
+/// não tem relógio e o alvo não finge que tem. O sintoma do outro lado é um
+/// `unreachable` sem pista nenhuma, e foi o primeiro erro do playground —
+/// o módulo carregava, dizia a versão, e trapava na primeira construção.
+#[cfg(not(target_arch = "wasm32"))]
+struct Relogio(std::time::Instant);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Relogio {
+    fn comecar() -> Self {
+        Self(std::time::Instant::now())
+    }
+    fn millis(&self) -> f64 {
+        self.0.elapsed().as_secs_f64() * 1000.0
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+struct Relogio;
+
+#[cfg(target_arch = "wasm32")]
+impl Relogio {
+    fn comecar() -> Self {
+        Self
+    }
+    fn millis(&self) -> f64 {
+        0.0
+    }
 }
 
 /// Grafo de operações, com nós deduplicados por conteúdo.
@@ -270,7 +301,7 @@ impl Graph {
         if target.index() >= self.nodes.len() {
             return Err(GraphError::BadNode);
         }
-        let started = Instant::now();
+        let started = Relogio::comecar();
         let levels = self.levels(target);
         let mut done: HashMap<NodeId, Mesh> = HashMap::new();
         let mut reports: Vec<Value> = Vec::new();
@@ -333,7 +364,7 @@ malha. Rode com --no-cache para vê-lo",
             nodes_evaluated: evaluated,
             levels: levels.len(),
             widest_level: levels.iter().map(|l| l.len()).max().unwrap_or(0),
-            millis: started.elapsed().as_secs_f64() * 1000.0,
+            millis: started.millis(),
             cache: cache.stats(),
             reports,
         })
@@ -383,6 +414,9 @@ pub struct Evaluated {
     pub levels: usize,
     /// Maior nível: o teto do paralelismo disponível.
     pub widest_level: usize,
+    /// Tempo de avaliação. **Zero no navegador**, e não por ser rápido:
+    /// `wasm32-unknown-unknown` não tem relógio, e `Instant::now` ali entra
+    /// em pânico. Zero declarado é melhor que um número inventado.
     pub millis: f64,
     pub cache: CacheStats,
     /// O que as operações têm a contar: espalhamento e orçamento.

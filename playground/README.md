@@ -40,10 +40,39 @@ num render de 2400 px é 4% mais rápida. O trecho que o motor paraleliza é por
 vértice; o laço que domina um render grande é por pixel, em série. Está em
 `docs/validacao-externa.md`.
 
-## Estado
+## Medido no navegador — 11 de dezembro de 2026
 
-A página e a cola estão escritas e o crate `gbx-wasm` tem a ABI testada. **O
-`.wasm` ainda não foi construído nem medido** nesta máquina: falta
-`rustup target add wasm32-unknown-unknown`. Tamanho do módulo e tempo de
-construção no navegador são números que ainda não existem, e não vou escrevê-los
-antes de medir.
+O módulo tem **1,08 MB**, ou **413 KB comprimido**, que é o que viaja. Para
+comparar, o executável da linha de comando tem 3,32 MB.
+
+Construir e renderizar, numa aba, com uma thread, render de 560 px:
+
+| caso | triângulos | construir | renderizar |
+| --- | ---: | ---: | ---: |
+| árvore do exemplo | 124 | 1 ms | 184 ms |
+| corpo paramétrico | 1 168 | 4 ms | 158 ms |
+| terreno 40 m, célula 0,5 | 12 800 | 8 ms | 280 ms |
+| esfera subdividida 5× | 20 480 | 10 ms | 746 ms |
+| corpo por SDF | 56 292 | 501 ms | 2 013 ms |
+
+Exportar GLB do terreno: 314 KB em 16 ms.
+
+Construir é rápido; **renderizar é o que custa**, e isso bate com a medição da
+parte 1 da fase: o laço que domina um render é por pixel e está em série, com
+ou sem thread. Para um playground, meio segundo num modelo de vinte mil
+triângulos é confortável; dois segundos num de cinquenta e seis mil já pede
+paciência.
+
+### O primeiro erro, que só aparece no navegador
+
+O módulo carregava, dizia a versão, e trapava com `unreachable` na primeira
+construção — sem pista nenhuma, porque no wasm um pânico vira exatamente isso.
+
+A causa: `Instant::now()` **entra em pânico** em `wasm32-unknown-unknown`. A
+plataforma não tem relógio e o alvo não finge que tem. O grafo cronometrava a
+avaliação para o relatório.
+
+O conserto está em `gbx-graph`: um cronômetro com `cfg`, que no navegador
+devolve zero. O relatório diz zero, e o campo documenta que é por falta de
+relógio e não por velocidade — número inventado seria pior que número
+ausente.
