@@ -21,6 +21,9 @@ gbx-grammar = { workspace = true }
 gbx-cloth = { workspace = true }
 gbx-wfc = { workspace = true }
 gbx-bake = { workspace = true }
+gbx-uv = { workspace = true }
+gbx-render = { workspace = true }
+gbx-io = { workspace = true }
 gbx-city = { workspace = true }
 gbx-body = { workspace = true }
 serde_json = { workspace = true }
@@ -31,4 +34,4 @@ default = ["parallel"]
 # Desligada, o crate compila em série. É o caminho do wasm: no navegador
 # não há thread sem cabeçalho de servidor, e exigir configuração de
 # servidor contradiz "abrir sem instalar nada".
-parallel = ["gbx-bake/parallel", "gbx-body/parallel", "gbx-field/parallel", "gbx-graph/parallel", "gbx-remesh/parallel", "gbx-rig/parallel", "gbx-terrain/parallel", "gbx-voxel/parallel"]
+parallel = ["gbx-uv/parallel", "gbx-render/parallel", "gbx-bake/parallel", "gbx-body/parallel", "gbx-field/parallel", "gbx-graph/parallel", "gbx-remesh/parallel", "gbx-rig/parallel", "gbx-terrain/parallel", "gbx-voxel/parallel"]

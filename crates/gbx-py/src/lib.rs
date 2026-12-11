@@ -31,6 +31,11 @@ fn erro(e: impl std::fmt::Display) -> PyErr {
 struct Model {
     mesh: Mesh,
     meta: serde_json::Value,
+    /// O GLB já montado, com textura, esqueleto, animação e morphs.
+    ///
+    /// Montado na construção e não na hora de exportar: `assemble` roda uma
+    /// vez, e pedir o GLB duas vezes não desdobra a UV duas vezes.
+    glb: Option<Vec<u8>>,
 }
 
 #[pymethods]
@@ -78,9 +83,11 @@ impl Model {
 
     /// Os bytes de um GLB.
     fn glb<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
-        let bytes = gbx_io::gltf::to_glb(&self.mesh, &gbx_io::gltf::GlbOptions::default())
-            .map_err(erro)?;
-        Ok(PyBytes::new(py, &bytes))
+        let bytes = self
+            .glb
+            .as_deref()
+            .ok_or_else(|| erro("o modelo não pôde ser exportado como GLB"))?;
+        Ok(PyBytes::new(py, bytes))
     }
 
     /// Os bytes de um PNG.
@@ -115,19 +122,23 @@ impl Model {
 #[pyfunction]
 fn build(py: Python<'_>, source: &str) -> PyResult<Model> {
     let fonte = source.to_string();
-    let (mesh, meta) = py.allow_threads(move || -> Result<_, String> {
+    let (mesh, meta, glb) = py.allow_threads(move || -> Result<_, String> {
         let m = gbx_lang::parse(&fonte).map_err(|e| e.to_string())?;
         // Cache só em memória: a biblioteca não decide onde o processo que a
         // chamou pode escrever, e criar `.gbxcache` no diretório atual de um
         // script alheio seria uma surpresa.
-        let avaliado = m
-            .graph
-            .eval_main(&Cache::memory_only())
-            .map_err(|e| e.to_string())?;
-        Ok((avaliado.mesh, m.meta.to_json()))
+        //
+        // E `assemble`, não `eval_main`: é ele que aplica textura, esqueleto,
+        // animação e morphs. Antes esta função exportava a malha crua e
+        // descartava tudo isso em silêncio.
+        let montado = m.assemble(&Cache::memory_only()).map_err(|e| e.to_string())?;
+        let mut meta = m.meta.to_json();
+        meta["reports"] = montado.reports.clone();
+        let glb = montado.to_glb().ok();
+        Ok((montado.mesh, meta, glb))
     })
     .map_err(erro)?;
-    Ok(Model { mesh, meta })
+    Ok(Model { mesh, meta, glb })
 }
 
 /// Um corpo humanoide paramétrico.
@@ -179,9 +190,11 @@ fn body(
         let (m, r) = spec.build();
         (m, r.to_json())
     });
+    let glb = gbx_io::gltf::to_glb(&mesh, &gbx_io::gltf::GlbOptions::default()).ok();
     Ok(Model {
         mesh,
         meta: serde_json::json!({ "body": relatorio }),
+        glb,
     })
 }
 

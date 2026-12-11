@@ -207,3 +207,52 @@ de 2 triângulos. Rodei a mesma fonte nativamente — também 2. Logo wasm e
 nativo concordavam, e o errado era meu teste: `res` no `terrain` é o tamanho
 da célula em metros, não a contagem de células. Discordância entre duas
 medidas não diz qual das duas está errada, e desta vez não era o motor.
+
+
+## Visor 3D no playground, e dois defeitos que ele revelou — 11 de dezembro de 2026
+
+O visor lê o GLB que o motor exporta e desenha em WebGL2, sem biblioteca. Ele
+é, portanto, uma **terceira conferência da exportação**, depois do Blender e do
+programa em C — e foi assim que apareceram dois defeitos que nenhum teste
+pegava.
+
+### 1. Três das quatro superfícies descartavam metade do modelo
+
+O pipeline de textura, esqueleto, animação e morph vivia **dentro da CLI**. O
+navegador, o Python e o C chamavam `to_glb` direto sobre a malha crua.
+Resultado: nesses três, um modelo com `texture` saía **sem textura e sem UV**;
+um com `rig` saía sem esqueleto; um com `morph` saía sem alvo. Sem erro. O
+modelo construía, o arquivo saía, e o rosto não tinha olho.
+
+Quatro superfícies montando a mesma coisa à mão é a garantia de que três ficam
+para trás. Agora há um `Model::assemble` em `gbx-lang`, e as quatro o chamam.
+
+### 2. Textura e rig não podiam coexistir
+
+O desdobramento de UV **parte vértice na costura** — uma esfera de 273 vira
+302. A pesagem do esqueleto vinha antes dele, então um modelo com os dois
+recusava a exportação:
+
+```
+o rig tem pesos para 468 vértices e a malha tem 730
+```
+
+Alto, pelo menos. Mas significava que personagem texturizado e animado não
+existia. Na montagem compartilhada a ordem está certa: desdobrar, pintar,
+**depois** pesar.
+
+Conferido nas quatro superfícies com um modelo que tem textura e rig:
+
+| superfície | triângulos | texturas | skin | UV |
+| --- | ---: | ---: | ---: | --- |
+| CLI | 748 | 1 | 1 | sim |
+| Python | 29 488 | 1 | — | sim |
+| C | 29 488 | 1 | — | sim |
+| navegador | 26 288 | 1 | — | sim |
+
+### O que ainda não funciona junto
+
+**Textura e morph.** Pelo mesmo motivo: o desdobramento parte vértice e o
+delta deixa de valer. A guarda detecta e **descarta os morphs dizendo por
+quê** — delta aplicado ao vértice errado não dá erro em lugar nenhum, o modelo
+abre e o personagem se contorce. Há teste fixando esse comportamento.

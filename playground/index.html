@@ -7,53 +7,77 @@
   * { box-sizing:border-box; }
   body { margin:0; font:13px/1.5 ui-monospace,Consolas,monospace; background:var(--fundo);
          color:var(--texto); height:100vh; display:grid; grid-template-rows:auto 1fr; }
-  header { padding:10px 14px; border-bottom:1px solid var(--linha); display:flex;
-           gap:12px; align-items:center; }
+  header { padding:9px 14px; border-bottom:1px solid var(--linha); display:flex;
+           gap:10px; align-items:center; flex-wrap:wrap; }
   header b { color:var(--tom); }
   header span { color:var(--fraco); font-size:11px; }
   main { display:grid; grid-template-columns:1fr 1fr; min-height:0; }
   textarea { border:0; border-right:1px solid var(--linha); background:#13151a; color:var(--texto);
              font:12px/1.55 ui-monospace,Consolas,monospace; padding:12px; resize:none; outline:none; }
-  #direita { display:flex; flex-direction:column; min-width:0; }
-  #imagem { flex:1; object-fit:contain; background:#0f1115; min-height:0; }
+  #direita { display:flex; flex-direction:column; min-width:0; position:relative; }
+  #palco { flex:1; min-height:0; position:relative; background:#0f1115; }
+  #visor, #imagem { position:absolute; inset:0; width:100%; height:100%; }
+  #visor { display:block; cursor:grab; touch-action:none; }
+  #visor:active { cursor:grabbing; }
+  #imagem { object-fit:contain; display:none; }
+  body.plano #visor { display:none; }
+  body.plano #imagem { display:block; }
   #estado { padding:7px 12px; font-size:11px; color:var(--fraco); border-top:1px solid var(--linha);
             white-space:pre-wrap; }
   #estado.ruim { color:var(--erro); }
-  #barra { padding:8px 12px; display:flex; gap:8px; border-top:1px solid var(--linha); }
-  button, select { background:var(--caixa); color:var(--texto); border:1px solid var(--linha);
-                   border-radius:5px; padding:4px 10px; font:inherit; cursor:pointer; }
-  button:hover { border-color:var(--tom); }
+  #barra { padding:8px 12px; display:flex; gap:7px; align-items:center; flex-wrap:wrap;
+           border-top:1px solid var(--linha); }
+  button, select, label.botao { background:var(--caixa); color:var(--texto); border:1px solid var(--linha);
+           border-radius:5px; padding:4px 10px; font:inherit; cursor:pointer; }
+  button:hover, label.botao:hover { border-color:var(--tom); }
+  button[aria-pressed="true"] { border-color:var(--tom); color:var(--tom); }
+  input[type=file] { display:none; }
+  #solta { position:absolute; inset:0; display:none; place-items:center; z-index:9;
+           background:#15171ce0; border:2px dashed var(--tom); color:var(--tom); font-size:15px; }
+  body.soltando #solta { display:grid; }
 </style>
 
 <header>
   <b>gbxmesh</b>
   <span id="sobre">carregando o motor…</span>
+  <span style="margin-left:auto"></span>
+  <label class="botao">Abrir .gbx<input type="file" id="arquivo" accept=".gbx,.txt,text/plain"></label>
+  <button id="gravar">Gravar .gbx</button>
+  <button id="baixar">Baixar .glb</button>
 </header>
 
 <main>
   <textarea id="fonte" spellcheck="false"></textarea>
   <div id="direita">
-    <img id="imagem" alt="prévia">
+    <div id="palco">
+      <canvas id="visor"></canvas>
+      <img id="imagem" alt="render do motor">
+    </div>
     <div id="estado"></div>
     <div id="barra">
-      <select id="vista">
+      <button id="modo3d" aria-pressed="true">3D</button>
+      <button id="modoRender" aria-pressed="false">render do motor</button>
+      <select id="vista" disabled>
         <option value="3q">três quartos</option>
         <option value="front">frente</option>
         <option value="right">direita</option>
         <option value="top">topo</option>
         <option value="game">jogo</option>
       </select>
-      <button id="baixar">Baixar .glb</button>
       <span id="tempo" style="margin-left:auto;color:var(--fraco)"></span>
     </div>
   </div>
 </main>
 
+<div id="solta">solte um arquivo .gbx</div>
+
 <script type="module">
 import { Gbxmesh } from "./gbxmesh.js";
+import { Visor } from "./visor.js";
 
 const $ = id => document.getElementById(id);
 const EXEMPLO = `// Tudo isto roda no seu navegador. Nada sobe para servidor nenhum.
+// Arraste um .gbx aqui, ou use Abrir.
 meta title "Exemplo"
 
 palette casca  #6B4A32
@@ -78,8 +102,9 @@ part chao
 model weld
 `;
 
-let motor;
-let pendente;
+let motor, visor, pendente;
+let semWebgl = "";
+let nome = "modelo";
 
 async function iniciar() {
   try {
@@ -88,19 +113,34 @@ async function iniciar() {
     $("sobre").textContent = "não consegui carregar gbxmesh.wasm: " + e.message;
     return;
   }
+  try {
+    visor = new Visor($("visor"));
+  } catch (e) {
+    // Sem WebGL2 o visor some e o render do motor assume. Melhor que uma
+    // tela preta sem explicação.
+    document.body.classList.add("plano");
+    semWebgl = "sem WebGL2 aqui, usando o render do motor — ";
+  }
   $("sobre").textContent =
-    `v${motor.versao} — ${motor.paralelo ? "com thread" : "uma thread"} — tudo local`;
+    semWebgl + `v${motor.versao} — ${motor.paralelo ? "com thread" : "uma thread"} — tudo local`;
   $("fonte").value = EXEMPLO;
+  addEventListener("resize", () => visor && visor.desenhar());
   construir();
 }
 
-function construir() {
+async function construir() {
   const fonte = $("fonte").value;
   const t0 = performance.now();
   try {
     const r = motor.inspecionar(fonte);
-    const png = motor.render(fonte, $("vista").value, 560);
-    $("imagem").src = URL.createObjectURL(new Blob([png], { type: "image/png" }));
+    if (document.body.classList.contains("plano")) {
+      const png = motor.render(fonte, $("vista").value, 560);
+      $("imagem").src = URL.createObjectURL(new Blob([png], { type: "image/png" }));
+    } else {
+      // O visor lê o MESMO GLB que o botão Baixar entrega: o que aparece na
+      // tela é o arquivo, não uma rota paralela que poderia divergir dele.
+      await visor.carregar(motor.glb(fonte));
+    }
     $("estado").textContent =
       `${r.triangulos.toLocaleString("pt-BR")} triângulos, ${r.partes.length} partes`;
     $("estado").className = "";
@@ -111,25 +151,73 @@ function construir() {
   $("tempo").textContent = `${Math.round(performance.now() - t0)} ms`;
 }
 
-// Espera a digitação parar: construir a cada tecla manda o motor avaliar
-// modelos que ninguém terminou de escrever.
-$("fonte").addEventListener("input", () => {
+function agendar() {
   clearTimeout(pendente);
+  // Espera a digitação parar: construir a cada tecla manda o motor avaliar
+  // modelos que ninguém terminou de escrever.
   pendente = setTimeout(construir, 400);
-});
+}
+
+function modo(tridimensional) {
+  document.body.classList.toggle("plano", !tridimensional);
+  $("modo3d").setAttribute("aria-pressed", String(tridimensional));
+  $("modoRender").setAttribute("aria-pressed", String(!tridimensional));
+  $("vista").disabled = tridimensional;
+  construir();
+}
+
+function abrir(texto, comoSeChama) {
+  $("fonte").value = texto;
+  nome = (comoSeChama || "modelo").replace(/\.gbx$/i, "");
+  construir();
+}
+
+$("fonte").addEventListener("input", agendar);
 $("vista").addEventListener("change", construir);
+$("modo3d").onclick = () => modo(true);
+$("modoRender").onclick = () => modo(false);
+
+$("arquivo").onchange = async e => {
+  const f = e.target.files[0];
+  if (f) abrir(await f.text(), f.name);
+  e.target.value = "";
+};
+
+// Arrastar e soltar. O `dragover` precisa de `preventDefault`, senão o
+// navegador abre o arquivo numa aba e o playground some.
+let profundidade = 0;
+addEventListener("dragover", e => e.preventDefault());
+addEventListener("dragenter", e => {
+  e.preventDefault(); profundidade++; document.body.classList.add("soltando");
+});
+addEventListener("dragleave", () => {
+  if (--profundidade <= 0) { profundidade = 0; document.body.classList.remove("soltando"); }
+});
+addEventListener("drop", async e => {
+  e.preventDefault(); profundidade = 0; document.body.classList.remove("soltando");
+  const f = e.dataTransfer.files[0];
+  if (f) abrir(await f.text(), f.name);
+});
+
+function baixar(dados, arquivo, tipo) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([dados], { type: tipo }));
+  a.download = arquivo;
+  a.click();
+}
+
+$("gravar").onclick = () => baixar($("fonte").value, `${nome}.gbx`, "text/plain");
 $("baixar").onclick = () => {
   try {
-    const glb = motor.glb($("fonte").value);
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([glb], { type: "model/gltf-binary" }));
-    a.download = "modelo.glb";
-    a.click();
+    baixar(motor.glb($("fonte").value), `${nome}.glb`, "model/gltf-binary");
   } catch (e) {
     $("estado").textContent = e.message;
     $("estado").className = "ruim";
   }
 };
+addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); $("gravar").click(); }
+});
 
 iniciar();
 </script>

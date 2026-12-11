@@ -455,115 +455,6 @@ cylinder, cone, frustum, capsule, torus, vase"
     Ok(if *ground { m.on_ground() } else { m })
 }
 
-/// Calcula os alvos de morph contra a malha que de fato saiu.
-///
-/// O delta é por vértice, na ordem da malha. Se o pipeline mexeu nela depois
-/// do corpo — orçamento, solda do modelo, qualquer operação que mude a
-/// contagem — o delta deixa de valer, e aplicá-lo mesmo assim não daria erro
-/// em lugar nenhum: o modelo abriria e o personagem se contorceria.
-///
-/// Então a função COMPARA antes: reconstrói o corpo base e confere que ele é
-/// a malha exportada, vértice a vértice. Quando não é, devolve nada e diz por
-/// quê — um morph a menos é um aborrecimento, um morph errado é um defeito
-/// que ninguém liga ao corpo.
-fn build_morphs(
-    final_mesh: &Mesh,
-    set: &gbx_lang::MorphSet,
-) -> (Vec<gbx_io::gltf::MorphData>, serde_json::Value) {
-    let (base, _) = set.base.build();
-    if base.vertex_count() != final_mesh.vertex_count() {
-        return (
-            Vec::new(),
-            serde_json::json!({
-                "applied": false,
-                "why": format!(
-                    "a malha exportada tem {} vértices e o corpo base {}: alguma operação \
-                     depois do `body` mudou a malha, e o delta deixaria de valer",
-                    final_mesh.vertex_count(),
-                    base.vertex_count()
-                ),
-            }),
-        );
-    }
-    let fora = base
-        .positions()
-        .iter()
-        .zip(final_mesh.positions())
-        .any(|(a, b)| (0..3).any(|k| (a[k] - b[k]).abs() > 1e-4));
-    if fora {
-        return (
-            Vec::new(),
-            serde_json::json!({
-                "applied": false,
-                "why": "a malha exportada tem a mesma contagem do corpo base mas outras \
-                        posições: o corpo foi transformado depois, e o delta ficaria torto",
-            }),
-        );
-    }
-    let mut saida = Vec::new();
-    let mut resumo = Vec::new();
-    for (nome, corpo) in &set.variants {
-        let (m, _) = corpo.build();
-        if m.vertex_count() != base.vertex_count() {
-            continue;
-        }
-        let deltas: Vec<[f32; 3]> = m
-            .positions()
-            .iter()
-            .zip(base.positions())
-            .map(|(a, b)| [a[0] - b[0], a[1] - b[1], a[2] - b[2]])
-            .collect();
-        let maior = deltas
-            .iter()
-            .map(|d| (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt())
-            .fold(0.0f32, f32::max);
-        resumo.push(serde_json::json!({
-            "morph": nome,
-            "max_move_m": (maior as f64 * 1000.0).round() / 1000.0,
-        }));
-        saida.push(gbx_io::gltf::MorphData {
-            name: nome.clone(),
-            positions: deltas,
-        });
-    }
-    (
-        saida,
-        serde_json::json!({
-            "applied": true,
-            "targets": resumo,
-            "note": "a solda do exportador fica DESLIGADA com morph: o delta é por vértice \
-                     na ordem da malha, e soldar reordenaria a lista",
-        }),
-    )
-}
-
-/// Desenha a textura autoral: desdobra, assa a cor de vértice como fundo e
-/// pinta os decalques por cima.
-///
-/// A cor de vértice continua sendo a base, não é substituída. Todo o trabalho
-/// de cor já feito num modelo continua valendo, e a textura acrescenta só o
-/// que a cor de vértice não consegue: o detalhe menor que um triângulo.
-fn draw_texture(
-    mesh: &Mesh,
-    spec: &gbx_lang::TextureSpec,
-) -> Result<(Mesh, gbx_render::Image, serde_json::Value)> {
-    let (uvm, uv_report) = gbx_uv::unwrap(mesh, &gbx_uv::UvOptions::default());
-    let Some(g) = gbx_bake::gbuffer(&uvm, spec.size) else {
-        anyhow::bail!("a textura pediu atlas mas o desdobramento não produziu UV");
-    };
-    let base = gbx_bake::albedo(&uvm, &g);
-    let (pintada, decal_report) = gbx_bake::paint(&base, &g, &spec.decals);
-    let final_img = gbx_bake::dilate(&pintada, &g.valid, spec.padding.max(2));
-    let mut v = decal_report.to_json();
-    v["atlas"] = serde_json::json!({
-        "size": spec.size,
-        "coverage": (g.coverage() * 10_000.0).round() / 10_000.0,
-        "stretch_max": (uv_report.stretch_max * 1000.0).round() / 1000.0,
-        "charts": uv_report.charts,
-    });
-    Ok((uvm.with_material(&spec.slot), final_img, v))
-}
-
 fn write_all(
     mesh: &Mesh,
     out: &Path,
@@ -770,49 +661,30 @@ fn main() -> Result<()> {
             let cache = cache_for(model, *no_cache, cache_dir.as_deref());
             let (parsed, ev, parse_millis) = evaluate(model, &cache)?;
             let stem = stem_of(model);
-            // Rig: os pesos são calculados sobre a malha FINAL, depois de
-            // orçamento e solda. Calcular antes amarraria peso a vértice que
-            // a decimação vai apagar.
-            let rig = parsed.rig.as_ref().map(|r| {
-                let (skin, relatorio) = gbx_rig::bind(&ev.mesh, &r.skeleton, &r.bind);
-                let dados = gbx_rig::skin_data(&r.skeleton, &skin, &r.clips);
-                (dados, relatorio, skin)
-            });
-            // A textura vem ANTES da escrita: ela devolve a malha com UV, e é
-            // essa malha que vai para o arquivo. Desdobrar depois de escrever
-            // exportaria o modelo sem coordenada de textura, com a textura
-            // dentro dele — o pior dos dois mundos.
-            let (mesh_final, texturas, texture_report) = match &parsed.meta.texture {
-                None => (ev.mesh.clone(), Vec::new(), None),
-                Some(spec) => {
-                    let (m, img, rel) = draw_texture(&ev.mesh, spec)?;
-                    let png = img.to_png();
-                    std::fs::create_dir_all(out).ok();
-                    let caminho = out.join(format!("{stem}.{}.png", spec.slot));
-                    std::fs::write(&caminho, &png)?;
-                    (
-                        m,
-                        vec![gbx_io::gltf::TextureData {
-                            slot: spec.slot.clone(),
-                            png,
-                        }],
-                        Some(rel),
-                    )
-                }
-            };
-            let (morphs, morph_report) = match &parsed.morphs {
-                None => (Vec::new(), None),
-                Some(set) => {
-                    let (m, rel) = build_morphs(&mesh_final, set);
-                    (m, Some(rel))
-                }
-            };
+            // Montagem compartilhada: a mesma que o navegador, o Python e o
+            // C usam. Antes só a CLI fazia textura, rig e morph, e as outras
+            // três descartavam tudo em silêncio.
+            //
+            // Ela também resolve a ordem: o desdobramento de UV parte vértice
+            // na costura, então ele vem ANTES da pesagem. Antes vinha depois,
+            // e um modelo com textura e rig juntos recusava a exportação.
+            let montado = parsed.assemble(&cache)?;
+            let mesh_final = montado.mesh.clone();
+            let texturas = montado.textures.clone();
+            let texture_report = montado.reports.get("texture").cloned();
+            let morphs = montado.morphs.clone();
+            let morph_report = montado.reports.get("morphs").cloned();
+            // O atlas também sai solto, para quem quiser editá-lo.
+            for t in &texturas {
+                std::fs::create_dir_all(out).ok();
+                std::fs::write(out.join(format!("{stem}.{}.png", t.slot)), &t.png)?;
+            }
             let artifacts = write_all(
                 &mesh_final,
                 out,
                 &stem,
                 &formats,
-                rig.as_ref().map(|(d, _, _)| d),
+                montado.skin.as_ref(),
                 &texturas,
                 &morphs,
             )?;
@@ -853,8 +725,10 @@ fn main() -> Result<()> {
             // O relatório do rig entra junto dos outros: quantos vértices
             // ficaram órfãos, quantos têm peso vazando entre membros.
             let mut reports = ev.reports.clone();
-            if let Some((dados, relatorio, _)) = &rig {
-                let mut v = relatorio.to_json();
+            if let (Some(dados), Some(relatorio)) =
+                (&montado.skin, montado.reports.get("skin"))
+            {
+                let mut v = relatorio.clone();
                 v["clips"] = serde_json::json!(dados
                     .clips
                     .iter()
@@ -1029,7 +903,7 @@ fn main() -> Result<()> {
                     .morphs
                     .as_ref()
                     .context("o modelo não declara nenhum morph")?;
-                let (alvos, _) = build_morphs(&mesh, set);
+                let (alvos, _) = gbx_lang::pipeline::montar_morphs(&mesh, set);
                 let mut pos: Vec<gbx_core::V3> =
                     (0..mesh.vertex_count()).map(|i| mesh.vertex(i)).collect();
                 for pedido in morph {
@@ -1065,7 +939,7 @@ fn main() -> Result<()> {
             let (mesh, textura) = match &parsed.meta.texture {
                 None => (mesh, None),
                 Some(spec) => {
-                    let (m, img, _) = draw_texture(&mesh, spec)?;
+                    let (m, img, _) = gbx_lang::pipeline::desenhar_textura(&mesh, spec)?;
                     (m, Some(img))
                 }
             };

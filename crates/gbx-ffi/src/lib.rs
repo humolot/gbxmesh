@@ -67,6 +67,8 @@ fn protegido<T>(padrao: T, f: impl FnOnce() -> T) -> T {
 pub struct GbxModel {
     mesh: Mesh,
     inspect: String,
+    /// O GLB já montado, com textura, esqueleto e morphs.
+    glb: Option<Vec<u8>>,
 }
 
 /// Um bloco de bytes de posse do chamador.
@@ -117,7 +119,10 @@ pub unsafe extern "C" fn gbx_build(source: *const c_char) -> *mut GbxModel {
         // Cache só em memória: a fronteira C não decide onde o chamador pode
         // escrever, e criar `.gbxcache` no diretório atual de um processo
         // alheio seria uma surpresa desagradável.
-        let avaliado = match modelo.graph.eval_main(&Cache::memory_only()) {
+        // `assemble` e não `eval_main`: é ele que aplica textura, esqueleto,
+        // animação e morphs. Chamar `eval_main` direto exportava a malha crua
+        // e descartava tudo isso em silêncio.
+        let montado = match modelo.assemble(&Cache::memory_only()) {
             Ok(v) => v,
             Err(e) => {
                 guardar_erro(e.to_string());
@@ -125,9 +130,10 @@ pub unsafe extern "C" fn gbx_build(source: *const c_char) -> *mut GbxModel {
             }
         };
         let inspect = serde_json::json!({
-            "triangles": avaliado.mesh.triangle_count(),
-            "vertices": avaliado.mesh.vertex_count(),
-            "parts": avaliado.mesh.parts().iter().map(|p| serde_json::json!({
+            "triangles": montado.mesh.triangle_count(),
+            "vertices": montado.mesh.vertex_count(),
+            "reports": montado.reports,
+            "parts": montado.mesh.parts().iter().map(|p| serde_json::json!({
                 "name": p.name, "triangles": p.triangle_count(),
             })).collect::<Vec<_>>(),
             "meta": modelo.meta.to_json(),
@@ -135,7 +141,8 @@ pub unsafe extern "C" fn gbx_build(source: *const c_char) -> *mut GbxModel {
         .to_string();
         guardar_erro("");
         Box::into_raw(Box::new(GbxModel {
-            mesh: avaliado.mesh,
+            glb: montado.to_glb().ok(),
+            mesh: montado.mesh,
             inspect,
         }))
     })
@@ -204,10 +211,12 @@ pub unsafe extern "C" fn gbx_model_inspect(m: *const GbxModel) -> *mut GbxBuffer
 pub unsafe extern "C" fn gbx_model_export_glb(m: *const GbxModel) -> *mut GbxBuffer {
     protegido(std::ptr::null_mut(), || match modelo(m) {
         None => std::ptr::null_mut(),
-        Some(x) => match gbx_io::gltf::to_glb(&x.mesh, &gbx_io::gltf::GlbOptions::default()) {
-            Ok(bytes) => Box::into_raw(Box::new(GbxBuffer { bytes })),
-            Err(e) => {
-                guardar_erro(e.to_string());
+        Some(x) => match &x.glb {
+            Some(bytes) => Box::into_raw(Box::new(GbxBuffer {
+                bytes: bytes.clone(),
+            })),
+            None => {
+                guardar_erro("o modelo não pôde ser exportado como GLB");
                 std::ptr::null_mut()
             }
         },

@@ -68,6 +68,11 @@ pub enum Error {
     Graph(#[from] gbx_graph::GraphError),
     #[error("{0}")]
     Io(#[from] std::io::Error),
+    #[error("{0}")]
+    Export(#[from] gbx_io::Error),
+    /// Algo que o modelo declarou não pôde ser montado.
+    #[error("{0}")]
+    Pipeline(String),
     #[error("linha {line}: {source}")]
     Voxel {
         line: usize,
@@ -119,6 +124,9 @@ pub struct Expect {
     pub min: f64,
     pub max: f64,
 }
+
+pub mod pipeline;
+pub use pipeline::Assembled;
 
 /// O que o arquivo declara além da geometria.
 #[derive(Clone, Debug, Default)]

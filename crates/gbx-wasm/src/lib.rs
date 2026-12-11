@@ -113,15 +113,21 @@ unsafe fn texto<'a>(ptr: *const u8, len: usize) -> Result<&'a str, String> {
         .map_err(|_| "a fonte não é UTF-8".to_string())
 }
 
-fn avaliar(fonte: &str) -> Result<Mesh, String> {
+/// Monta o modelo inteiro: geometria, textura, esqueleto, animação e morphs.
+///
+/// Passa pelo mesmo `assemble` da linha de comando, e isso é o ponto. Antes
+/// esta função chamava `eval_main` e exportava a malha crua, o que descartava
+/// textura, rig e morph em SILÊNCIO: o modelo construía, o arquivo saía, e o
+/// rosto não tinha olho.
+fn montar(fonte: &str) -> Result<gbx_lang::Assembled, String> {
     let m = gbx_lang::parse(fonte).map_err(|e| e.to_string())?;
     // Só cache de memória: no navegador não há disco, e `Cache::memory_only`
     // já existia porque os testes precisavam dele.
-    let v = m
-        .graph
-        .eval_main(&Cache::memory_only())
-        .map_err(|e| e.to_string())?;
-    Ok(v.mesh)
+    m.assemble(&Cache::memory_only()).map_err(|e| e.to_string())
+}
+
+fn avaliar(fonte: &str) -> Result<Mesh, String> {
+    Ok(montar(fonte)?.mesh)
 }
 
 fn entregar(r: Result<Vec<u8>, String>) -> u32 {
@@ -192,9 +198,7 @@ pub unsafe extern "C" fn gbx_render(
 pub unsafe extern "C" fn gbx_glb(ptr: *const u8, len: usize) -> u32 {
     entregar((|| {
         let fonte = texto(ptr, len)?;
-        let malha = avaliar(fonte)?;
-        gbx_io::gltf::to_glb(&malha, &gbx_io::gltf::GlbOptions::default())
-            .map_err(|e| e.to_string())
+        montar(fonte)?.to_glb().map_err(|e| e.to_string())
     })())
 }
 

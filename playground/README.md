@@ -17,6 +17,19 @@ Depois é só servir a pasta por qualquer servidor estático:
 python -m http.server -d playground 8080
 ```
 
+## O que a página faz
+
+- **Visor 3D** com órbita e zoom, lendo o **mesmo GLB** que o botão Baixar
+  entrega. O visor não tem rota própria: o que aparece na tela é o arquivo, e
+  não uma segunda implementação que poderia divergir dele. De quebra, ele é
+  uma terceira conferência da exportação, depois do Blender e do programa em C.
+- **Render do motor** no outro botão, com oclusão de ambiente e sombra. É mais
+  lento e é o acabamento que o motor promete; o visor é para navegar.
+- **Abrir e arrastar** um `.gbx`, **gravar** o texto e **baixar** o `.glb`.
+
+Sem WebGL2 o visor some e o render do motor assume, com um aviso no
+cabeçalho — melhor que uma tela preta sem explicação.
+
 ## Sem `wasm-bindgen`, de propósito
 
 `wasm-bindgen` exigiria `cargo install wasm-bindgen-cli`, e um projeto cuja
