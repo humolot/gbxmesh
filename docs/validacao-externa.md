@@ -146,3 +146,36 @@ arquiteturas — é maturin com uma matriz de CI, e este repositório não tem C
 nenhum. O empacotador aqui usa só a biblioteca padrão do Python, de propósito:
 seria estranho que a ferramenta de empacotar quebrasse a promessa de não
 instalar nada.
+
+## Editor de nós — 11 de dezembro de 2026
+
+```sh
+gbxmesh edit models/natureza.gbx          # abre o navegador em 127.0.0.1:8787
+```
+
+Conferido no navegador com `models/natureza.gbx`: 22 nós em colunas de
+dependência, com arestas, prévia renderizada ao lado, `14.492 triângulos, 8
+partes`. Trocando `array line n=7` por `n=3` no texto, a árvore encolheu na
+imagem e a contagem caiu para `14.436` — o ciclo editar → avaliar → ver fecha.
+
+### Por que sobre a FONTE e não sobre o `.gbxg`
+
+O roteiro dizia "editor de nós sobre o `.gbxg`". Medindo antes de escrever:
+
+| arquivo | o que o autor escreveu | o que o grafo tem |
+| --- | --- | --- |
+| `robot.gbx` | 53 linhas, **16 blocos** | **38 nós**, 27 deles `name`/`transform`/`material`/`pivot` |
+| `faisca.gbx` | 156 linhas, duas esculturas por SDF | **2 nós `field`** opacos, cada um uma fita |
+
+O grafo é ótimo para a máquina avaliar e péssimo para a pessoa editar: 71% de
+encanação num caso, e no outro sessenta linhas de autoria viradas duas caixas
+sem conteúdo visível. Um editor sobre ele mostraria uma vista **pior** do
+modelo do que o próprio arquivo.
+
+Então os nós são os blocos de topo da fonte, e as arestas vêm de `from`, `on`,
+`parent` e `rig`. Isso também resolve de graça o problema de ida e volta: a
+fonte **é** o formato, então gravar não perde nada.
+
+A posição dos nós fica fora do arquivo de propósito. O grafo é endereçado por
+conteúdo: se arrastar um cartão mudasse a fonte, mudaria o hash, e o cache
+reconstruiria o modelo inteiro porque alguém moveu uma caixa.

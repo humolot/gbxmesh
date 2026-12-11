@@ -15,6 +15,7 @@ use gbx_io::Format;
 use gbx_mesh::{prims, Mesh};
 
 mod demos;
+mod editor;
 mod fit;
 mod manifest;
 mod report;
@@ -160,6 +161,19 @@ enum Command {
         /// injetividade, então zero absoluto não é promessa que se possa fazer.
         #[arg(long, default_value_t = 1e-4)]
         max_overlap: f64,
+    },
+
+    /// Abre o editor de nós no navegador, com prévia ao vivo.
+    ///
+    /// Serve uma página local e nada mais: escuta só em 127.0.0.1 e grava
+    /// apenas no arquivo passado aqui.
+    Edit {
+        model: PathBuf,
+        #[arg(long, default_value_t = 8787)]
+        port: u16,
+        /// Não abrir o navegador sozinho.
+        #[arg(long)]
+        no_open: bool,
     },
 
     /// Ajusta as proporções de um corpo contra silhuetas de referência.
@@ -1235,6 +1249,17 @@ fn main() -> Result<()> {
             r["ok"] = serde_json::json!(ok);
             failed = !ok;
             print_json(&r);
+        }
+
+        Command::Edit {
+            model,
+            port,
+            no_open,
+        } => {
+            if !model.exists() {
+                bail!("{} não existe", model.display());
+            }
+            editor::servir(model, *port, !*no_open)?;
         }
 
         Command::Fit {

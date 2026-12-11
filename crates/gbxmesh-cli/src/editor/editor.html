@@ -1,0 +1,258 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>gbxmesh — editor de nós</title>
+<style>
+  :root { color-scheme: dark; --fundo:#15171c; --caixa:#1e2128; --linha:#2c313b;
+          --texto:#d8dce4; --fraco:#8b93a3; --tom:#7fb3ff; --erro:#e8766b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:13px/1.5 ui-monospace,Consolas,monospace; background:var(--fundo);
+         color:var(--texto); height:100vh; display:grid; grid-template-columns:1fr 480px; }
+  #tela { position:relative; overflow:auto; }
+  #lado { border-left:1px solid var(--linha); display:flex; flex-direction:column; min-width:0; }
+  h1 { font-size:13px; font-weight:600; margin:0; padding:10px 12px; border-bottom:1px solid var(--linha); }
+  h1 small { color:var(--fraco); font-weight:400; }
+  .no { position:absolute; background:var(--caixa); border:1px solid var(--linha);
+        border-radius:6px; min-width:150px; max-width:260px; cursor:grab; user-select:none; }
+  .no.sel { border-color:var(--tom); }
+  .no h2 { margin:0; padding:5px 9px; font-size:12px; border-bottom:1px solid var(--linha);
+           display:flex; justify-content:space-between; gap:8px; }
+  .no h2 b { color:var(--tom); font-weight:600; }
+  .no h2 i { color:var(--fraco); font-style:normal; font-size:11px; }
+  .no ul { margin:0; padding:5px 9px; list-style:none; color:var(--fraco); font-size:11px; }
+  .no li { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  #previa { padding:10px; border-bottom:1px solid var(--linha); }
+  #previa img { width:100%; border-radius:6px; background:#0f1115; display:block; }
+  #estado { padding:6px 12px; font-size:11px; color:var(--fraco); border-bottom:1px solid var(--linha);
+            white-space:pre-wrap; min-height:26px; }
+  #estado.ruim { color:var(--erro); }
+  textarea { flex:1; width:100%; border:0; background:#13151a; color:var(--texto);
+             font:12px/1.55 ui-monospace,Consolas,monospace; padding:10px; resize:none; outline:none; }
+  #barra { padding:8px 10px; display:flex; gap:8px; align-items:center; border-top:1px solid var(--linha); }
+  button, select { background:var(--caixa); color:var(--texto); border:1px solid var(--linha);
+                   border-radius:5px; padding:4px 10px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--tom); }
+</style>
+
+<div id="tela"><svg id="fios"></svg></div>
+
+<div id="lado">
+  <h1>gbxmesh <small>— editor de nós</small></h1>
+  <div id="previa"><img id="imagem" alt="prévia"></div>
+  <div id="estado">carregando…</div>
+  <textarea id="fonte" spellcheck="false"></textarea>
+  <div id="barra">
+    <button id="gravar">Gravar</button>
+    <select id="vista">
+      <option value="3q">três quartos</option>
+      <option value="front">frente</option>
+      <option value="right">direita</option>
+      <option value="top">topo</option>
+      <option value="game">jogo</option>
+    </select>
+    <span id="conta" style="margin-left:auto;color:var(--fraco)"></span>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const tela = $("tela"), fios = $("fios"), area = $("fonte");
+
+// --- o modelo como nós -------------------------------------------------
+//
+// Os nós são os BLOCOS DE TOPO da fonte, não os nós do grafo avaliado. A
+// diferença não é de gosto: `models/robot.gbx` tem 16 blocos e vira 38 nós no
+// grafo, 27 deles pura encanação (name, transform, material, pivot). E os dois
+// `field` da Faísca, que no arquivo são sessenta linhas de escultura, viram
+// duas caixas opacas. O grafo é ótimo para a máquina avaliar e péssimo para a
+// pessoa editar.
+
+const VERBOS_BLOCO = new Set(["part","prop","group","field","voxel","terrain","sweep","plant",
+  "cloth","tiles","city","body","texture","skeleton","clip","rig","place","scatter","model","meta",
+  "palette","lod","collision"]);
+
+function lerBlocos(texto) {
+  const linhas = texto.split("\n");
+  const blocos = [];
+  let atual = null;
+  linhas.forEach((linha, i) => {
+    const vazia = !linha.trim() || linha.trim().startsWith("//");
+    const recuada = /^\s/.test(linha);
+    if (!recuada && !vazia) {
+      const verbo = linha.trim().split(/\s+/)[0];
+      if (VERBOS_BLOCO.has(verbo)) {
+        atual = { verbo, cabecalho: linha.trim(), inicio: i, fim: i, linhas: [] };
+        blocos.push(atual);
+        return;
+      }
+    }
+    if (atual && (recuada || vazia)) { atual.fim = i; if (!vazia) atual.linhas.push(linha.trim()); }
+  });
+  for (const b of blocos) {
+    const p = b.cabecalho.split(/\s+/);
+    b.nome = p[1] && !p[1].includes("=") ? p[1] : b.verbo;
+    // As arestas vêm de três lugares, e esquecer um deles deixa o grafo
+    // parecendo uma lista:
+    //   `prop X from a b` / `place X from p on t`  — composição e colocação;
+    //   `pivot x,y,z parent P`                     — hierarquia rígida;
+    //   `rig <esqueleto>` / `tile .. from <peça>`  — referência por nome.
+    b.entradas = [];
+    for (let k = 2; k < p.length; k++) {
+      if (p[k] === "from" || p[k] === "on") {
+        for (let j = k + 1; j < p.length && !p[j].includes("="); j++) {
+          if (p[j] !== "from" && p[j] !== "on") b.entradas.push(p[j]);
+        }
+      }
+    }
+    for (const linha of b.linhas) {
+      const w = linha.split(/\s+/);
+      const iPai = w.indexOf("parent");
+      if (iPai >= 0 && w[iPai + 1]) b.entradas.push(w[iPai + 1]);
+      if (w[0] === "tile") {
+        const iDe = w.indexOf("from");
+        if (iDe >= 0 && w[iDe + 1]) b.entradas.push(w[iDe + 1]);
+      }
+    }
+    if (b.verbo === "rig" && p[1]) b.entradas.push(p[1]);
+  }
+  return blocos;
+}
+
+// --- desenho -----------------------------------------------------------
+let posicoes = {};          // nome -> {x, y}, fora do conteúdo do arquivo
+let selecionado = null;
+let blocosDesenhados = [];
+
+// A posição do nó fica FORA do arquivo, de propósito. O grafo é endereçado
+// por conteúdo: se arrastar um cartão mudasse a fonte, mudaria o hash, e o
+// cache reconstruiria o modelo inteiro porque alguém moveu uma caixa.
+
+function desenhar(todos) {
+  [...tela.querySelectorAll(".no")].forEach(n => n.remove());
+  // `meta` e `palette` não são nós: são ajustes do documento. Mostrá-los como
+  // cartões enchia a tela de caixas sem aresta nenhuma e empurrava a
+  // geometria para fora da vista.
+  const blocos = todos.filter(b => b.verbo !== "meta" && b.verbo !== "palette");
+  const porNome = {};
+  const colunas = {};
+  blocos.forEach((b, i) => {
+    porNome[b.nome] = b;
+    // Camada por profundidade de referência: quem não depende de ninguém na
+    // esquerda, quem consome à direita. É a leitura que o autor espera.
+    const col = b.entradas.length ? 1 + Math.max(0, ...b.entradas.map(e => (porNome[e]?._col ?? 0))) : 0;
+    b._col = col;
+    colunas[col] = (colunas[col] || 0);
+    if (!posicoes[b.nome]) {
+      posicoes[b.nome] = { x: 24 + col * 290, y: 20 + colunas[col] * 92 };
+    }
+    colunas[col]++;
+  });
+
+  for (const b of blocos) {
+    const d = document.createElement("div");
+    d.className = "no" + (b.nome === selecionado ? " sel" : "");
+    d.style.left = posicoes[b.nome].x + "px";
+    d.style.top = posicoes[b.nome].y + "px";
+    const corpo = b.linhas.slice(0, 4).map(l => `<li>${escapar(l)}</li>`).join("");
+    const resto = b.linhas.length > 4 ? `<li>… mais ${b.linhas.length - 4}</li>` : "";
+    d.innerHTML = `<h2><b>${escapar(b.nome)}</b><i>${escapar(b.verbo)}</i></h2><ul>${corpo}${resto}</ul>`;
+    d.onpointerdown = e => arrastar(e, d, b);
+    tela.appendChild(d);
+    b._el = d;
+  }
+  blocosDesenhados = blocos;
+  requestAnimationFrame(() => ligar(blocos, porNome));
+}
+
+function escapar(s) { return s.replace(/[&<>]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;" }[c])); }
+
+function ligar(blocos, porNome) {
+  const w = tela.scrollWidth, h = tela.scrollHeight;
+  fios.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  fios.style.width = w + "px"; fios.style.height = h + "px";
+  let d = "";
+  for (const b of blocos) {
+    for (const nome of b.entradas) {
+      const a = porNome[nome];
+      if (!a || !a._el || !b._el) continue;
+      const x1 = a._el.offsetLeft + a._el.offsetWidth, y1 = a._el.offsetTop + 18;
+      const x2 = b._el.offsetLeft, y2 = b._el.offsetTop + 18;
+      const m = (x1 + x2) / 2;
+      d += `<path d="M${x1},${y1} C${m},${y1} ${m},${y2} ${x2},${y2}" fill="none" stroke="#3d4personal"/>`;
+    }
+  }
+  fios.innerHTML = d.replaceAll("#3d4personal", "#3d4553");
+}
+
+function arrastar(e, el, bloco) {
+  selecionado = bloco.nome;
+  // Clicar num nó leva o cursor para o bloco dele no texto: é a ponte entre
+  // as duas vistas do mesmo arquivo.
+  const antes = area.value.split("\n").slice(0, bloco.inicio).join("\n").length + 1;
+  area.focus();
+  area.setSelectionRange(antes, antes + bloco.cabecalho.length + 1);
+  const dx = e.clientX - el.offsetLeft + tela.scrollLeft;
+  const dy = e.clientY - el.offsetTop + tela.scrollTop;
+  el.setPointerCapture(e.pointerId);
+  el.onpointermove = ev => {
+    posicoes[bloco.nome] = {
+      x: Math.max(0, ev.clientX - dx + tela.scrollLeft),
+      y: Math.max(0, ev.clientY - dy + tela.scrollTop),
+    };
+    el.style.left = posicoes[bloco.nome].x + "px";
+    el.style.top = posicoes[bloco.nome].y + "px";
+    ligar(blocosDesenhados, Object.fromEntries(blocosDesenhados.map(b => [b.nome, b])));
+  };
+  el.onpointerup = () => { el.onpointermove = null; };
+}
+
+// --- conversa com o motor ----------------------------------------------
+let blocosAtuais = [];
+let pendente = null;
+
+function atualizar() {
+  blocosAtuais = lerBlocos(area.value);
+  desenhar(blocosAtuais);
+  clearTimeout(pendente);
+  // Espera a digitação parar: avaliar a cada tecla manda o motor construir
+  // modelos que o autor ainda não terminou de escrever.
+  pendente = setTimeout(construir, 350);
+}
+
+async function construir() {
+  const fonte = area.value;
+  const vista = $("vista").value;
+  $("estado").textContent = "construindo…";
+  $("estado").className = "";
+  try {
+    const r = await fetch("/render?view=" + vista, { method: "POST", body: fonte });
+    const tipo = r.headers.get("content-type") || "";
+    if (!tipo.startsWith("image/")) {
+      $("estado").textContent = await r.text();
+      $("estado").className = "ruim";
+      return;
+    }
+    const b = await r.blob();
+    $("imagem").src = URL.createObjectURL(b);
+    const j = await (await fetch("/inspecionar", { method: "POST", body: fonte })).json();
+    if (j.erro) { $("estado").textContent = j.erro; $("estado").className = "ruim"; return; }
+    $("estado").textContent = `${j.triangulos.toLocaleString("pt-BR")} triângulos, ${j.partes.length} partes`;
+      $("conta").textContent = `${blocosDesenhados.length} nós`;
+  } catch (e) {
+    $("estado").textContent = String(e);
+    $("estado").className = "ruim";
+  }
+}
+
+area.addEventListener("input", atualizar);
+$("vista").addEventListener("change", construir);
+$("gravar").onclick = async () => {
+  await fetch("/fonte", { method: "POST", body: area.value });
+  $("estado").textContent = "gravado";
+};
+addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); $("gravar").click(); }
+});
+
+fetch("/fonte").then(r => r.text()).then(t => { area.value = t; atualizar(); });
+</script>
