@@ -1,0 +1,26 @@
+// Cidade por subdivisão recursiva.
+//
+// Nenhuma rua está escrita. O terreno inteiro é cortado ao meio por uma
+// avenida, cada metade é cortada de novo, e assim até o pedaço virar quadra.
+// A hierarquia sai do método: o primeiro corte atravessa tudo e por isso é
+// avenida; o último só separa duas casas e por isso é viela.
+meta title "Cidade"
+meta note "Subdivisao recursiva; malha ortogonal, terreno plano, sem rio nem diagonal"
+
+city cidade w=320 d=320 seed=12
+  avenue 16
+  alley 5.5
+  block 44
+  lot 17
+  setback 1.4
+  floor 3.3
+  floors 1 4
+  downtown 4.5
+  empty 0.09
+  landmark 0.05
+  road     #33343A
+  pavement #6D6A63
+  wall     #B0A697 #8A7D70
+  roof     #4A4E57
+
+model weld

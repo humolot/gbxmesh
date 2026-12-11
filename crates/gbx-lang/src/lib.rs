@@ -246,7 +246,19 @@ enum Open {
     Plant(PlantBlock),
     Cloth(ClothBlock),
     Tiles(TilesBlock),
+    City(CityBlock),
 }
+
+/// Bloco `city`.
+struct CityBlock {
+    name: String,
+    spec: gbx_city::City,
+}
+
+const CITY_VERBS: &[&str] = &[
+    "avenue", "alley", "block", "lot", "setback", "floor", "floors", "downtown", "empty", "landmark",
+    "road", "pavement", "wall", "roof",
+];
 
 /// Bloco `tiles`.
 struct TilesBlock {
@@ -353,6 +365,7 @@ impl Open {
             Open::Plant(p) => &p.name,
             Open::Cloth(c) => &c.name,
             Open::Tiles(t) => &t.name,
+            Open::City(c) => &c.name,
         }
     }
 }
@@ -839,6 +852,14 @@ impl Builder {
                 let node = self.graph.modify(node, Op::Name(name.clone()))?;
                 (name, node)
             }
+            Open::City(c) => {
+                let name = c.name;
+                let node = self.graph.source(Op::City {
+                    spec: Box::new(c.spec),
+                })?;
+                let node = self.graph.modify(node, Op::Name(name.clone()))?;
+                (name, node)
+            }
             Open::Tiles(t) => {
                 if t.spec.tiles.is_empty() {
                     return Err(fail(format!(
@@ -1039,6 +1060,52 @@ impl Builder {
         }
         if self.parts.contains_key(name) || self.open.as_ref().is_some_and(|b| b.name() == name) {
             return Err(line.error(format!("parte `{name}` já existe")).into());
+        }
+        Ok(())
+    }
+
+    /// Uma linha dentro de um bloco `city`.
+    fn city_line(&mut self, line: &Line, cb: &mut CityBlock) -> Result<()> {
+        let verb = line.verb();
+        let w = line.rest().to_vec();
+        let n = |i: usize| -> Result<f64> {
+            let s = w
+                .get(i)
+                .ok_or_else(|| line.error(format!("`{verb}` precisa de um número")))?;
+            Ok(line.number(s)?)
+        };
+        match verb.as_str() {
+            "avenue" => cb.spec.avenue = n(0)?.clamp(2.0, 80.0),
+            "alley" => cb.spec.alley = n(0)?.clamp(1.0, 80.0),
+            "block" => cb.spec.block_max = n(0)?.clamp(6.0, 500.0),
+            "lot" => cb.spec.lot_max = n(0)?.clamp(3.0, 300.0),
+            "setback" => cb.spec.setback = n(0)?.clamp(0.0, 20.0),
+            "floor" => cb.spec.floor = n(0)?.clamp(1.5, 12.0),
+            "floors" => {
+                let lo = n(0)?.max(1.0) as usize;
+                let hi = n(1)?.max(lo as f64) as usize;
+                cb.spec.floors = (lo, hi);
+            }
+            "downtown" => cb.spec.downtown = n(0)?.clamp(1.0, 12.0),
+            "empty" => cb.spec.empty = n(0)?.clamp(0.0, 0.9),
+            "landmark" => cb.spec.landmark = n(0)?.clamp(0.0, 0.5),
+            "road" => cb.spec.palette.road = self.color(line, &w[0])?,
+            "pavement" => cb.spec.palette.pavement = self.color(line, &w[0])?,
+            "roof" => cb.spec.palette.roof = self.color(line, &w[0])?,
+            "wall" => {
+                cb.spec.palette.wall_a = self.color(line, &w[0])?;
+                // Duas cores de parede: uma só faz quadra inteira virar bloco
+                // único visto de cima. A segunda é opcional.
+                cb.spec.palette.wall_b = match w.get(1) {
+                    None => cb.spec.palette.wall_a,
+                    Some(c) => self.color(line, c)?,
+                };
+            }
+            outro => {
+                return Err(line
+                    .error(format!("`{outro}` não é parâmetro de `city`"))
+                    .into())
+            }
         }
         Ok(())
     }
@@ -1441,6 +1508,25 @@ pub fn parse(src: &str) -> Result<Model> {
                 }));
             }
 
+            "city" => {
+                b.close_block(line.number)?;
+                let name = r
+                    .first()
+                    .ok_or_else(|| line.error("`city` precisa de um nome"))?
+                    .clone();
+                b.check_name(&line, &name)?;
+                b.check_pairs(&line, &["w", "d", "seed"])?;
+                b.open = Some(Open::City(CityBlock {
+                    name,
+                    spec: gbx_city::City {
+                        width: line.num_or("w", 200.0)?.max(10.0),
+                        depth: line.num_or("d", 200.0)?.max(10.0),
+                        seed: line.num_or("seed", 1.0)?.max(0.0) as u64,
+                        ..Default::default()
+                    },
+                }));
+            }
+
             "tiles" => {
                 b.close_block(line.number)?;
                 let name = r
@@ -1693,6 +1779,7 @@ barato: `lod 8000 3000 1000`",
                     Some(Open::Plant(_)) => PLANT_VERBS.contains(&verb.as_str()),
                     Some(Open::Cloth(_)) => CLOTH_VERBS.contains(&verb.as_str()),
                     Some(Open::Tiles(_)) => TILES_VERBS.contains(&verb.as_str()),
+                    Some(Open::City(_)) => CITY_VERBS.contains(&verb.as_str()),
                     Some(Open::Skeleton(_)) => verb == "joint",
                     Some(Open::Clip(_)) => true,
                     _ => false,
@@ -1718,6 +1805,10 @@ barato: `lod 8000 3000 1000`",
                         Some(Open::Sweep(mut sb)) => {
                             sweep_line(&line, &mut sb, &b.meta.palette)?;
                             b.open = Some(Open::Sweep(sb));
+                        }
+                        Some(Open::City(mut cb)) => {
+                            b.city_line(&line, &mut cb)?;
+                            b.open = Some(Open::City(cb));
                         }
                         Some(Open::Tiles(mut tb)) => {
                             b.tiles_line(&line, &mut tb)?;
@@ -1759,6 +1850,7 @@ barato: `lod 8000 3000 1000`",
                         | Some(Open::Plant(_))
                         | Some(Open::Cloth(_))
                         | Some(Open::Tiles(_))
+                        | Some(Open::City(_))
                 ) {
                     let name = b.open.as_ref().expect("acabou de ser testado").name().to_string();
                     b.close_block(line.number)?;
@@ -3212,7 +3304,7 @@ model weld
         // depois.
         const ABRIDORES: &[&str] = &[
             "field", "voxel", "terrain", "prop", "place", "skeleton", "clip", "rig", "sweep",
-            "plant", "cloth", "tiles", "part", "model", "meta", "palette", "lod", "collision",
+            "plant", "cloth", "tiles", "city", "part", "model", "meta", "palette", "lod", "collision",
         ];
         // `clip` do terreno é a exceção conhecida, resolvida por guarda.
         let perdoado = |lista: &str, verbo: &str| lista == "terreno" && verbo == "clip";
@@ -3223,6 +3315,7 @@ model weld
             ("plant", PLANT_VERBS),
             ("cloth", CLOTH_VERBS),
             ("tiles", TILES_VERBS),
+            ("city", CITY_VERBS),
         ] {
             for v in lista {
                 assert!(
@@ -3332,5 +3425,50 @@ model weld
             e.contains("quatro encaixes"),
             "a mensagem não explica a ordem: {e}"
         );
+    }
+    #[test]
+    fn a_city_builds_and_stays_inside_its_plot() {
+        let m = build(
+            "\
+city nova w=120 d=120 seed=4
+  block 40
+  lot 16
+  floors 1 3
+  downtown 3
+model weld
+",
+        );
+        assert!(m.triangle_count() > 0, "a cidade saiu vazia");
+        let b = m.bounds().unwrap();
+        assert!(
+            b.max.x <= 60.1 && b.min.x >= -60.1 && b.max.z <= 60.1 && b.min.z >= -60.1,
+            "a cidade vazou do terreno: {b:?}"
+        );
+        assert!(b.max.y > 3.0, "não subiu nada: {b:?}");
+    }
+
+    #[test]
+    fn city_and_tiles_are_deterministic_through_the_language() {
+        // O motor inteiro depende disto: mesma fonte, mesma malha. Sem isso o
+        // cache serviria geometria de outra rodada.
+        for fonte in [
+            "city a w=90 d=90 seed=2\n  block 30\nmodel weld\n",
+            "\
+prop caixa
+  cube w=1.9 d=1.9 h=1 color=#888888
+tiles k w=6 d=6 cell=2 seed=2
+  tile cheio from caixa sockets=f,f,f,f
+model weld
+",
+        ] {
+            let a = build(fonte);
+            let b = build(fonte);
+            assert_eq!(
+                a.triangle_count(),
+                b.triangle_count(),
+                "duas leituras da mesma fonte deram malhas diferentes"
+            );
+            assert_eq!(a.bounds(), b.bounds());
+        }
     }
 }

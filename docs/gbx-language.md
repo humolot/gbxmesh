@@ -495,6 +495,121 @@ Presa na adriça inteira, a borda junto ao mastro, o mesmo pano passou de 8,4%
 para 3,2% de `stretch_p99`. Quando o número não melhora com parâmetro, o
 errado costuma ser a montagem.
 
+## Blocos `tiles`: kit modular por encaixe
+
+O autor não escreve o mapa. Escreve os ENCAIXES — quem pode ficar ao lado de
+quem — e a grade deduz o resto por colapso de função de onda. Trocar a semente
+dá outro mapa sem que uma regra mude.
+
+```gbx
+prop laje
+  cube w=1.96 d=1.96 h=0.2 color=pedra
+  move 0 0.1 0
+
+tiles ruina w=16 d=16 cell=2 seed=9 attempts=60
+  tile vazio   empty        sockets=f,f,f,f weight=0.5
+  tile piso    from laje    sockets=a,a,a,a weight=5
+  tile parede  from parede  sockets=p,p,f,a weight=2.4
+  tile esquina from esquina sockets=f,p,f,p weight=1.6
+  edge macico
+  fix 8,8 torre
+```
+
+Os quatro encaixes vão na ordem **-x, +x, -z, +z**. Duas peças encostam quando
+o encaixe que uma mostra numa direção casa com o que a outra mostra na direção
+oposta.
+
+- Nome igual casa com nome igual: `a` com `a`.
+- `x>` casa com `x<` e nunca consigo. É o encaixe DIRECIONAL, para a peça que
+  tem frente e verso — sem ele dois degraus ficariam de frente um para o outro.
+- `tile <nome> empty` é peça sem geometria. Espaço aberto é peça como
+  qualquer outra, com encaixe e peso; sem ela o kit preencheria tudo de parede.
+- `rotate=false` é para a peça que tem frente. Um trono virado para a parede é
+  pior que um trono a menos.
+- `edge <peça>` fecha o anel de fora. Sem isso a borda fica com encaixe aberto
+  para o nada e a grade escolhe o que quiser ali.
+
+A peça precisa ser `prop`, não `part`: `prop` não entra no modelo sozinha. Com
+`part`, o kit inteiro apareceria empilhado na origem, além do mapa.
+
+E toda peça precisa caber na célula. Uma que vaze invade a vizinha, e aí o
+encaixe deixa de valer — o motor não tem como saber disso.
+
+### Encaixe que mente não dá erro, dá mapa vazio
+
+A primeira versão da ruína declarava `a` (aberto) no lado onde o muro está. O
+solucionador obedeceu: entregou um mapa só de maciço, com zero paredes e zero
+pisos. Válido, resolvido na primeira tentativa, e inútil.
+
+Por isso o relatório conta o uso por peça. Peça com zero no `usage` é a
+primeira coisa a olhar — ela não está no mapa porque nada casa com ela.
+
+| campo | o que diz |
+| --- | --- |
+| `variants` | peças × rotações distintas: o que a grade escolhe de verdade |
+| `attempts` | tentativas gastas; uma é o esperado |
+| `contradictions` | quantas se encurralaram — muitas é encaixe apertado, não azar |
+| `collapsed` / `propagated` | sorteadas contra deduzidas pela regra |
+| `usage` | quantas vezes cada peça entrou |
+
+`propagated` alto é sinal de kit bem amarrado: a regra está fazendo o trabalho.
+
+## Blocos `city`: cidade por subdivisão recursiva
+
+Nenhuma rua é escrita. O terreno inteiro é cortado ao meio por uma avenida,
+cada metade é cortada de novo, e assim até o pedaço virar quadra. Cada quadra
+vira lotes, cada lote vira prédio recuado da divisa.
+
+```gbx
+city cidade w=320 d=320 seed=12
+  avenue 16
+  alley 5.5
+  block 44
+  lot 17
+  setback 1.4
+  floor 3.3
+  floors 1 4
+  downtown 4.5
+  empty 0.09
+  landmark 0.05
+  road     #33343A
+  pavement #6D6A63
+  wall     #B0A697 #8A7D70
+  roof     #4A4E57
+```
+
+A hierarquia das ruas sai do método, não de um parâmetro: o primeiro corte
+atravessa tudo e por isso é avenida; o último só separa duas casas e por isso
+é viela. Uma malha de ruas todas iguais parece tabuleiro, e nenhuma quantidade
+de ruído conserta isso — o que falta ali é ordem, não desordem.
+
+- `downtown` é quanto o centro cresce. Um é cidade plana. O impulso vale num
+  PLATÔ no miolo, não num ponto: queda lisa desde a origem faria o impulso
+  cheio valer para um lote só, e o resultado seria cidade plana com um prédio
+  alto perdido no meio.
+- `landmark` é a fração de prédios que destoam, e só acontece onde já é alto.
+  Uma torre de quarenta andares num subúrbio não é referência, é erro.
+- `empty` deixa lotes sem prédio: praça, pátio, terreno baldio.
+- `floors a b` é a faixa de andares na BORDA; o centro multiplica.
+
+### O que este gerador não faz
+
+Terreno, curva de nível, rio, praça desenhada, rua diagonal, rotunda. Tudo é
+paralelo aos eixos: é cidade de planície e malha ortogonal. O relatório não
+finge o contrário, e `city` não é o bloco para uma cidade medieval de ruas
+tortas.
+
+| campo | o que diz |
+| --- | --- |
+| `coverage` | fração do terreno com pegada de prédio |
+| `too_small` | lotes que o recuo engoliu |
+| `empty_lots` | vazios sorteados mais os engolidos |
+| `tallest`, `mean_height` | a silhueta em dois números |
+
+`coverage` entre 0,2 e 0,4 é cidade. Muito abaixo é subúrbio; muito acima é
+maciço sem rua. `too_small` alto não é cidade com praça: é `setback` grande
+para o `lot_max`.
+
 ## Reaproveitamento
 
 | Instrução | Efeito |

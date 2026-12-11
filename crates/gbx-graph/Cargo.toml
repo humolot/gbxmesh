@@ -18,6 +18,7 @@ gbx-curve = { workspace = true }
 gbx-grammar = { workspace = true }
 gbx-cloth = { workspace = true }
 gbx-wfc = { workspace = true }
+gbx-city = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 rayon = { workspace = true }

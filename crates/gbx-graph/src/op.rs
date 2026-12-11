@@ -65,6 +65,8 @@ pub enum Op {
     /// em que foram declaradas, e o índice que a grade devolve é o índice da
     /// entrada. Peça sem malha é peça que não existe.
     Tiles { spec: Box<gbx_wfc::Grid> },
+    /// Cidade por subdivisão recursiva.
+    City { spec: Box<gbx_city::City> },
     /// Planta por L-system.
     Plant {
         system: Box<gbx_grammar::LSystem>,
@@ -134,7 +136,7 @@ impl Op {
             Cube { .. } | Plane { .. } | Grid { .. } | Sphere { .. } | Icosphere { .. }
             | Cylinder { .. } | Cone { .. } | Frustum { .. } | Capsule { .. } | Torus { .. }
             | Lathe { .. } | Tube { .. } | Roof { .. } | Sweep { .. } | Plant { .. }
-            | Cloth { .. } | Field { .. } | Voxels { .. } | Terrain { .. } => {
+            | Cloth { .. } | Field { .. } | Voxels { .. } | Terrain { .. } | City { .. } => {
                 Arity::Source
             }
             Join | Tiles { .. } => Arity::Variadic,
@@ -184,6 +186,7 @@ impl Op {
             Plant { .. } => "plant",
             Cloth { .. } => "cloth",
             Tiles { .. } => "tiles",
+            City { .. } => "city",
             Terrain { .. } => "terrain",
             Scatter { .. } => "scatter",
         }
@@ -347,6 +350,7 @@ impl Op {
             }
             Cloth { spec } => spec.hash_into(h),
             Tiles { spec } => spec.hash_into(h),
+            City { spec } => spec.hash_into(h),
             Terrain { spec } => spec.hash_into(h),
             Scatter { options, name } => {
                 let o = options.as_ref();
@@ -399,6 +403,7 @@ impl Op {
                 | Op::Terrain { .. }
                 | Op::Cloth { .. }
                 | Op::Tiles { .. }
+                | Op::City { .. }
         )
     }
 
@@ -418,6 +423,12 @@ impl Op {
             Cloth { spec } => {
                 let (m, r) = spec.simulate();
                 (m, Some(r.to_json()))
+            }
+            City { spec } => {
+                let (m, r) = gbx_city::build(spec);
+                let mut v = r.to_json();
+                v["kind"] = json!("city");
+                (m, Some(v))
             }
             Tiles { spec } => {
                 let (cells, mut r) = match spec.solve() {
@@ -554,7 +565,7 @@ impl Op {
             FlatNormals => one().with_flat_normals(),
             SmoothNormals { crease_degrees } => one().with_smooth_normals(*crease_degrees),
             Pivot { pivot, parent } => set_pivot(&one(), *pivot, parent.as_deref()),
-            Decimate { .. } | Terrain { .. } | Cloth { .. } | Tiles { .. } => {
+            Decimate { .. } | Terrain { .. } | Cloth { .. } | Tiles { .. } | City { .. } => {
                 self.eval_reporting(inputs).0
             }
             Collide { kind } => {
@@ -666,6 +677,13 @@ impl Op {
                 "mesh": mesh.to_json(),
             }),
             Cloth { spec } => spec.to_json(),
+            City { spec } => json!({
+                "width": spec.width,
+                "depth": spec.depth,
+                "seed": spec.seed,
+                "block_max": spec.block_max,
+                "lot_max": spec.lot_max,
+            }),
             Tiles { spec } => json!({
                 "width": spec.width,
                 "depth": spec.depth,
