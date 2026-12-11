@@ -25,7 +25,7 @@ cargo run --release -p gbxmesh-cli -- cache stats --dir models/.gbxcache
 cargo run --release -p gbxmesh-cli -- prim capsule --radius 0.2 --height 0.6 -o out/membro.glb
 ```
 
-O modelo é um arquivo [`.gbx`](docs/gbx-language.md): declarativo, uma instrução
+O modelo é um arquivo [`.gbx`](docs/gbx-language.pt-BR.md): declarativo, uma instrução
 por linha, com contrato numérico (`meta expect`) que o relatório confere e que
 faz o processo sair com código 1 quando falha.
 

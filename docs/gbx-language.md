@@ -1,59 +1,59 @@
-# A linguagem `.gbx`
+# The `.gbx` language
 
-Formato declarativo, orientado a linha, para montagem estática. Cada linha é uma
-instrução completa: um erro aponta para uma linha, e editar uma linha não pode
-quebrar outra. Comentário é `//`. O recuo é estético e não muda significado.
+*Portuguese original: [`gbx-language.pt-BR.md`](gbx-language.pt-BR.md).*
 
-Não há fórmula, laço nem importação — isso é trabalho do `.gbxs`, na fase
-seguinte. O que `.gbx` não expressa fica honestamente de fora: o modelo
-`terreno` segue em Rust (`gbxmesh demo terreno`) porque precisa de ruído por
-vértice.
+A declarative, line-oriented format for static assembly. Every line is a
+complete instruction: an error points at one line, and editing one line cannot
+break another. Comments start with `//`. Indentation is cosmetic and changes
+nothing.
 
-Há três tipos de bloco, irmãos entre si: `part` (montagem de primitivas),
-`field` (campo de distância) e `voxel` (grade de blocos).
+There are no formulas, loops or imports — that is `.gbxs`, a later phase. What
+`.gbx` cannot express stays honestly outside it: the `terreno` model lives in
+Rust (`gbxmesh demo terreno`) because it needs per-vertex noise.
 
-## Estrutura
+## Structure
 
 ```gbx
-meta title "Mascote"
-meta note "blockout: cápsula e esferas"
+meta title "Mascot"
+meta note "blockout: capsule and spheres"
 meta expect height 0.70 0.80
 
-palette pelo    #7D5A3C
-palette barriga #F4EDC4
+palette fur   #7D5A3C
+palette belly #F4EDC4
 
-part tronco
-  capsule r=0.16 h=0.14 seg=32 rings=10 color=pelo
+part torso
+  capsule r=0.16 h=0.14 seg=32 rings=10 color=fur
   scale 1 1 0.85
   move 0 0.30 0
-  paint barriga where ellipsoid 0,0.30,0.05 0.125,0.145,0.15 and above z 0.01
+  paint belly where ellipsoid 0,0.30,0.05 0.125,0.145,0.15 and above z 0.01
 
-part orelha_L
-  sphere r=0.052 seg=18 rings=10 color=pelo
+part ear_L
+  sphere r=0.052 seg=18 rings=10 color=fur
   move 0.085 0.690 -0.01
 
-mirror orelha_L as orelha_R
+mirror ear_L as ear_R
 
 model standing
 ```
 
-Uma `part` começa por **uma** primitiva e segue com modificadores. As partes
-entram no modelo na ordem em que aparecem.
+A `part` begins with **one** primitive and continues with modifiers. Parts
+enter the model in the order they appear.
 
-## Cabeçalho
+## Header
 
-| Instrução | Efeito |
+| Instruction | Effect |
 | --- | --- |
-| `meta title "texto"` | Título do modelo |
-| `meta note "texto"` | Nota; pode repetir |
-| `meta expect <dim> <min> <max>` | Contrato numérico em metros. `dim` é `width`, `height` ou `depth` (ou `x`, `y`, `z`). O relatório compara com o medido e o processo sai com código 1 se falhar |
-| `palette <nome> #RRGGBB` | Nomeia uma cor. Qualquer `color=` aceita o nome ou o hexadecimal direto |
+| `meta title "text"` | Model title |
+| `meta note "text"` | A note; may repeat |
+| `meta expect <dim> <min> <max>` | A numeric contract in metres. `dim` is `width`, `height` or `depth` (or `x`, `y`, `z`). The report compares it against the measurement and the process exits with code 1 on failure |
+| `palette <name> #RRGGBB` | Names a colour. Any `color=` accepts the name or the hex directly |
 
-## Primitivas
+## Primitives
 
-Toda primitiva nasce **centrada na origem**. Apoiar é a operação `ground`.
+Every primitive is born **centred at the origin**. Resting on the ground is the
+`ground` operation.
 
-| Instrução | Parâmetros (padrão) |
+| Instruction | Parameters (defaults) |
 | --- | --- |
 | `cube` | `w=1 h=1 d=1` |
 | `plane` | `w=1 d=1` |
@@ -63,75 +63,76 @@ Toda primitiva nasce **centrada na origem**. Apoiar é a operação `ground`.
 | `cylinder` | `r=0.5 h=1 seg=32` |
 | `cone` | `r=0.5 h=1 seg=32` |
 | `frustum` | `r0=0.5 r1=0.3 h=1 seg=32` |
-| `capsule` | `r=0.2 h=0.5 seg=24 rings=8` — altura total é `h + 2r` |
+| `capsule` | `r=0.2 h=0.5 seg=24 rings=8` — total height is `h + 2r` |
 | `torus` | `major=0.5 minor=0.15 seg=32 sides=12` |
-| `lathe raio,altura ...` | `seg=32 cap=true` — perfil revolvido em Y, dois pontos no mínimo |
-| `tube x,y,z ...` | `r=0.05 sides=12` — dois pontos no mínimo |
-| `roof` | `w=1 d=1 h=0.6 curve=2 lift=0.12 flare=0.1 tip=4 along=6 rings=5` — telhado de quatro águas com **beiral virado** |
+| `lathe radius,height ...` | `seg=32 cap=true` — a profile revolved around Y, two points minimum |
+| `tube x,y,z ...` | `r=0.05 sides=12` — two points minimum |
+| `roof` | `w=1 d=1 h=0.6 curve=2 lift=0.12 flare=0.1 tip=4 along=6 rings=5` — a hip roof with **upturned eaves** |
 
-O `lathe` de quatro lados dá a pirâmide de perfil côncavo, mas superfície de
-revolução tem o mesmo perfil em toda volta — e o beiral virado é exatamente a
-diferença entre a quina e o meio do lado. `lift` levanta a quina, `flare` a
-avança para fora, e `tip` diz o quanto isso fica concentrado na ponta: a dois o
-lado inteiro sobe e o telhado lê como pano caído.
+A four-sided `lathe` gives a pyramid with a concave profile, but a surface of
+revolution has the same profile all the way around — and an upturned eave is
+precisely the difference between the corner and the middle of a side. `lift`
+raises the corner, `flare` pushes it outward, and `tip` says how concentrated
+that is at the corner: at two, the whole side rises and the roof reads as
+draped cloth.
 
-Todas aceitam `color=`. **Parâmetro desconhecido é erro**, não aviso: um `segs=`
-escrito em vez de `seg=` e ignorado em silêncio deixaria o modelo diferente do
-que o autor leu.
+All of them accept `color=`. **An unknown parameter is an error**, not a
+warning: a `segs=` written instead of `seg=` and ignored silently would leave
+the model different from what the author read.
 
-## Modificadores
+## Modifiers
 
-| Instrução | Efeito |
+| Instruction | Effect |
 | --- | --- |
-| `move x y z` | Translada |
-| `scale s` ou `scale x y z` | Escala; normais usam a inversa transposta |
-| `rotate <eixo> <graus>` | Rotação; `about x,y,z` gira em torno de um ponto |
-| `mirror <eixo>` | Reflete (inverte o sentido das faces automaticamente) |
-| `material <slot>` | Slot de material; partes com o mesmo slot compartilham o material no glTF |
-| `paint <cor>` | Pinta todos os vértices |
-| `paint <cor> where <região>` | Pinta só os vértices na região |
-| `drop where <região>` | Remove os triângulos cujo centróide cai na região |
-| `ground` / `center` / `standing` | Apoia em y=0 / centra na origem / centra em X,Z e apoia |
-| `flip` / `outward` | Inverte o sentido / orienta para fora |
-| `weld [tol]` | Solda vértices coincidentes |
-| `flat` / `smooth [graus]` | Normais planas / suaves com limite de quina (45 por padrão) |
-| `pivot x,y,z [parent <nome>]` | Ponto de articulação e pai, para hierarquia rígida |
-| `displace amp= freq= ...` | Desloca vértice por ruído: pedra, casca, veio |
-| `array radial n=` / `array line n=` | Repete a peça em roda ou ao longo de uma direção |
+| `move x y z` | Translates |
+| `scale s` or `scale x y z` | Scales; normals use the inverse transpose |
+| `rotate <axis> <degrees>` | Rotation; `about x,y,z` rotates around a point |
+| `mirror <axis>` | Reflects (flips face winding automatically) |
+| `material <slot>` | Material slot; parts with the same slot share the material in glTF |
+| `paint <colour>` | Paints every vertex |
+| `paint <colour> where <region>` | Paints only the vertices inside the region |
+| `drop where <region>` | Removes triangles whose centroid falls in the region |
+| `ground` / `center` / `standing` | Rests at y=0 / centres at the origin / centres in X,Z and rests |
+| `flip` / `outward` | Flips winding / orients outward |
+| `weld [tol]` | Welds coincident vertices |
+| `flat` / `smooth [degrees]` | Flat normals / smooth with a crease limit (45 by default) |
+| `pivot x,y,z [parent <name>]` | Pivot point and parent, for rigid hierarchy |
+| `displace amp= freq= ...` | Displaces vertices by noise: rock, bark, grain |
+| `array radial n=` / `array line n=` | Repeats the part in a ring or along a direction |
 
-### `displace`: a variação que primitiva nenhuma tem
+### `displace`: the variation no primitive has
 
-Uma esfera é uma esfera; uma esfera deslocada por ruído é um matacão.
+A sphere is a sphere; a sphere displaced by noise is a boulder.
 
 ```gbx
-part pedra
-  icosphere r=0.42 sub=1 color=rocha
+part rock
+  icosphere r=0.42 sub=1 color=stone
   displace amp=0.1 freq=1.9 oct=3 seed=6 bias=0.25 along=radial
   flat
 ```
 
-`along` escolhe a direção: `normal` (o caso geral), `radial` (para fora do
-centro — melhor em casca fina e matacão) ou um eixo (`x`, `y`, `z`), para onda
-no chão e veio na parede. `bias` empurra o ruído para um lado: positivo só
-levanta, que é o que pedra quer, porque pedra é feita de bossa e não de
-cratera.
+`along` picks the direction: `normal` (the general case), `radial` (outward
+from the centre — better on thin shells and boulders) or an axis (`x`, `y`,
+`z`), for waves on a floor and grain on a wall. `bias` pushes the noise to one
+side: positive only raises, which is what rock wants, because rock is made of
+bosses and not craters.
 
-**Vértice coincidente anda junto.** Malha de face viva guarda vários vértices
-na mesma posição, cada um com sua normal; deslocar cada um pela própria normal
-abriria a malha em todas as quinas. Aqui a direção é decidida por POSIÇÃO, uma
-só por lugar — é o mesmo cuidado que a pesagem do esqueleto precisou, pela
-mesma causa.
+**Coincident vertices move together.** A flat-shaded mesh keeps several
+vertices at the same position, each with its own normal; displacing each by its
+own normal would open the mesh at every hard edge. Here the direction is
+decided by POSITION, one per place — the same care the skinning needed, for
+the same reason.
 
-O relatório traz `move_vs_edge`, o deslocamento máximo sobre a aresta mediana.
-Acima de uns **0,7** a superfície começa a dobrar sobre si mesma: o
-deslocamento passou a ser maior que o detalhe que a malha consegue
-representar. O remédio é malha mais fina ou amplitude menor, e o número diz
-qual dos dois está faltando.
+The report carries `move_vs_edge`, the maximum displacement over the median
+edge. Above roughly **0.7** the surface starts folding onto itself: the
+displacement has become larger than the detail the mesh can represent. The cure
+is a finer mesh or a smaller amplitude, and the number says which one is
+missing.
 
-### `array`: um verticilo a partir de uma folha
+### `array`: a whorl from a single leaf
 
 ```gbx
-sweep franja hidden color=folha
+sweep frond hidden color=leaf
   profile ribbon 0.09
   at 0,0,0
   at 0.52,-0.04,0
@@ -141,268 +142,274 @@ sweep franja hidden color=folha
   array line n=9 step=0,0.145,0 scale=0.12 twist=230
 ```
 
-Duas linhas: a primeira faz um verticilo de catorze franjas, a segunda empilha
-nove verticilos subindo. `scale` é a escala da ÚLTIMA cópia e a rampa
-interpola — **sem ela nove camadas empilhadas são um cilindro de folhas, não
-um pinheiro**. `start` desencontra os verticilos entre si.
+Two lines: the first makes a whorl of fourteen fronds, the second stacks nine
+whorls going up. `scale` is the scale of the LAST copy and the ramp
+interpolates — **without it, nine stacked layers are a cylinder of leaves, not
+a pine tree**. `start` offsets the whorls against each other.
 
-**A peça é construída ao longo do RAIO**, e o raio é o primeiro eixo que não é
-o de rotação: com `axis=y` a peça aponta para +X, com `axis=x` para +Y, com
-`axis=z` para +X. `tilt` negativo sempre a deita contra o eixo.
+**The part is built along the RADIUS**, and the radius is the first axis that
+is not the rotation axis: with `axis=y` the part points to +X, with `axis=x`
+to +Y, with `axis=z` to +X. A negative `tilt` always lays it back against the
+axis.
 
-Essa convenção está escrita porque a primeira versão não a tinha: o
-perpendicular saía de uma fórmula genérica, com `axis=y` o raio caía em −Z, a
-peça construída em +X ficava **em cima** do eixo de inclinação e `tilt` não
-fazia absolutamente nada. O render não denunciou, porque a queda que eu via
-vinha da curva da própria folha.
+That convention is written down because the first version did not have it: the
+perpendicular came from a generic formula, with `axis=y` the radius landed on
+−Z, the part built along +X sat **on top of** the tilt axis, and `tilt` did
+absolutely nothing. The render did not give it away, because the droop I was
+seeing came from the leaf's own curve.
 
-`array` não substitui `scatter`: espalhamento pousa por raio sobre um alvo, o
-que é colocação no chão. `array` repete a própria peça, sem alvo.
+`array` does not replace `scatter`: scattering lands copies on a target by
+raycast, which is placement on the ground. `array` repeats the part itself,
+with no target.
 
-### `hidden`: o `prop` dos blocos geradores
+### `hidden`: the `prop` of generator blocks
 
 ```gbx
-sweep franja hidden color=folha
+sweep frond hidden color=leaf
 ```
 
-`field`, `voxel`, `terrain`, `sweep`, `plant`, `cloth`, `tiles` e `city` criam
-peça que entra no modelo. Quando a peça é só matéria-prima — uma franja que
-vira copa, um perfil que vira tronco — `hidden` a mantém fora do modelo sem
-tirá-la do alcance pelo nome. É o que `prop` é para `part`.
+`field`, `voxel`, `terrain`, `sweep`, `plant`, `cloth`, `tiles`, `city` and
+`body` create a part that enters the model. When the part is only raw material
+— a frond that becomes a canopy, a profile that becomes a trunk — `hidden`
+keeps it out of the model without putting it out of reach by name. It is what
+`prop` is to `part`.
 
-Sem isso a franja aparece **duas vezes**: dentro da copa e sozinha na origem.
+Without it the frond appears **twice**: inside the canopy and alone at the
+origin.
 
-## Regiões
+## Regions
 
-Máscara de posição, usada por `paint ... where` e `drop where`. É **dado**, não
-closure: por isso entra no hash, vai para o cache, aparece no `.gbxg` e pode ser
-descrita no relatório.
+A position mask, used by `paint ... where` and `drop where`. It is **data**,
+not a closure: that is why it enters the hash, goes into the cache, appears in
+the `.gbxg` and can be described in a report.
 
-| Forma | Escrita |
+| Shape | Written as |
 | --- | --- |
-| tudo | `all` |
-| esfera | `sphere x,y,z raio` |
-| elipsoide | `ellipsoid x,y,z rx,ry,rz` |
-| caixa | `box x,y,z x,y,z` |
-| fatia | `slab <eixo> min max` |
-| semiespaço | `above <eixo> valor` / `below <eixo> valor` |
-| cilindro infinito | `cylinder <eixo> x,y,z raio` |
+| everything | `all` |
+| sphere | `sphere x,y,z radius` |
+| ellipsoid | `ellipsoid x,y,z rx,ry,rz` |
+| box | `box x,y,z x,y,z` |
+| slab | `slab <axis> min max` |
+| half-space | `above <axis> value` / `below <axis> value` |
+| infinite cylinder | `cylinder <axis> x,y,z radius` |
 
-Combinadores: `and`, `or`, `not` e parênteses. `or` liga mais fraco que `and`,
-então `a and b or c` é `(a and b) or c`. Cantos trocados em `box` e `slab` são
-normalizados, porque uma caixa vazia não pinta nada e não avisa.
+Combinators: `and`, `or`, `not` and parentheses. `or` binds more weakly than
+`and`, so `a and b or c` is `(a and b) or c`. Swapped corners in `box` and
+`slab` are normalized, because an empty box paints nothing and says nothing.
 
-## Blocos `field`: corpo orgânico
+## `field` blocks: organic bodies
 
-Um campo de distância é a forma de fazer um corpo que é **uma malha fundida**.
-Esferas e cápsulas encostadas umas nas outras deixam costura visível em cada
-junta; no campo, `blend` cola tudo num volume só.
+A distance field is how you make a body that is **one fused mesh**. Spheres and
+capsules touching each other leave a visible seam at every joint; in a field,
+`blend` glues everything into a single volume.
 
 ```gbx
-field corpo res=0.012 blend=0.035
-  ellipsoid 0,1.05,0      0.17,0.26,0.12   color=pano
-  capsule   0,1.44,0 0,1.52,0      0.055   color=pele
-  tapered   0.19,1.38,0 0.33,1.05,0.02  0.058 0.045  color=pele
+field body res=0.012 blend=0.035
+  ellipsoid 0,1.05,0      0.17,0.26,0.12   color=cloth
+  capsule   0,1.44,0 0,1.52,0      0.055   color=skin
+  tapered   0.19,1.38,0 0.33,1.05,0.02  0.058 0.045  color=skin
   cut sphere 0,1.5,0.2 0.05
   shell 0.01
 smooth 55
 ```
 
-| Parâmetro de `field` | Padrão | Efeito |
+| `field` parameter | Default | Effect |
 | --- | --- | --- |
-| `res` | 0.012 | Tamanho da célula em metros |
-| `blend` | 0 | Raio de fusão. **0,03 a 0,05 deixa pescoço e cintura visíveis; acima de 0,06 tudo derrete num volume só.** Zero é união dura |
-| `sharp` | true | Posiciona o vértice por mínimos quadrados sobre as normais, preservando quina viva |
-| `block` | 8 | Células por aresta de bloco de poda. Só estratégia: não muda a malha |
+| `res` | 0.012 | Cell size in metres |
+| `blend` | 0 | Blend radius. **0.03 to 0.05 keeps neck and waist visible; above 0.06 everything melts into one volume.** Zero is a hard union |
+| `sharp` | true | Places the vertex by least squares over the normals, preserving hard edges |
+| `block` | 8 | Cells per pruning-block edge. Strategy only: it does not change the mesh |
 
-Formas, acumuladas da esquerda para a direita:
+Shapes, accumulated left to right:
 
-| Forma | Escrita |
+| Shape | Written as |
 | --- | --- |
-| esfera | `sphere x,y,z r` |
-| elipsoide | `ellipsoid x,y,z rx,ry,rz` |
-| caixa | `cube x,y,z hx,hy,hz [round=]` |
-| cápsula | `capsule ax,ay,az bx,by,bz r` |
-| cápsula que afina | `tapered ax,ay,az bx,by,bz ra rb` |
-| tronco de cone | `cone x,y,z r0 r1 h` |
-| toro | `torus x,y,z major minor` |
-| semiespaço | `below_y valor` |
+| sphere | `sphere x,y,z r` |
+| ellipsoid | `ellipsoid x,y,z rx,ry,rz` |
+| box | `cube x,y,z hx,hy,hz [round=]` |
+| capsule | `capsule ax,ay,az bx,by,bz r` |
+| tapering capsule | `tapered ax,ay,az bx,by,bz ra rb` |
+| truncated cone | `cone x,y,z r0 r1 h` |
+| torus | `torus x,y,z major minor` |
+| half-space | `below_y value` |
 
-Prefixos e operações unárias:
+Prefixes and unary operations:
 
-- `cut <forma>` subtrai; `isect <forma>` interseciona.
-- `shell <t>` troca o sólido por uma casca de espessura `2t`.
-- `offset <d>` dilata (`d > 0`) ou corrói (`d < 0`).
+- `cut <shape>` subtracts; `isect <shape>` intersects.
+- `shell <t>` replaces the solid with a shell of thickness `2t`.
+- `offset <d>` dilates (`d > 0`) or erodes (`d < 0`).
 
-`color=` em cada forma pinta a região dela: cada vértice recebe a cor da
-primitiva mais próxima. O bloco termina na primeira linha que é um modificador
-de malha — `smooth 55` acima já está operando sobre a malha pronta.
+`color=` on each shape paints its region: every vertex takes the colour of the
+nearest primitive. The block ends at the first line that is a mesh modifier —
+the `smooth 55` above is already operating on the finished mesh.
 
-## Blocos `voxel`: estilo blocado
+## `voxel` blocks: blocky style
 
-Não é um campo em resolução grossa. O malhador de voxel emite só as faces de
-fronteira, com as quinas exatamente nos cantos da célula; um campo em célula
-grande sairia chanfrado, nunca quadrado.
+This is not a field at coarse resolution. The voxel mesher emits only boundary
+faces, with the corners exactly at the cell corners; a field with large cells
+would come out chamfered, never square.
 
 ```gbx
-voxel boneco cell=0.0625 anchor=standing greedy=false
+voxel doll cell=0.0625 anchor=standing greedy=false
   pal b #4A3528
   pal c #33406B
   layer ........ ..bbbb.. ..bbbb.. ........
   layer ........ ..cccc.. ..cccc.. ........
 ```
 
-Uma camada por andar, **de baixo para cima**. Dentro da camada, uma linha por
-fatia em Z, **de trás (−Z) para a frente (+Z)**. Cada caractere é uma célula em
-X. `.` e espaço são vazio. `row <texto>` acrescenta uma fatia à última camada,
-para quem prefere uma linha por fatia.
+One layer per storey, **bottom to top**. Inside a layer, one line per Z slice,
+**back (−Z) to front (+Z)**. Each character is a cell in X. `.` and space are
+empty. `row <text>` appends a slice to the last layer, for those who prefer one
+line per slice.
 
-| Parâmetro | Padrão | Efeito |
+| Parameter | Default | Effect |
 | --- | --- | --- |
-| `cell` | 0.0625 | Tamanho da célula em metros |
-| `anchor` | standing | `standing` centra em X,Z e apoia em y=0; `center`; `corner` |
-| `greedy` | false | Funde faces coplanares da mesma cor |
+| `cell` | 0.0625 | Cell size in metres |
+| `anchor` | standing | `standing` centres in X,Z and rests at y=0; `center`; `corner` |
+| `greedy` | false | Merges coplanar faces of the same colour |
 
-**Sobre `greedy`:** corta os triângulos para uma fração, e **cria junta em T** —
-a malha passa a contar arestas abertas, porque um retângulo grande encosta no
-meio da aresta de um pequeno. Serve para render e exportação; não serve quando a
-malha precisa ser estanque. A contagem de topologia mostra isso em vez de
-esconder.
+**About `greedy`:** it cuts triangles to a fraction, and **creates T-junctions**
+— the mesh starts counting open edges, because a large rectangle meets the
+middle of a small one's edge. It is fine for rendering and export; it is not
+fine when the mesh must be watertight. The topology count shows this instead of
+hiding it.
 
-Regras de ofício do formato, que o motor não impõe mas o resultado cobra:
+Craft rules of the format, which the engine does not enforce but the result
+demands:
 
-- Separe volumes vizinhos por **cor**, não por espaço: tronco e manga da mesma
-  cor e da mesma largura leem como um bloco único.
-- Uma célula é o menor detalhe possível. Olho, boca e fivela ocupam uma célula.
-- Grade pequena: 8 a 16 células de largura já dá um personagem.
+- Separate neighbouring volumes by **colour**, not by space: a torso and a
+  sleeve of the same colour and width read as one block.
+- A cell is the smallest possible detail. An eye, a mouth and a buckle each
+  occupy one cell.
+- Small grids: 8 to 16 cells wide already gives you a character.
 
-## Blocos `terrain`: relevo
+## `terrain` blocks: relief
 
-A primeira ilha deste motor era um disco perfeitamente plano, e isso não era
-estilo — era falta de ferramenta. A altura de cada ponto é uma **pilha de
-camadas** aplicadas em ordem.
+This engine's first island was a perfectly flat disc, and that was not style —
+it was a missing tool. Each point's height is a **stack of layers** applied in
+order.
 
 ```gbx
-terrain ilha w=92 d=92 res=0.62 seed=7 color=grama
-  add 1.4 disc 0,0 40.5 4          // patamar largo
-  add 4.0 disc 0,0 32 25           // morro central
+terrain island w=92 d=92 res=0.62 seed=7 color=grass
+  add 1.4 disc 0,0 40.5 4          // wide shelf
+  add 4.0 disc 0,0 32 25           // central hill
   noise amp=1.25 freq=0.030 oct=4
   noise amp=0.48 freq=0.092 oct=3 ridged
-  scale 0 not disc 0,0 41.5 3.2    // cai a zero na borda
-  flatten auto disc 0,2 15 7       // platô do templo
+  scale 0 not disc 0,0 41.5 3.2    // falls to zero at the rim
+  flatten auto disc 0,2 15 7       // temple plateau
   clip disc 0,0 42 0
   skirt -4.6
-  tint areia below 0.30
-  tint rocha slope 34 90
+  tint sand below 0.30
+  tint rock slope 34 90
 ```
 
-| Camada | Efeito |
+| Layer | Effect |
 | --- | --- |
-| `add <h> <máscara>` | Soma altura. Com disco de borda macia, **o peso é o perfil do morro** |
-| `noise amp= freq= oct= gain= lac= damp= ridge= warp= warpfreq= [ridged\|eroded] <máscara>` | Soma ruído fractal, centrado em zero |
-| `scale <f> <máscara>` | Multiplica o acumulado. Com fator 0 é a queda que leva a borda ao mar |
-| `flatten <h>\|auto <máscara>` | Platô. `auto` mede a cota que já existe no centro |
-| `terrace <degrau>` | Corta a altura em patamares |
-| `erode droplets= seed= steps= radius= rate= deposit= maxcut= ...` | **Erosão hidráulica.** Daqui para baixo o terreno é uma grade |
-| `clip <máscara>` | Célula com peso abaixo de meio é descartada |
-| `skirt <h>` | Parede vertical da borda recortada até essa altura |
-| `tint <cor> [below h] [above h] [slope a b] [where <máscara>]` | Regra de cor; valem em ordem, a última que casa vence |
+| `add <h> <mask>` | Adds height. With a soft-edged disc, **the weight is the hill's profile** |
+| `noise amp= freq= oct= gain= lac= damp= ridge= warp= warpfreq= [ridged\|eroded] <mask>` | Adds fractal noise, centred at zero |
+| `scale <f> <mask>` | Multiplies the accumulated height. With factor 0 it is the falloff that takes the rim to sea level |
+| `flatten <h>\|auto <mask>` | Plateau. `auto` measures the elevation already there at the centre |
+| `terrace <step>` | Cuts the height into steps |
+| `erode droplets= seed= steps= radius= rate= deposit= maxcut= ...` | **Hydraulic erosion.** From here down the terrain is a grid |
+| `clip <mask>` | A cell with weight below one half is discarded |
+| `skirt <h>` | A vertical wall from the clipped edge down to that height |
+| `tint <colour> [below h] [above h] [slope a b] [where <mask>]` | A colour rule; they apply in order, last match wins |
 
-### As três formas de ruído
+### The three noise shapes
 
-| Palavra | O que dá |
+| Word | What it gives |
 | --- | --- |
-| (nenhuma) | fBm comum: colina redonda e isótropa |
-| `ridged` | Cristas, com o detalhe concentrado nelas (`ridge=` controla quanto) |
-| `eroded` | fBm amortecido pela própria inclinação: crista limpa, encosta lisa |
+| (none) | plain fBm: round, isotropic hills |
+| `ridged` | Ridges, with detail concentrated on them (`ridge=` controls how much) |
+| `eroded` | fBm damped by its own slope: clean ridge, smooth hillside |
 
-`warp=` distorce o ponto de amostragem com outro ruído. Colina de fBm puro não
-tem direção e lê como cobertor amassado; distorcida, a crista torce.
+`warp=` distorts the sampling point with another noise. A pure-fBm hill has no
+direction and reads as a crumpled blanket; warped, the ridge twists.
 
-**`eroded` não é erosão.** É uma função de (x,z) que imita o resultado visual.
-Não move material, não cava vale com fundo e não tem rio. A faixa de saída dele
-é mais estreita que a do fBm comum, então `amp` precisa ser maior.
+**`eroded` is not erosion.** It is a function of (x,z) that imitates the visual
+result. It moves no material, carves no valley with a floor, and has no river.
+Its output range is narrower than plain fBm's, so `amp` has to be larger.
 
-### `erode`: a camada que muda o regime
+### `erode`: the layer that changes the regime
 
-Tudo o mais é função pura de (x,z) — pode-se perguntar a altura de qualquer
-ponto a qualquer hora. Erosão não: ela **move material**, e onde ele para
-depende do caminho que a água fez. Quando ela entra, o terreno passa a ser
-calculado sobre uma grade, e a normal sai da grade em vez da derivada.
+Everything else is a pure function of (x,z) — you can ask the height of any
+point at any time. Erosion is not: it **moves material**, and where that
+material stops depends on the path the water took. When it enters, the terrain
+starts being computed on a grid, and the normal comes from the grid instead of
+from the analytic derivative.
 
 ```gbx
   erode droplets=34000 seed=3 steps=38 radius=3 rate=0.11 deposit=0.25 maxcut=0.10
 ```
 
-As gotículas correm **em sequência**, uma lendo o que a anterior escreveu. Em
-paralelo o resultado dependeria da ordem de chegada, e um terreno que muda a
-cada execução não serve ao cache por conteúdo.
+Droplets run **in sequence**, each reading what the previous one wrote. In
+parallel the result would depend on arrival order, and a terrain that changes
+on every run is no use to a content-addressed cache.
 
-A altura é **normalizada para [0,1] antes de erodir**. Os parâmetros clássicos
-pressupõem isso; em metros, com célula de meio metro, o declive por célula fica
-cem vezes maior que o previsto, a capacidade explode e a erosão cava
-estalactites.
+The height is **normalized to [0,1] before eroding**. The classic parameters
+assume that; in metres, with a half-metre cell, the slope per cell is a hundred
+times larger than expected, capacity explodes, and erosion carves stalactites.
 
-`maxcut` trava o quanto um ponto pode baixar, como fração do relevo. O
-relatório traz `clamped_fraction`: se passar de poucos por cento, a trava
-deixou de ser rede de segurança e virou a forma do terreno.
+`maxcut` clamps how far a point may drop, as a fraction of the relief. The
+report carries `clamped_fraction`: past a few percent, the clamp has stopped
+being a safety net and become the terrain's shape.
 
-**Erosão precisa de relevo para trabalhar.** Numa ilha de seis metros ela
-basicamente achata; o que ela dá — canal de drenagem, divisor, sedimento no pé
-da encosta — só aparece onde há montanha. Veja `models/montanha.gbx`.
+**Erosion needs relief to work with.** On a six-metre island it basically
+flattens; what it gives — drainage channels, divides, sediment at the foot of a
+slope — only shows up where there is a mountain. See `models/montanha.gbx`.
 
-**`flatten auto` existe porque altura absoluta não funciona.** Quem põe um
-templo num morro não sabe de cabeça a cota do morro — ela sai do ruído e muda
-quando a semente muda. Escrever um número ali produz uma cratera quando o
-chute erra para baixo.
+**`flatten auto` exists because absolute height does not work.** Whoever puts a
+temple on a hill does not know the hill's elevation by heart — it comes from
+the noise and changes with the seed. Writing a number there produces a crater
+when the guess is low.
 
-### Máscaras não são regiões
+### Masks are not regions
 
-| Forma | Escrita |
+| Shape | Written as |
 | --- | --- |
-| tudo | `all` |
-| disco | `disc x,z raio macio` |
-| anel | `ring x,z interno externo macio` |
-| retângulo | `rect x0,z0 x1,z1 macio` |
+| everything | `all` |
+| disc | `disc x,z radius soft` |
+| ring | `ring x,z inner outer soft` |
+| rectangle | `rect x0,z0 x1,z1 soft` |
 
-Com `not`, `and`, `or`; `or` liga mais fraco que `and`.
+With `not`, `and`, `or`; `or` binds more weakly than `and`.
 
-Uma **região** responde sim ou não; uma **máscara** responde quanto, de 0 a 1.
-Para terreno isso é a diferença entre um platô e um degrau: achatar o chão sob
-um templo com teste binário cria uma parede vertical na borda do círculo. Por
-isso o `macio` é obrigatório em toda forma — deixá-lo opcional convidaria a
-esquecê-lo justo onde ele importa.
+A **region** answers yes or no; a **mask** answers how much, from 0 to 1. For
+terrain that is the difference between a plateau and a step: flattening the
+ground under a temple with a binary test creates a vertical wall at the
+circle's border. That is why `soft` is required on every shape — making it
+optional would invite forgetting it exactly where it matters.
 
-**O que um campo de altura não faz:** caverna, arco, balanço. Ele é uma função
-de (x,z), e dizer isso é melhor que descobrir depois.
+**What a height field does not do:** caves, arches, overhangs. It is a function
+of (x,z), and saying so is better than finding out later.
 
-## Peças compostas e espalhamento
+## Composed parts and scattering
 
-`.gbx` não tem laço, e um mundo tem trezentas árvores. Escrever trezentas
-linhas de `copy` daria um arquivo que ninguém lê nem edita, e esconderia que o
-motor não sabia povoar uma superfície.
+`.gbx` has no loops, and a world has three hundred trees. Writing three hundred
+`copy` lines would give a file nobody reads or edits, and would hide the fact
+that the engine did not know how to populate a surface.
 
-| Instrução | Efeito |
+| Instruction | Effect |
 | --- | --- |
-| `prop <nome>` | Abre uma parte que **não entra no modelo**: existe só para ser espalhada |
-| `prop <nome> from a b c` | O mesmo, juntando partes já escritas numa peça composta |
-| `group <nome> from a b c` | Junta partes numa só, e esta **entra** no modelo |
-| `scatter <nome> from <peça> on <alvo>` | Abre um bloco de espalhamento |
-| `place <nome> from <peça> on <alvo>` | O mesmo bloco, com os pontos escolhidos à mão (`at x,z [giro]`) |
+| `prop <name>` | Opens a part that **does not enter the model**: it exists only to be scattered |
+| `prop <name> from a b c` | The same, joining already-written parts into a composed piece |
+| `group <name> from a b c` | Joins parts into one, and this one **does** enter the model |
+| `scatter <name> from <piece> on <target>` | Opens a scattering block |
+| `place <name> from <piece> on <target>` | The same block, with points chosen by hand (`at x,z [yaw]`) |
 
-Árvore é tronco mais copa, e `part` começa por **uma** primitiva — por isso a
-peça composta existe. O espalhamento recebe um nó, não uma lista.
+A tree is a trunk plus a canopy, and `part` begins with **one** primitive —
+that is why the composed piece exists. Scattering takes a node, not a list.
 
 ```gbx
-prop pin_tronco
-  cylinder r=0.17 h=1.1 seg=6 color=tronco
+prop pine_trunk
+  cylinder r=0.17 h=1.1 seg=6 color=trunk
   move 0 0.55 0
-prop pin_copa
-  cone r=1.45 h=1.9 seg=7 color=pinho
+prop pine_canopy
+  cone r=1.45 h=1.9 seg=7 color=pine
   move 0 1.75 0
-prop pinheiro from pin_tronco pin_copa
+prop pine from pine_trunk pine_canopy
 
-scatter mata from pinheiro on ilha
+scatter forest from pine on island
   count 78
   seed 11
   spacing 3.3
@@ -413,73 +420,72 @@ scatter mata from pinheiro on ilha
   area cylinder y 0,0,0 38 and not cylinder y 0,0,0 10
 ```
 
-| Parâmetro | Padrão | Efeito |
+| Parameter | Default | Effect |
 | --- | --- | --- |
-| `count` | 50 | Quantas cópias se quer. O relatório diz quantas couberam |
-| `seed` | 1 | Mesma semente, mesmo mundo, sempre |
-| `spacing` | 0 | Distância mínima entre centros, em metros |
-| `size a b` | 1 1 | Faixa de escala por cópia |
-| `yaw` | ligado | Giro aleatório em torno de Y |
-| `sink` | 0 | Quanto afundar a peça, para a base não flutuar |
-| `slope` | 90 | Inclinação máxima do chão que aceita a peça, em graus |
-| `tilt` | 0 | Inclinação aleatória da peça, em graus |
-| `area` | tudo | Recorte, testado no ponto onde a peça **pousou** |
-| `at x,z [giro]` | — | Ponto escolhido. Uma linha por ponto; com eles, não há sorteio |
+| `count` | 50 | How many copies you want. The report says how many fit |
+| `seed` | 1 | Same seed, same world, always |
+| `spacing` | 0 | Minimum distance between centres, in metres |
+| `size a b` | 1 1 | Scale range per copy |
+| `yaw` | on | Random rotation around Y |
+| `sink` | 0 | How far to sink the piece, so the base does not float |
+| `slope` | 90 | Maximum ground slope that accepts the piece, in degrees |
+| `tilt` | 0 | Random tilt of the piece, in degrees |
+| `area` | everything | A clip, tested at the point where the piece **landed** |
+| `at x,z [yaw]` | — | A chosen point. One line per point; with them there is no sampling |
 
-Num terreno com relevo, `place` não é conveniência: a cota sai do ruído e muda
-com a semente, então escrever a altura de um templo à mão é um número que para
-de valer na primeira mexida.
+On terrain with relief, `place` is not a convenience: the elevation comes from
+the noise and changes with the seed, so writing a temple's height by hand is a
+number that stops being true at the first adjustment.
 
-Cada cópia é **pousada por raio vertical** no alvo e herda dali a altura e a
-inclinação do chão — por isso a entrada são duas malhas e não uma lista de
-coordenadas.
+Every copy is **landed by a vertical ray** on the target and inherits the
+ground's height and slope from there — which is why the input is two meshes and
+not a list of coordinates.
 
-**O que ele não faz, e o relatório não esconde:** não evita que duas peças se
-cruzem (só mantém a distância entre os CENTROS), não sabe o que é um caminho
-(quem quer árvore fora da trilha recorta a área), e dois espalhamentos
-diferentes não enxergam um ao outro. E ele joga dardo: pedir 120 pinheiros com
-distância mínima de 3,3 m numa área que comporta 80 rende 80. O relatório traz
-`asked`, `placed` e `complete` para cada um — pedir o que não cabe e o motor
-calar seria o defeito.
+**What it does not do, and the report does not hide:** it does not stop two
+pieces from crossing (it only keeps distance between CENTRES), it does not know
+what a path is (if you want trees off the trail, clip the area), and two
+different scatters cannot see each other. And it throws darts: asking for 120
+pines with a 3.3 m minimum spacing in an area that holds 80 yields 80. The
+report carries `asked`, `placed` and `complete` for each one — asking for what
+does not fit and having the engine stay quiet would be the defect.
 
-## Blocos `sweep`: varrer um perfil por um caminho
+## `sweep` blocks: sweeping a profile along a path
 
-Varredura é como se fazem corda, cano, tronco, corrimão, trilho e tentáculo:
-uma forma plana percorre uma curva e deixa a casca atrás de si.
+Sweeping is how you make rope, pipe, trunk, handrail, rail and tentacle: a flat
+shape travels along a curve and leaves a skin behind it.
 
 ```gbx
-sweep corda color=fibra
-  profile circle 8 r=0.03
-  to 0,0,0
-  to 0.4,0.9,0.2
-  to 1.1,1.2,-0.3
+sweep rope color=fibre
+  profile circle 0.03 8
+  at 0,0,0
+  at 0.4,0.9,0.2
+  at 1.1,1.2,-0.3
   smooth 12
   scale 1 0.6
   twist 180
   caps true
 ```
 
-`to` acrescenta um ponto do caminho; `smooth n` interpola entre eles com uma
-Catmull-Rom centrípeta, que é a variante que não dá laço em curva fechada.
-`profile` aceita `circle`, `polygon`, `star` e `ribbon`. `scale a b` afina do
-começo ao fim, `twist` gira o perfil ao longo do caminho, `close` fecha o
-caminho em anel.
+`at` adds a path point; `smooth n` interpolates between them with a centripetal
+Catmull-Rom, the variant that does not loop on a tight curve. `profile` accepts
+`circle`, `polygon`, `star` and `ribbon`, and its parameters are **positional**:
+`circle <radius> <sides>`. `scale a b` tapers from start to end, `twist` rotates
+the profile along the path, `close` closes the path into a ring.
 
-O referencial é transportado paralelamente ponto a ponto, não recalculado por
-produto vetorial com um eixo fixo: um caminho que suba na vertical não tem
-referencial degenerado, e o perfil não dá um giro súbito no meio da curva.
+The frame is parallel-transported point by point, not recomputed by a cross
+product with a fixed axis: a path that rises vertically has no degenerate
+frame, and the profile does not snap halfway along the curve.
 
-`loft` costura perfis diferentes em vez de repetir um só, e serve para uma
-seção que muda de forma, não só de tamanho.
+`loft` stitches different profiles instead of repeating one, which is for a
+section that changes shape, not only size.
 
-## Blocos `plant`: gramática que vira galho
+## `plant` blocks: a grammar that becomes branches
 
-Uma L-system reescreve uma palavra repetidas vezes e uma tartaruga 3D anda
-sobre o resultado. É a forma barata de ter uma árvore que não é a mesma
-árvore.
+An L-system rewrites a word repeatedly and a 3D turtle walks over the result.
+It is the cheap way to have a tree that is not the same tree.
 
 ```gbx
-plant arvore seed=4 color=casca
+plant tree seed=4 color=bark
   axiom A
   rule A -> !F[&>B]/////[&>B]///////[&>B]
   rule B -> !F[-FL][+FL]>A
@@ -490,33 +496,37 @@ plant arvore seed=4 color=casca
   thin 0.78
   shorten 0.88
   gravity 0.06
-  leaf 0.13 verde
+  leaf 0.13 color=green shape=blade
   sides 7
 ```
 
-`F` anda desenhando, `+ - & ^ \ /` giram, `[` e `]` guardam e devolvem a
-posição, `!` afina, `<` e `>` encurtam e alongam, `L` deixa uma folha.
+`F` walks drawing, `+ - & ^ \ /` rotate, `[` and `]` push and pop the position,
+`!` thins, `<` and `>` shorten and lengthen, `L` drops a leaf.
 
-Duas coisas valem saber:
+`shape=blade` makes a tapering strip instead of the default crossed quads. The
+cross is fine for a full canopy where an individual leaf is not read — only the
+mass is; a needle, a grass blade and a palm frond need the tip.
 
-- `rule A -> X | Y` escolhe entre alternativas pela semente, e é isso que faz
-  duas árvores da mesma gramática diferirem.
-- Há um teto de símbolos. Uma gramática que cresça exponencialmente estoura a
-  memória antes de estourar a paciência, e o relatório diz quando o teto
-  cortou — número pequeno demais de galhos quase sempre é isto.
+Two things worth knowing:
 
-Cuidado com a regra do tronco: `F -> FF[...]` dobra o **tronco** a cada
-iteração, e cinco iterações dão um poste de sete metros. Quem deve crescer é a
-ponta, não o caminho até ela.
+- `rule A -> X | Y` picks between alternatives by seed, and that is what makes
+  two trees from the same grammar differ.
+- There is a symbol ceiling. A grammar that grows exponentially exhausts memory
+  before it exhausts patience, and the report says when the ceiling cut in — a
+  suspiciously small branch count is almost always this.
 
-## Blocos `cloth`: pano por simulação
+Beware the trunk rule: `F -> FF[...]` doubles the **trunk** at every iteration,
+and five iterations give a seven-metre pole. What should grow is the tip, not
+the path to it.
 
-O pano é simulado por Verlet com relaxação de restrições e o resultado é
-**assado**: sai uma malha parada. Pano que balança no jogo é outra coisa, e o
-motor não promete isso.
+## `cloth` blocks: cloth by simulation
+
+Cloth is simulated with Verlet integration and constraint relaxation, and the
+result is **baked**: a still mesh comes out. Cloth that moves in a game is
+something else, and the engine does not promise it.
 
 ```gbx
-cloth bandeira w=1.1 d=0.8 nx=26 nz=20 seed=3 color=tecido
+cloth flag w=1.1 d=0.8 nx=26 nz=20 seed=3 color=fabric
   upright
   pin -x
   height 2.9
@@ -526,117 +536,123 @@ cloth bandeira w=1.1 d=0.8 nx=26 nz=20 seed=3 color=tecido
   relax 32
 ```
 
-- `pin` escolhe o que fica preso: `-x`, `+x`, `-z`, `+z`, `corners-x`,
-  `corners-z`, `gathered:n` ou `none`.
-- `upright` faz o pano nascer **em pé**, no plano XY. Deitado, prender uma
-  borda dá toalha ou bandeira de varal; cortina, estandarte e capa precisam
-  nascer na vertical, porque a dobra de um pano em pé é outra. Girar o
-  resultado depois não resolve: daria um pano deitado virado de lado.
-- `gather` comprime a borda presa. É o que faz a prega existir: cortina só tem
-  prega porque o tecido é mais largo que o trilho. Com `gather 0.72` sobram 28%
-  de pano para dobrar.
-- `wind` é **velocidade do ar em m/s**, não aceleração: 5 é brisa, 15 é
-  vendaval. O ar empurra o que está parado em relação a ele e larga o que já o
-  acompanha, e resiste sempre — sem ar o pano cairia como pedra.
-- `sphere c r` põe obstáculo, `floor y` põe chão, `friction` é o que segura o
-  pano em cima do obstáculo em vez de deixá-lo escorregar todo para o chão.
+- `pin` chooses what is held: `-x`, `+x`, `-z`, `+z`, `corners-x`,
+  `corners-z`, `gathered:n` or `none`.
+- `upright` makes the cloth be born **standing**, in the XY plane. Lying down,
+  pinning an edge gives a tablecloth or a washing-line flag; a curtain, a
+  banner and a cape need to be born vertical, because the fold of a hanging
+  cloth is a different fold. Rotating the result afterwards does not fix it: it
+  would give a lying cloth turned on its side.
+- `gather` compresses the pinned edge. It is what makes a pleat exist: a
+  curtain only has pleats because the fabric is wider than the rail. With
+  `gather 0.72`, 28% of the cloth is left over to fold.
+- `wind` is **air velocity in m/s**, not acceleration: 5 is a breeze, 15 is a
+  gale. Air pushes what is still relative to it and lets go of what already
+  keeps up, and it always resists — without air the cloth would fall like a
+  stone.
+- `sphere c r` adds an obstacle, `floor y` adds a floor, and `friction` is what
+  holds the cloth on top of the obstacle instead of letting it slide all the
+  way to the ground.
 
-### Como ler o relatório do pano
+### How to read the cloth report
 
-O manifesto traz, por pano:
+The manifest carries, per cloth:
 
-| campo | o que diz |
+| field | what it says |
 | --- | --- |
-| `stretch_p99` | estiramento estrutural do percentil 99 — **este é o número** |
-| `max_stretch` | a pior aresta estrutural |
-| `max_shear`, `max_bend` | diagonais e dobra, separadas |
-| `clamped_steps` | passos em que o teto de deslocamento agiu |
-| `settled` | se o pano parou de se mexer |
+| `stretch_p99` | 99th-percentile structural stretch — **this is the number** |
+| `max_stretch` | the worst structural edge |
+| `max_shear`, `max_bend` | diagonals and bending, kept apart |
+| `clamped_steps` | steps where the displacement ceiling acted |
+| `settled` | whether the cloth stopped moving |
 
-Acima de uns 10% de `stretch_p99` o tecido está elástico demais e parece
-borracha. O **máximo** pode passar disso sem que o pano esteja errado: franzir
-é comprimir, e tecido comprimido flamba, o que concentra tensão em poucas
-arestas. Um pano de mil e quinhentas arestas com uma esticada 40% numa prega
-está certo; julgá-lo pelo máximo seria julgá-lo por uma aresta.
+Above roughly 10% of `stretch_p99` the fabric is too elastic and looks like
+rubber. The **maximum** can pass that without the cloth being wrong: gathering
+is compressing, and compressed fabric buckles, which concentrates tension on a
+few edges. A cloth with fifteen hundred edges and one stretched 40% in a pleat
+is fine; judging it by the maximum would be judging it by one edge.
 
-`clamped_steps` alto quer dizer que as forças são grandes para o espaçamento e
-que o resultado é o que o teto deixou passar, não o que a física diria.
+A high `clamped_steps` means the forces are large for the spacing, and the
+result is what the ceiling let through, not what the physics would say.
 
-### A geometria importa mais que o parâmetro
+### Geometry matters more than the parameter
 
-Uma bandeira presa em duas quinas enrola e pende, por mais que se mexa em
-`relax`, `stiffness` e `damping` — foram quatro rodadas de ajuste até medir.
-Presa na adriça inteira, a borda junto ao mastro, o mesmo pano passou de 8,4%
-para 3,2% de `stretch_p99`. Quando o número não melhora com parâmetro, o
-errado costuma ser a montagem.
+A flag pinned at two corners curls and droops, however much you fiddle with
+`relax`, `stiffness` and `damping` — that took four rounds of tuning before
+anyone measured. Pinned along the whole hoist, the edge next to the pole, the
+same cloth went from 8.4% to 3.2% of `stretch_p99`. When a number does not
+improve with a parameter, what is wrong is usually the assembly.
 
-## Blocos `tiles`: kit modular por encaixe
+## `tiles` blocks: a modular kit by sockets
 
-O autor não escreve o mapa. Escreve os ENCAIXES — quem pode ficar ao lado de
-quem — e a grade deduz o resto por colapso de função de onda. Trocar a semente
-dá outro mapa sem que uma regra mude.
+The author does not write the map. They write the SOCKETS — who may sit next to
+whom — and the grid deduces the rest by wave function collapse. Changing the
+seed gives another map without a single rule changing.
 
 ```gbx
-prop laje
-  cube w=1.96 d=1.96 h=0.2 color=pedra
+prop slab
+  cube w=1.96 d=1.96 h=0.2 color=stone
   move 0 0.1 0
 
-tiles ruina w=16 d=16 cell=2 seed=9 attempts=60
-  tile vazio   empty        sockets=f,f,f,f weight=0.5
-  tile piso    from laje    sockets=a,a,a,a weight=5
-  tile parede  from parede  sockets=p,p,f,a weight=2.4
-  tile esquina from esquina sockets=f,p,f,p weight=1.6
-  edge macico
-  fix 8,8 torre
+tiles ruin w=16 d=16 cell=2 seed=9 attempts=60
+  tile empty  empty       sockets=f,f,f,f weight=0.5
+  tile floor  from slab   sockets=a,a,a,a weight=5
+  tile wall   from wall   sockets=p,p,f,a weight=2.4
+  tile corner from corner sockets=f,p,f,p weight=1.6
+  edge solid
+  fix 8,8 tower
 ```
 
-Os quatro encaixes vão na ordem **-x, +x, -z, +z**. Duas peças encostam quando
-o encaixe que uma mostra numa direção casa com o que a outra mostra na direção
-oposta.
+The four sockets go in the order **-x, +x, -z, +z**. Two tiles touch when the
+socket one shows in a direction matches what the other shows in the opposite
+direction.
 
-- Nome igual casa com nome igual: `a` com `a`.
-- `x>` casa com `x<` e nunca consigo. É o encaixe DIRECIONAL, para a peça que
-  tem frente e verso — sem ele dois degraus ficariam de frente um para o outro.
-- `tile <nome> empty` é peça sem geometria. Espaço aberto é peça como
-  qualquer outra, com encaixe e peso; sem ela o kit preencheria tudo de parede.
-- `rotate=false` é para a peça que tem frente. Um trono virado para a parede é
-  pior que um trono a menos.
-- `edge <peça>` fecha o anel de fora. Sem isso a borda fica com encaixe aberto
-  para o nada e a grade escolhe o que quiser ali.
+- Equal names match: `a` with `a`.
+- `x>` matches `x<` and never itself. That is the DIRECTIONAL socket, for a
+  tile with a front and a back — without it two steps would face each other.
+- `tile <name> empty` is a tile with no geometry. Open space is a tile like any
+  other, with sockets and a weight; without it the kit would fill everything
+  with wall.
+- `rotate=false` is for a tile that has a front. A throne facing the wall is
+  worse than one throne fewer.
+- `edge <tile>` closes the outer ring. Without it the border has sockets open
+  to nothing and the grid picks whatever it likes there.
 
-A peça precisa ser `prop`, não `part`: `prop` não entra no modelo sozinha. Com
-`part`, o kit inteiro apareceria empilhado na origem, além do mapa.
+The tile must be a `prop`, not a `part`: a `prop` does not enter the model on
+its own. With `part`, the whole kit would appear stacked at the origin, on top
+of the map.
 
-E toda peça precisa caber na célula. Uma que vaze invade a vizinha, e aí o
-encaixe deixa de valer — o motor não tem como saber disso.
+And every tile must fit in its cell. One that spills invades its neighbour, and
+then the socket stops being true — the engine has no way to know.
 
-### Encaixe que mente não dá erro, dá mapa vazio
+### A socket that lies does not raise an error, it gives an empty map
 
-A primeira versão da ruína declarava `a` (aberto) no lado onde o muro está. O
-solucionador obedeceu: entregou um mapa só de maciço, com zero paredes e zero
-pisos. Válido, resolvido na primeira tentativa, e inútil.
+The first version of the ruin declared `a` (open) on the side where the wall
+is. The solver obeyed: it delivered a map of nothing but solid blocks, with
+zero walls and zero floors. Valid, solved on the first attempt, and useless.
 
-Por isso o relatório conta o uso por peça. Peça com zero no `usage` é a
-primeira coisa a olhar — ela não está no mapa porque nada casa com ela.
+That is why the report counts usage per tile. A tile with zero in `usage` is
+the first thing to look at — it is not in the map because nothing matches it.
 
-| campo | o que diz |
+| field | what it says |
 | --- | --- |
-| `variants` | peças × rotações distintas: o que a grade escolhe de verdade |
-| `attempts` | tentativas gastas; uma é o esperado |
-| `contradictions` | quantas se encurralaram — muitas é encaixe apertado, não azar |
-| `collapsed` / `propagated` | sorteadas contra deduzidas pela regra |
-| `usage` | quantas vezes cada peça entrou |
+| `variants` | tiles × distinct rotations: what the grid actually chooses from |
+| `attempts` | attempts spent; one is expected |
+| `contradictions` | how many painted themselves into a corner — many means tight sockets, not bad luck |
+| `collapsed` / `propagated` | drawn at random against deduced by the rules |
+| `usage` | how many times each tile was placed |
 
-`propagated` alto é sinal de kit bem amarrado: a regra está fazendo o trabalho.
+A high `propagated` is a sign of a well-constrained kit: the rules are doing
+the work.
 
-## Blocos `city`: cidade por subdivisão recursiva
+## `city` blocks: a city by recursive subdivision
 
-Nenhuma rua é escrita. O terreno inteiro é cortado ao meio por uma avenida,
-cada metade é cortada de novo, e assim até o pedaço virar quadra. Cada quadra
-vira lotes, cada lote vira prédio recuado da divisa.
+No street is written. The whole plot is cut in half by an avenue, each half is
+cut again, and so on until the piece becomes a block. Each block becomes lots,
+each lot becomes a building set back from the boundary.
 
 ```gbx
-city cidade w=320 d=320 seed=12
+city downtown w=320 d=320 seed=12
   avenue 16
   alley 5.5
   block 44
@@ -653,121 +669,126 @@ city cidade w=320 d=320 seed=12
   roof     #4A4E57
 ```
 
-A hierarquia das ruas sai do método, não de um parâmetro: o primeiro corte
-atravessa tudo e por isso é avenida; o último só separa duas casas e por isso
-é viela. Uma malha de ruas todas iguais parece tabuleiro, e nenhuma quantidade
-de ruído conserta isso — o que falta ali é ordem, não desordem.
+The street hierarchy comes out of the method, not out of a parameter: the first
+cut crosses everything and is therefore an avenue; the last one only separates
+two houses and is therefore an alley. A grid of identical streets looks like a
+chessboard, and no amount of noise fixes that — what is missing there is order,
+not disorder.
 
-- `downtown` é quanto o centro cresce. Um é cidade plana. O impulso vale num
-  PLATÔ no miolo, não num ponto: queda lisa desde a origem faria o impulso
-  cheio valer para um lote só, e o resultado seria cidade plana com um prédio
-  alto perdido no meio.
-- `landmark` é a fração de prédios que destoam, e só acontece onde já é alto.
-  Uma torre de quarenta andares num subúrbio não é referência, é erro.
-- `empty` deixa lotes sem prédio: praça, pátio, terreno baldio.
-- `floors a b` é a faixa de andares na BORDA; o centro multiplica.
+- `downtown` is how much the centre grows. One is a flat city. The boost
+  applies over a PLATEAU in the middle, not at a point: a smooth falloff from
+  the origin would make the full boost apply to a single lot, and the result
+  would be a flat city with one tall building lost in the middle.
+- `landmark` is the fraction of buildings that stand out, and it only happens
+  where things are already tall. A forty-storey tower in a suburb is not a
+  landmark, it is an error.
+- `empty` leaves lots with no building: a square, a yard, a vacant plot.
+- `floors a b` is the storey range at the EDGE; the centre multiplies it.
 
-### O que este gerador não faz
+### What this generator does not do
 
-Terreno, curva de nível, rio, praça desenhada, rua diagonal, rotunda. Tudo é
-paralelo aos eixos: é cidade de planície e malha ortogonal. O relatório não
-finge o contrário, e `city` não é o bloco para uma cidade medieval de ruas
-tortas.
+Terrain, contours, rivers, designed squares, diagonal streets, roundabouts.
+Everything is axis-aligned: it is a city of the plains on an orthogonal grid.
+The report does not pretend otherwise, and `city` is not the block for a
+medieval town of crooked streets.
 
-| campo | o que diz |
+| field | what it says |
 | --- | --- |
-| `coverage` | fração do terreno com pegada de prédio |
-| `too_small` | lotes que o recuo engoliu |
-| `empty_lots` | vazios sorteados mais os engolidos |
-| `tallest`, `mean_height` | a silhueta em dois números |
+| `coverage` | fraction of the plot with a building footprint |
+| `too_small` | lots the setback swallowed |
+| `empty_lots` | sampled voids plus the swallowed ones |
+| `tallest`, `mean_height` | the skyline in two numbers |
 
-`coverage` entre 0,2 e 0,4 é cidade. Muito abaixo é subúrbio; muito acima é
-maciço sem rua. `too_small` alto não é cidade com praça: é `setback` grande
-para o `lot_max`.
+`coverage` between 0.2 and 0.4 is a city. Far below is a suburb; far above is a
+solid mass with no streets. A high `too_small` is not a city with squares: it
+is a `setback` too large for the `lot_max`.
 
-## Blocos `texture`: desenho autoral no atlas
+## `texture` blocks: authored drawing on the atlas
 
-A cor de vértice não desenha sobrancelha. Para uma linha de dois milímetros num
-rosto de dezoito centímetros seria preciso malha densa o bastante para segurar
-a borda — e aí o orçamento se foi para pintar um traço.
+Vertex colour does not draw an eyebrow. For a two-millimetre line on an
+eighteen-centimetre face you would need a mesh dense enough to hold the border
+— and then the budget is gone on painting a stroke.
 
 ```gbx
-texture pele_atlas res=768 padding=5
-  decal olho_E   at=-0.034,1.632,0.078 dir=-0.25,0.05,1 size=0.030,0.022 color=branco
-  decal iris_E   at=-0.032,1.630,0.082 dir=-0.25,0.05,1 size=0.014,0.016 color=verde soft=0.2
-  decal sobranc_E at=-0.035,1.654,0.076 dir=-0.25,0.15,1 size=0.034,0.008 rot=7 shape=rect round=0.8 color=cabelo
-  decal boca     at=0,1.580,0.084 dir=0,-0.15,1 size=0.040,0.009 shape=rect round=1 color=boca
+texture skin_atlas res=768 padding=5
+  decal eye_L  at=-0.034,1.632,0.078 dir=-0.25,0.05,1 size=0.030,0.022 color=white
+  decal iris_L at=-0.032,1.630,0.082 dir=-0.25,0.05,1 size=0.014,0.016 color=green soft=0.2
+  decal brow_L at=-0.035,1.654,0.076 dir=-0.25,0.15,1 size=0.034,0.008 rot=7 shape=rect round=0.8 color=hair
+  decal mouth  at=0,1.580,0.084 dir=0,-0.15,1 size=0.040,0.009 shape=rect round=1 color=lip
 ```
 
-### O decalque é dito em metros, no mundo
+### A decal is said in metres, in world space
 
-Esta é a decisão que define o bloco. Depois do desdobramento, a UV de uma
-cabeça é um retalho sem relação óbvia com o rosto: pedir ao autor que escreva
-"elipse preta em u=0,37 v=0,62" é pedir que ele leia o atlas e adivinhe — e
-mudar o desdobramento faria o rosto inteiro escorregar.
+This is the decision that defines the block. After unwrapping, a head's UV is a
+patchwork with no obvious relation to the face: asking the author to write
+"black ellipse at u=0.37 v=0.62" is asking them to read the atlas and guess —
+and changing the unwrap would slide the whole face.
 
-Cada texel do atlas já sabe sua posição e sua normal no mundo. O decalque é
-testado contra o mundo e pintado no atlas. **O autor nunca toca numa
-coordenada de textura, e redesdobrar não move nada de lugar.**
+Every texel of the atlas already knows its world position and normal. The decal
+is tested against the world and painted into the atlas. **The author never
+touches a texture coordinate, and re-unwrapping moves nothing.**
 
-| parâmetro | o que faz |
+| parameter | what it does |
 | --- | --- |
-| `at=x,y,z` | centro, em metros |
-| `dir=x,y,z` | a normal que a superfície precisa ter ali |
-| `size=w,h` | largura e altura, em metros |
-| `shape=` | `ellipse`, `rect` (com `round`) ou `ring` (com `inner`) |
-| `rot=` | giro em torno de `dir`, em graus |
-| `soft=` | borda macia, de 0 a 1 |
-| `facing=` | cosseno mínimo entre a normal do texel e `dir` |
-| `depth=` | meia-espessura da caixa de projeção, em metros |
+| `at=x,y,z` | centre, in metres |
+| `dir=x,y,z` | the normal the surface must have there |
+| `size=w,h` | width and height, in metres |
+| `shape=` | `ellipse`, `rect` (with `round`) or `ring` (with `inner`) |
+| `rot=` | rotation around `dir`, in degrees |
+| `soft=` | soft edge, 0 to 1 |
+| `facing=` | minimum cosine between the texel normal and `dir` |
+| `depth=` | half-thickness of the projection box, in metres |
 
-`facing` e `depth` são os dois freios de projeção de adesivo. Sem o primeiro, o
-olho aparece também **na nuca**, porque a nuca está dentro da caixa. O segundo
-existe porque `facing` sozinho não impede que uma segunda superfície paralela,
-atrás — uma mecha de cabelo — receba o mesmo desenho.
+`facing` and `depth` are the two brakes on sticker projection. Without the
+first, the eye also appears **on the back of the head**, because the back of
+the head is inside the box. The second exists because `facing` alone does not
+stop a second parallel surface behind — a lock of hair — from receiving the
+same drawing.
 
-### A cor de vértice continua sendo o fundo
+### Vertex colour is still the background
 
-A textura não substitui o trabalho de cor já feito: o atlas nasce da cor de
-vértice assada, e os decalques entram por cima. O que a textura acrescenta é só
-o que a cor de vértice não consegue — o detalhe menor que um triângulo.
+The texture does not replace the colour work already done: the atlas starts as
+the baked vertex colour, and the decals go on top. What the texture adds is
+only what vertex colour cannot — detail smaller than a triangle.
 
-A textura é do **modelo**, não da peça: um personagem tem um atlas, não um por
-parte. O PNG sai ao lado do modelo e vai também **dentro** do GLB, como
-`bufferView` e `image`; arquivo solto ao lado chega quebrado em metade dos
-destinos.
+The texture belongs to the **model**, not to a part: a character has one atlas,
+not one per part. The PNG comes out next to the model and also goes **inside**
+the GLB, as a `bufferView` and an `image`; a loose file alongside arrives
+broken at half of its destinations.
 
-### Decalque com zero texel errou o alvo
+### A decal with zero texels missed the target
 
 ```json
-"missed": ["olho_D"]
+"missed": ["eye_R"]
 ```
 
-É o sinal que importa, e o mesmo do kit modular: zero não é "pouco", é "errou".
-Ou o ponto está dentro da malha, ou `dir` aponta para o lado errado, ou a peça
-não tem UV ali. **Nenhum desses dá erro sozinho** — o build termina, a textura
-sai, e o rosto simplesmente não tem olho.
+This is the signal that matters, and it is the same as the modular kit's: zero
+is not "a little", it is "missed". Either the point is inside the mesh, or
+`dir` points the wrong way, or the part has no UV there. **None of those raises
+an error on its own** — the build finishes, the texture comes out, and the face
+simply has no eye.
 
-O relatório traz ainda a cobertura do atlas e o estiramento máximo do
-desdobramento, porque um decalque bem colocado num atlas mal desdobrado sai
-esticado e a culpa parece ser do decalque.
+The report also carries the atlas coverage and the unwrap's maximum stretch,
+because a well-placed decal on a badly unwrapped atlas comes out stretched and
+the decal looks like the culprit.
 
-### Ver é parte de fazer
+### Looking is part of making
 
-`gbxmesh render` refaz a textura e a amostra na prévia. Custa caro — desdobrar
-e assar a cada imagem — mas prévia que não mostra o rosto não serve para
-revisar, e um recurso que o próprio motor não enxerga é um recurso que ninguém
-revisa.
+`gbxmesh render` rebuilds the texture and samples it in the preview. It is
+expensive — unwrapping and baking on every image — but a preview that does not
+show the face is no use for review, and a feature the engine itself cannot see
+is a feature nobody reviews.
 
-## Blocos `body`: corpo humanoide paramétrico
+## `body` blocks: a parametric humanoid
 
-O motor já sabia fazer corpo por campo de distância, e o resultado deforma mal.
-Contorno dual entrega malha **isotrópica**: triângulos do mesmo tamanho em todo
-lugar, sem relação com onde o corpo dobra. Um cotovelo precisa de anéis em
-volta do braço — e isso não é um ajuste do contorno dual, é outra coisa.
+The engine already knew how to make a body out of a distance field, and the
+result deforms badly. Dual contouring delivers an **isotropic** mesh:
+same-sized triangles everywhere, with no relation to where the body bends. An
+elbow needs rings around the arm — and that is not a tweak to dual contouring,
+it is a different thing.
 
 ```gbx
-body guarda hidden h=1.92 sides=12
+body guard hidden h=1.92 sides=12
   shoulders 1.22
   chest 1.18
   waist 1.06
@@ -776,390 +797,402 @@ body guarda hidden h=1.92 sides=12
   shirt #3B5E8C
   trousers #2B3242
   skin #D9A87C
-place g1 from guarda on chao
+place g1 from guard on ground
   at -2.9,0 0
 ```
 
-Todas as larguras são **multiplicadores**, não metros: `chest 1.2` quer dizer
-"peito vinte por cento mais largo que o normal para esta altura". Assim a mesma
-ficha serve para uma criança e para um gigante, e um elenco não perde a
-coerência quando alguém muda de altura.
+All widths are **multipliers**, not metres: `chest 1.2` means "a chest twenty
+percent wider than normal for this height". That way the same sheet serves a
+child and a giant, and a cast does not lose its coherence when someone changes
+height.
 
-O bloco também registra o **esqueleto** que combina com as proporções, sob o
-mesmo nome — `rig guarda` funciona direto. Um corpo paramétrico sem esqueleto
-obrigaria o autor a escrever à mão um que já existe.
+The block also registers the **skeleton** that matches the proportions, under
+the same name — `rig guard` works directly. A parametric body without a
+skeleton would force the author to hand-write one that already exists.
 
-### A malha é construída sobre os ossos
+### The mesh is built on the bones
 
-Os membros seguem o esqueleto, não uma tabela própria. A primeira versão tinha
-as duas coisas: a malha saía em pose A e o esqueleto em pose T. Nada
-reclamava — o modelo abria, o render ficava bonito — e a pesagem teria amarrado
-o braço a um osso que passa a trinta graus dele. **Duas fontes para a mesma
-verdade é uma a mais.**
+The limbs follow the skeleton, not a table of their own. The first version had
+both: the mesh came out in an A pose and the skeleton in a T pose. Nothing
+complained — the model opened, the render looked fine — and skinning would have
+bound the arm to a bone passing thirty degrees away from it. **Two sources for
+the same truth is one too many.**
 
-### O que ele não é
+### What it is not
 
-Braço e tronco são peças separadas que se interpenetram no ombro, como num
-boneco de baixa contagem. Para pele contínua — ombro que amassa, axila
-fechada — o caminho é outro, e este bloco não finge o contrário.
+Arm and torso are separate parts that interpenetrate at the shoulder, as in a
+low-count figure. For continuous skin — a shoulder that creases, a closed
+armpit — the road is a different one, and this block does not pretend
+otherwise.
 
-### O que a topologia de laço comprou, medido
+### What the loop topology bought, measured
 
-| pose | invertidos em 888 |
+| pose | inverted out of 888 |
 | --- | --- |
-| cotovelo até 70° | 0 |
-| joelho até 70° | 0 |
-| cotovelo 85° | 5 |
-| joelho 100° | 30 |
-| cotovelo 85° + ombro 40° | 36 |
+| elbow up to 70° | 0 |
+| knee up to 70° | 0 |
+| elbow 85° | 5 |
+| knee 100° | 30 |
+| elbow 85° + shoulder 40° | 36 |
 
-E zero órfãos, zero vazamento entre membros — sem nenhum ajuste. O corpo por
-campo de distância precisou de três correções seguidas para chegar perto disso.
+And zero orphans, zero leakage between limbs — with no tuning at all. The
+distance-field body needed three corrections in a row to get near that.
 
-### Uma regra de manual que não se aplicou
+### A textbook rule that did not apply
 
-"Mais anéis na dobra" é o conselho padrão. Eu segui: pus dois anéis
-flanqueando o cotovelo, primeiro a uma fração do osso e depois à distância do
-raio. Medido contra a versão de cinco anéis, com os mesmos pesos:
+"More rings at the bend" is the standard advice. I followed it: two rings
+flanking the elbow, first at a fraction of the bone and then at the radius
+distance. Measured against the five-ring version, with the same weights:
 
-| pose | cinco anéis | sete anéis |
+| pose | five rings | seven rings |
 | --- | --- | --- |
-| cotovelo 85° | **5** | 10 |
-| joelho 100° | **30** | 36 |
-| cotovelo 85° + ombro | **36** | 45 |
+| elbow 85° | **5** | 10 |
+| knee 100° | **30** | 36 |
+| elbow 85° + shoulder | **36** | 45 |
 
-Os anéis extras **pioraram** tudo, e custavam cento e noventa e dois
-triângulos. A mistura linear colapsa numa faixa em volta da junta, e anel a
-mais dentro dessa faixa é só mais superfície para dobrar sobre si mesma.
+The extra rings made everything **worse**, and cost a hundred and ninety-two
+triangles. Linear blending collapses in a band around the joint, and one more
+ring inside that band is just more surface to fold onto itself.
 
-### `morph`: alvos de deformação no glTF
+### `morph`: deformation targets in glTF
 
 ```gbx
-body figura h=1.78 sides=14
+body figure h=1.78 sides=14
   shoulders 1.04
-  morph forte    shoulders=1.4 chest=1.32 arm=1.35
-  morph magro    chest=0.78 waist=0.68 arm=0.74
-  morph caricato head=1.9 arm=0.8 leg=0.78
+  morph strong    shoulders=1.4 chest=1.32 arm=1.35
+  morph thin      chest=0.78 waist=0.68 arm=0.74
+  morph cartoon   head=1.9 arm=0.8 leg=0.78
 ```
 
-Cada `morph` é a mesma ficha com alguns valores trocados. O que vai para o
-glTF **não é uma malha por variante**: é a diferença entre cada uma e a base,
-vértice a vértice, como `targets` da primitiva, com os nomes em
-`extras.targetNames` e os pesos iniciais em zero — o modelo abre na forma base.
+Each `morph` is the same sheet with a few values changed. What goes into the
+glTF is **not one mesh per variant**: it is the difference between each one and
+the base, vertex by vertex, as the primitive's `targets`, with the names in
+`extras.targetNames` and the initial weights at zero — the model opens in the
+base shape.
 
-Isso só funciona porque a ordem dos vértices do corpo depende das contagens e
-nunca das medidas. Dois corpos de tamanhos opostos têm a mesma malha, ponto a
-ponto, e é essa propriedade que transforma "outra ficha" em "alvo de morph".
+This only works because the body's vertex order depends on the counts and never
+on the measurements. Two bodies of opposite sizes have the same mesh, point for
+point, and that property is what turns "another sheet" into "a morph target".
 
-**A solda do exportador fica desligada quando há morph**, pela mesma razão que
-com skin: o delta é por vértice na ordem da malha, e soldar reordenaria a
-lista por baixo.
+**The exporter's welding is off when there are morphs**, for the same reason as
+with skin: the delta is per vertex in mesh order, and welding would reorder the
+list underneath it.
 
-E há uma guarda antes de calcular qualquer delta: o motor reconstrói o corpo
-base e confere, vértice a vértice, que ele é a malha exportada. Se alguma
-operação depois do `body` mexeu nela — orçamento, outra solda, qualquer coisa
-que mude a contagem — os morphs são **descartados e o manifesto diz por quê**.
-Um morph a menos é um aborrecimento; um morph errado não dá erro em lugar
-nenhum: o modelo abre e o personagem se contorce.
+And there is a guard before any delta is computed: the engine rebuilds the base
+body and checks, vertex by vertex, that it is the exported mesh. If some
+operation after the `body` touched it — a budget, another weld, anything that
+changes the count — the morphs are **discarded and the manifest says why**. One
+morph missing is an annoyance; a wrong morph raises an error nowhere: the model
+opens and the character writhes.
 
-Só um corpo do modelo pode ter morphs, porque o glTF liga os alvos a uma
-malha.
+Only one body in the model can have morphs, because glTF ties the targets to a
+mesh.
 
-Para ver: `gbxmesh render modelo.gbx --morph forte@1 --morph magro@0.3`. A
-prévia soma os deltas pelos pesos, que é o que um motor faz — reconstruir a
-variante direto daria uma imagem mais bonita e testaria outra coisa.
+To look: `gbxmesh render model.gbx --morph strong@1 --morph thin@0.3`. The
+preview sums the deltas by weight, which is what an engine does — rebuilding
+the variant directly would give a prettier image and test something else.
 
-### O relatório
+### The report
 
-| campo | o que diz |
+| field | what it says |
 | --- | --- |
-| `asked_height` / `measured_height` | o que foi pedido e o que a malha mede |
-| `heads_tall` | 7,5 é adulto realista; 5 é heroico; 3 é caricatura |
-| `shoulder_span` | de ombro a ombro |
+| `asked_height` / `measured_height` | what was asked and what the mesh measures |
+| `heads_tall` | 7.5 is a realistic adult; 5 is heroic; 3 is a caricature |
+| `shoulder_span` | shoulder to shoulder |
 
-`measured_height` é separado de propósito: sapato e cabelo somam, e um corpo de
-1,80 pedido que mede 1,84 não é erro, mas também não é o que o autor escreveu.
+`measured_height` is kept separate on purpose: shoes and hair add to it, and a
+body asked to be 1.80 that measures 1.84 is not an error, but it is not what
+the author wrote either.
 
-### `gbxmesh fit`: ajustar o corpo contra silhuetas
+### `gbxmesh fit`: fitting the body against silhouettes
 
 ```sh
-gbxmesh fit --image front=ref/frente.png --image right=ref/perfil.png \
-            --height 1.78 --source "foto propria, 2026" --out corpo.gbx
+gbxmesh fit --image front=ref/front.png --image right=ref/profile.png \
+            --height 1.78 --source "own photo, 2026" --out body.gbx
 ```
 
-O motor gera um corpo, desenha a silhueta nas mesmas vistas das referências,
-mede a sobreposição e mexe num número de cada vez. **Não é inferência de forma
-a partir de foto**: não há modelo treinado em lugar nenhum. É busca.
+The engine generates a body, draws its silhouette in the same views as the
+references, measures the overlap and changes one number at a time. **It is not
+shape inference from a photo**: there is no trained model anywhere. It is a
+search.
 
-A saída é o bloco `body` pronto para colar — o que o autor passa a manter é
-texto, não um binário.
+The output is a `body` block ready to paste — what the author maintains from
+then on is text, not a binary.
 
-#### Duas coisas que o teste com gabarito revelou
+#### Two things the ground-truth test revealed
 
-O único jeito honesto de testar um ajuste sem fotos é gerar o alvo com o
-próprio motor, porque aí existe gabarito. Fiz isso.
+The only honest way to test a fit without photos is to generate the target with
+the engine itself, because then ground truth exists. I did that.
 
-**Primeira:** a sobreposição não chega a 1 nem com o modelo certo. O alvo
-pontuou **0,959** contra a própria silhueta — a referência passa por extração
-de máscara e por registro, e isso custa alguns centésimos. O ajuste chegou a
-**0,954**, a cinco milésimos do atingível. Leia a sobreposição contra esse
-teto, não contra 1.
+**First:** the overlap does not reach 1 even with the right model. The target
+scored **0.959** against its own silhouette — the reference goes through mask
+extraction and registration, and that costs a few hundredths. The fit reached
+**0.954**, five thousandths from what is attainable. Read the overlap against
+that ceiling, not against 1.
 
-**Segunda, e mais importante:** sobreposição ótima **não quer dizer parâmetros
-certos**. No mesmo teste, `shoulders` e `chest` ficaram 0,2 longe do gabarito
-com a silhueta praticamente perfeita. Com o braço em pose T cobrindo o ombro,
-a diferença que esses dois fazem na silhueta é menor que o ruído do registro.
-Os dois corpos são visualmente o mesmo; os números não são os mesmos.
+**Second, and more important:** an optimal overlap **does not mean the
+parameters are right**. In the same test, `shoulders` and `chest` ended up 0.2
+away from ground truth with a practically perfect silhouette. With the arm in a
+T pose covering the shoulder, the difference those two make to the silhouette
+is smaller than the registration noise. The two bodies are visually the same;
+the numbers are not.
 
-O que este comando entrega é **um corpo que cobre as referências**. Isso é
-outra coisa, e vale dizer qual das duas você precisa.
+What this command delivers is **a body that covers the references**. That is a
+different thing, and it is worth saying which of the two you need.
 
-#### O relatório
+#### The report
 
-| campo | o que diz |
+| field | what it says |
 | --- | --- |
-| `views` | IoU, falta e sobra por vista |
-| `sensitivity` | quanto a nota piora ao mexer em cada parâmetro |
-| `not_identified` | parâmetros que quase não mudam a silhueta |
+| `views` | IoU, missing and excess per view |
+| `sensitivity` | how much the score worsens when each parameter moves |
+| `not_identified` | parameters that barely change the silhouette |
 
-`sensitivity` existe porque dez números com três casas parecem todos
-igualmente apurados, e não são. Foi ele que separou dois diagnósticos que
-pareciam o mesmo: quando ombro e peito erravam, a explicação óbvia seria "a
-silhueta não os distingue" — mas a sensibilidade deles era alta. Logo não era
-vale plano, era ótimo local, e o conserto estava na busca. (Insistir no mesmo
-passo enquanto está ganhando, em vez de encolher a cada rodada.)
+`sensitivity` exists because ten numbers with three decimals all look equally
+precise, and they are not. It is what separated two diagnoses that looked the
+same: when shoulders and chest were off, the obvious explanation would be "the
+silhouette does not distinguish them" — but their sensitivity was high. So it
+was not a flat valley, it was a local optimum, and the fix was in the search.
+(Insisting on the same step while it is winning, instead of shrinking on every
+round.)
 
-## Reaproveitamento
+## Reuse
 
-| Instrução | Efeito |
+| Instruction | Effect |
 | --- | --- |
-| `copy <parte> as <nova>` | Reusa **o mesmo nó** da parte original; o grafo deduplica, então cem cópias avaliam uma vez |
-| `mirror <parte> as <nova> [eixo]` | Espelha a parte (padrão `x`) |
+| `copy <part> as <new>` | Reuses **the same node** as the original part; the graph deduplicates, so a hundred copies evaluate once |
+| `mirror <part> as <new> [axis]` | Mirrors the part (default `x`) |
 
-As duas abrem um bloco: as linhas seguintes modificam a nova parte.
+Both open a block: the following lines modify the new part.
 
-## Esqueleto, pesos e animação
+## Skeleton, weights and animation
 
-Hierarquia rígida com `pivot` basta para braço de robô: cada peça inteira gira
-em torno de um ponto. Não serve para criatura — num cotovelo rígido a malha
-abre uma fenda, e nenhum ajuste de pivô fecha. Skinning liga cada **vértice** a
-vários ossos com peso, e o cotovelo dobra porque os vértices perto dele são
-puxados pelos dois lados.
+A rigid hierarchy with `pivot` is enough for a robot arm: each whole part
+rotates around a point. It is no use for a creature — at a rigid elbow the mesh
+opens a gap, and no pivot adjustment closes it. Skinning binds each **vertex**
+to several bones with weights, and the elbow bends because the vertices near it
+are pulled from both sides.
 
 ```gbx
-skeleton ossos
-  joint raiz     0,0.115,0   0,0.210,0
-  joint tronco   0,0.210,0   0,0.300,0   raiz
-  joint cabeca   0,0.300,0   0,0.360,0   tronco
+skeleton bones
+  joint root  0,0.115,0   0,0.210,0
+  joint torso 0,0.210,0   0,0.300,0   root
+  joint head  0,0.300,0   0,0.360,0   torso
 
-rig ossos influences=4 falloff=4.5 smooth=1
-rigid olho_L cabeca
+rig bones influences=4 falloff=4.5 smooth=1
+rigid eye_L head
 
-clip acena
+clip wave
   frame 0.0
-    cabeca 0,0,0
+    head 0,0,0
   frame 0.6
-    cabeca 0,0,12
+    head 0,0,12
 ```
 
-| Instrução | Efeito |
+| Instruction | Effect |
 | --- | --- |
-| `skeleton <nome> [humanoid=<altura>] [naming=unity\|rigify\|mixamo]` | Abre o bloco. Com `humanoid=`, já vem pronto |
-| `joint <nome> <cabeça> <ponta> [<pai>]` | Um osso. O pai tem de estar declarado **antes** |
-| `rig <esqueleto> influences= falloff= reach= sight= smooth= self=` | Calcula os pesos sobre a malha final |
-| `rigid <parte> <osso>` | Peça que não deforma: segue um osso inteira |
-| `clip <nome>` + `frame <t>` + `<osso> x,y,z` | Animação, em graus de Euler |
+| `skeleton <name> [humanoid=<height>] [naming=unity\|rigify\|mixamo]` | Opens the block. With `humanoid=`, it comes ready |
+| `joint <name> <head> <tip> [<parent>]` | One bone. The parent must be declared **before** |
+| `rig <skeleton> influences= falloff= reach= sight= smooth= self=` | Computes the weights over the final mesh |
+| `rigid <part> <bone>` | A part that does not deform: it follows one bone whole |
+| `clip <name>` + `frame <t>` + `<bone> x,y,z` | Animation, in Euler degrees |
 
 ```sh
-gbxmesh render models/faisca.gbx -o out/pose.png --pose acena@1.0
+gbxmesh render models/faisca.gbx -o out/pose.png --pose wave@1.0
 ```
 
-### Convenção de nome de osso
+### Bone naming convention
 
-Nome de osso não é enfeite: é o que faz o personagem cair num rig que já existe
-sem ninguém renomear nada.
+A bone's name is not decoration: it is what makes a character drop into an
+existing rig without anyone renaming anything.
 
 ```gbx
-skeleton ossos humanoid=1.8 naming=rigify
+skeleton bones humanoid=1.8 naming=rigify
 ```
 
-| | quadril | peito | braço | antebraço | dedão do pé |
+| | hips | chest | arm | forearm | toe |
 | --- | --- | --- | --- | --- | --- |
 | `unity` | `Hips` | `Chest` | `LeftUpperArm` | `LeftLowerArm` | `LeftToes` |
 | `rigify` | `spine` | `spine.003` | `upper_arm.L` | `forearm.L` | `toe.L` |
 | `mixamo` | `mixamorig:Hips` | `mixamorig:Spine1` | `mixamorig:LeftArm` | `mixamorig:LeftForeArm` | `mixamorig:LeftToeBase` |
 
-Mesma geometria nas três, só o nome muda. 21 ossos, pose em T, `.L` em X
-positivo — a esquerda de quem encara +Z.
+The same geometry in all three; only the names change. 21 bones, T pose, `.L`
+on positive X — the left of someone facing +Z.
 
-A cadeia da coluna do metarig do Rigify tem **sete** ossos e a nossa tem cinco.
-Os nomes emitidos são os semanticamente certos, não os contíguos: `spine`,
-`spine.001`, `spine.003`, `spine.004`, `spine.006`. Pular o `.002` e o `.005`
-parece estranho e é o que faz o retarget acertar — um subconjunto de um rig
-retargeta, um osso no lugar errado não.
+Rigify's metarig spine chain has **seven** bones and ours has five. The names
+emitted are the semantically right ones, not the contiguous ones: `spine`,
+`spine.001`, `spine.003`, `spine.004`, `spine.006`. Skipping `.002` and `.005`
+looks odd and is what makes retargeting land — a subset of a rig retargets, a
+bone in the wrong place does not.
 
-**Não verificado nos motores.** Os nomes vêm da documentação de cada um;
-nenhum dos três existe nesta máquina para conferir.
+**Not verified in the engines.** The names come from each one's documentation;
+none of the three exists on this machine to check against.
 
-**A ponta do osso não é enfeite.** Os pesos saem da distância ao SEGMENTO
-cabeça-ponta; medir ao ponto faria o antebraço inteiro ser puxado pelo cotovelo
-e o pulso ficar sem dono.
+**A bone's tip is not decoration.** The weights come from the distance to the
+head–tip SEGMENT; measuring to the point would make the whole forearm be pulled
+by the elbow and leave the wrist with no owner.
 
-**Linha de visada está DESLIGADA por padrão, e isso foi medido.** A ideia é
-certa — só por distância o peito recebe peso do braço colado. O problema é o
-teste: saber se o caminho fica dentro da carne exige saber se um ponto está
-dentro da malha, e isso só se responde com volumes fechados que não se
-sobrepõem. Personagem de verdade não é isso: a Faísca tem corpo e cauda se
-interpenetrando, mais olho e boca soltos. A resposta vira ruído e a malha vira
-do avesso — **415 triângulos invertidos com o teste ligado contra 21 com ele
-desligado**, na mesma pose. `sight=true` para malha que é um volume fechado e
-único.
+**The line of sight is OFF by default, and that was measured.** The idea is
+right — by distance alone the chest receives weight from an arm held against
+it. The problem is the test: knowing whether the path stays inside the flesh
+requires knowing whether a point is inside the mesh, and that can only be
+answered with closed volumes that do not overlap. A real character is not that:
+Faísca has a body and a tail interpenetrating, plus a loose eye and mouth. The
+answer turns into noise and the mesh turns inside out — **415 inverted
+triangles with the test on against 21 with it off**, in the same pose. Use
+`sight=true` for a mesh that is a single closed volume.
 
-Sem ele, o que segura o vazamento é `ratio`: um osso três vezes mais longe que
-o mais próximo não influencia. Nas duas orelhas de uma criatura pequena, a
-orelha oposta está no alcance com caminho limpo pela cabeça, as duas giram para
-lados opostos, e a silhueta sai serrilhada.
+Without it, what holds the leakage back is `ratio`: a bone three times farther
+than the nearest one has no influence. On a small creature's two ears, the
+opposite ear is within reach with a clean path through the head, the two rotate
+in opposite directions, and the silhouette comes out jagged.
 
 ```sh
-gbxmesh rig models/faisca.gbx --pose acena@1.0
+gbxmesh rig models/faisca.gbx --pose wave@1.0
 ```
 
-**Escolha os parâmetros pela MEDIDA, não no olho.** O comando `rig` diz quantos
-triângulos viram do avesso, quantos distorcem, onde estão e quanto peso vaza
-entre membros. Ajustar olhando o render achou o defeito grande e escondeu o
-pequeno por quatro rodadas; a medida achou a causa numa.
+**Choose the parameters by MEASUREMENT, not by eye.** The `rig` command says
+how many triangles turn inside out, how many distort, where they are and how
+much weight leaks between limbs. Tuning by looking at the render found the big
+defect and hid the small one for four rounds; the measurement found the cause
+in one.
 
-**`smooth` existe porque a visibilidade é binária.** Ela liga e desliga de um
-vértice para o vizinho, o campo de peso fica descontínuo, e campo descontínuo
-RASGA a malha ao posar — uma fenda que aparece só na pose e parece defeito de
-geometria. Uma passada fecha. Mais que isso amolece a peça, e em malha grossa
-chega a fazer o ombro acompanhar a mão.
+**`smooth` exists because visibility is binary.** It switches on and off from
+one vertex to the next, the weight field becomes discontinuous, and a
+discontinuous field TEARS the mesh when posed — a gap that only appears in the
+pose and looks like a geometry defect. One pass closes it. More than that
+softens the part, and on a coarse mesh it gets as far as making the shoulder
+follow the hand.
 
-**A pose de bind é só translação**, então girar um osso gira em torno da cabeça
-dele. O preço é não haver "roll" de osso.
+**The bind pose is translation only**, so rotating a bone rotates around its
+head. The price is that there is no bone roll.
 
-**O que não foi verificado:** o portão desta fase diz "abrindo em Unity, Godot e
-Blender sem ajuste manual", e nenhum dos três existe nesta máquina. O que foi
-verificado é a estrutura e os BYTES do glTF: `skins`, `JOINTS_0`, `WEIGHTS_0`,
-`inverseBindMatrices`, `animations`, pesos somando um, índices de osso na faixa
-e quatérnios normalizados.
+**What was not verified:** this phase's gate says "opening in Unity, Godot and
+Blender with no manual adjustment", and none of the three exists on this
+machine. What was verified is the structure and the BYTES of the glTF: `skins`,
+`JOINTS_0`, `WEIGHTS_0`, `inverseBindMatrices`, `animations`, weights summing
+to one, bone indices in range and normalized quaternions.
 
-## Orçamento, níveis de detalhe e colisão
+## Budget, levels of detail and collision
 
 ```gbx
-part bola
+part ball
   sphere r=0.5 seg=48 rings=24
-  budget 400           // orçamento desta parte
+  budget 400           // this part's budget
 
-model budget 24000     // orçamento do conjunto, dividido entre as partes
-lod 8000 3000 1000     // níveis, do mais caro ao mais barato
+model budget 24000     // the whole model's budget, divided among the parts
+lod 8000 3000 1000     // levels, most expensive to cheapest
 collision auto         // hull | boxes | auto
 ```
 
-| Instrução | Efeito |
+| Instruction | Effect |
 | --- | --- |
-| `budget <n> [crease=45]` | Decima a parte até `n` triângulos |
-| `model budget <n>` | Decima o conjunto, dividindo `n` entre as partes pela contagem de cada uma |
-| `lod <n> <n> ...` | Níveis de detalhe. Orçamentos **absolutos**, em ordem decrescente |
-| `collision hull\|boxes\|auto` | Proxy de colisão |
+| `budget <n> [crease=45]` | Decimates the part down to `n` triangles |
+| `model budget <n>` | Decimates the whole, splitting `n` among the parts by each one's count |
+| `lod <n> <n> ...` | Levels of detail. **Absolute** budgets, in decreasing order |
+| `collision hull\|boxes\|auto` | A collision proxy |
 
-**Os orçamentos de LOD são números escritos, não frações.** Fração exigiria
-avaliar o grafo para saber o orçamento final, e um número que o autor não
-escreveu é um número que ele não controla.
+**LOD budgets are written numbers, not fractions.** A fraction would require
+evaluating the graph to know the final budget, and a number the author did not
+write is a number they do not control.
 
-Cada nível e o colisor são **saídas nomeadas do mesmo grafo** (`lod1`, `lod2`,
-`collision`), então passam pelo cache por conteúdo como qualquer outro nó, e cada
-nível é decimado a partir do original — nunca em cascata, que acumularia o erro
-dos níveis acima.
+Each level and the collider are **named outputs of the same graph** (`lod1`,
+`lod2`, `collision`), so they go through the content-addressed cache like any
+other node, and each level is decimated from the original — never in a cascade,
+which would accumulate the error of the levels above.
 
-Nada é reduzido em silêncio: o relatório do `build` traz o orçamento pedido, o
-resultado por parte, quantos colapsos foram recusados e por qual motivo, e o
-desvio medido em metros de cada nível.
+Nothing is reduced silently: the `build` report carries the requested budget,
+the result per part, how many collapses were refused and why, and each level's
+deviation measured in metres.
 
-### Sobre `collision auto`
+### About `collision auto`
 
-Compara casco convexo e caixas por parte e escolhe **a de menor inflação** —
-o quanto o proxy é maior que a malha. Numa figura em pé o casco infla cerca de
-2,5× e uma caixa única 6×; a regra antiga, de limiar, escolhia a caixa.
+It compares a convex hull against per-part boxes and picks **the one with less
+inflation** — how much larger the proxy is than the mesh. On a standing figure
+the hull inflates about 2.5× and a single box 6×; the old threshold rule chose
+the box.
 
-O casco é escalado para fora pelo fator que **prova** cobertura: se cada plano de
-face está a pelo menos `r` do centróide e nenhum vértice estava mais de `e` para
-fora, escalar por `1 + e/r` move cada plano para fora em pelo menos `e`. Um
-colisor menor que o objeto deixa coisa atravessar, e esse defeito só aparece no
-jogo.
+The hull is scaled outward by the factor that **proves** coverage: if every face
+plane is at least `r` from the centroid and no vertex was more than `e` outside,
+scaling by `1 + e/r` moves every plane outward by at least `e`. A collider
+smaller than the object lets things pass through, and that defect only shows up
+in the game.
 
-**Decomposição convexa aproximada não existe.** É o que faria uma forma côncava
-virar um punhado de convexos justos; o algoritmo de referência é o V-HACD e é
-trabalho de fase própria. Para forma côncava o relatório diz `tight: false`, e é
-informação, não desculpa.
+**Approximate convex decomposition does not exist here.** That is what would
+turn a concave shape into a handful of tight convex pieces; the reference
+algorithm is V-HACD and it is a phase's worth of work. For a concave shape the
+report says `tight: false`, and that is information, not an excuse.
 
-## Operações finais
+## Final operations
 
-`model <modificador>` aplica ao conjunto já montado, não a uma parte:
+`model <modifier>` applies to the assembled whole, not to a part:
 
 ```gbx
 model standing
 model weld
 ```
 
-## Referência por imagem
+## Image reference
 
-Não faz parte da linguagem: é um comando à parte, porque a imagem entra como
-**crítica** do modelo escrito, não como fonte de geometria.
+Not part of the language: it is a separate command, because an image enters as
+a **critique** of the written model, not as a source of geometry.
 
 ```sh
-gbxmesh ref inspect --image front=ref/frente.png --image left=ref/lado.png \
-    --height 1.72 --source "foto minha, CC0" -o out/mascaras.png
-gbxmesh ref critic  --image front=ref/frente.png --height 1.72 \
-    --source "foto minha, CC0" models/criatura.gbx -o out/critica.png
-gbxmesh ref palette --image front=ref/frente.png --height 1.72 --source "..."
-gbxmesh ref hull    --image front=ref/frente.png --image left=ref/lado.png \
+gbxmesh ref inspect --image front=ref/front.png --image left=ref/side.png \
+    --height 1.72 --source "my photo, CC0" -o out/masks.png
+gbxmesh ref critic  --image front=ref/front.png --height 1.72 \
+    --source "my photo, CC0" models/criatura.gbx -o out/critique.png
+gbxmesh ref palette --image front=ref/front.png --height 1.72 --source "..."
+gbxmesh ref hull    --image front=ref/front.png --image left=ref/side.png \
     --height 1.72 --source "..." -o out/envelope.glb
 ```
 
-`--height` e `--source` são **obrigatórios**: silhueta não tem escala, e imagem
-de referência tem dono. O SHA-256 de cada arquivo vai para o registro.
+`--height` and `--source` are **required**: a silhouette has no scale, and a
+reference image has an owner. Each file's SHA-256 goes into the record.
 
-Isto **não é image-to-3D**: nenhum passo usa modelo treinado. O casco visual é um
-**envelope** para blockout — silhueta não enxerga concavidade, e vistas axiais
-deixam as diagonais soltas. O relatório mede quanto cada vista restringiu de
-fato.
+This is **not image-to-3D**: no step uses a trained model. The visual hull is an
+**envelope** for blockout — a silhouette cannot see concavity, and axial views
+leave the diagonals unconstrained. The report measures how much each view
+actually constrained.
 
-## UV e textura
+## UV and texture
 
-Também um comando à parte: o desdobramento é uma etapa de saída, não algo que o
-modelo declara.
+Also a separate command: unwrapping is an output stage, not something the model
+declares.
 
 ```sh
 gbxmesh uv models/criatura.gbx --out out/uv --size 1024
 ```
 
-Produz a malha com UV (`.uv.glb`) e os mapas assados — albedo, oclusão de
-ambiente e curvatura — com a borda alargada, mais o relatório: estiramento,
-sobreposição, densidade de texel e ocupação do atlas.
+It produces the mesh with UVs (`.uv.glb`) and the baked maps — albedo, ambient
+occlusion and curvature — with dilated borders, plus the report: stretch,
+overlap, texel density and atlas occupancy.
 
-**Distorção é teorema, não defeito.** Superfície curva não tem desdobramento sem
-distorção; o que o motor faz é escolher onde ela cai (segmentando em charts) e
-medir o resultado. E a sobreposição não é prometida como zero, porque o método
-conforme não garante injetividade: há um limite declarado (`--max-overlap`), e o
-motor aperta os charts e tenta de novo até caber nele.
+**Distortion is a theorem, not a defect.** A curved surface has no
+distortion-free unwrap; what the engine does is choose where it falls (by
+segmenting into charts) and measure the result. And overlap is not promised to
+be zero, because the conformal method does not guarantee injectivity: there is
+a declared limit (`--max-overlap`), and the engine tightens the charts and
+tries again until it fits.
 
-## Comandos
+## Commands
 
 ```sh
 gbxmesh build models/mascote.gbx --out out --formats glb,obj
 gbxmesh inspect models/mascote.gbx
-gbxmesh verify models/criatura.gbx          # compara malhador rápido e referência
+gbxmesh verify models/criatura.gbx          # compares the fast mesher against the reference
 gbxmesh graph models/mascote.gbx -o out/mascote.gbxg
 gbxmesh cache stats --dir models/.gbxcache
 gbxmesh cache clear --dir models/.gbxcache
 gbxmesh render models/ilha.gbx -o out/ilha.png --view 22,-34 --zoom 1.5 --outline false
 ```
 
-`--zoom` aproxima sem gerar imagem gigante para jogar fora quase toda.
-`--outline false` desliga o contorno de tinta: ele separa peça de peça numa
-miniatura, mas numa cena grande cada folha ganha borda e vira ruído.
+`--zoom` moves closer without generating a giant image to throw almost all of
+away. `--outline false` turns off the ink outline: it separates part from part
+in a thumbnail, but in a big scene every leaf gains a border and it turns into
+noise.
 
-`build` e `inspect` imprimem um relatório JSON com medidas, topologia, contrato
-`expect`, custo do grafo e bytes por triângulo de cada artefato. O cache fica em
-`.gbxcache` ao lado do modelo; `--no-cache` desliga o de disco.
+`build` and `inspect` print a JSON report with measurements, topology, the
+`expect` contract, the graph's cost and bytes per triangle for each artifact.
+The cache lives in `.gbxcache` next to the model; `--no-cache` turns off the
+disk one.
