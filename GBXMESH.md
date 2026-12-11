@@ -23,7 +23,6 @@ cada uma com portão de verificação no roteiro (§2.5).
 | Testes | 93 `#[test]` |
 | Python experimental | 4.193 linhas (`experiments/anatomy-library`) |
 | Exemplos | 28 arquivos `.geo`/`.rhai` |
-| Licença | MIT © Lucas Luchetta (reuso exige manter o aviso) |
 
 Estrutura: `core` (math/RNG/noise, zero deps) → `mesh` (malha + primitivas +
 modificadores + topologia) → `sdf` (campos de distância) → `procedural`
@@ -253,10 +252,6 @@ Nada de `geomeshy`, `geo`, `meshcraft` ou `rhai` na superfície do produto.
 `.geo` **não** é lido: é o formato de outro projeto.
 
 ### Sala limpa — o que se pega e o que não se pega
-
-O GeoMeshy é MIT © Lucas Luchetta. MIT permitiria copiar mantendo o aviso, mas
-copiar é a pior opção disponível: você herdaria exatamente os seis tetos da
-§1.4, que é o motivo de existir um motor novo.
 
 | Pode | Não pode |
 | --- | --- |

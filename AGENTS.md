@@ -375,16 +375,6 @@ memory, not style preferences.
   by name from `playground/gbxmesh.js`, and no Rust test touches that. Rename
   in Rust, all tests pass, and the playground breaks quietly in the browser.
 
-## Provenance
-
-GeoMeshy (MIT © Lucas Luchetta) was **studied**, not copied: method,
-conventions and measured limits. No file, function or passage of documentation
-comes from it. Do not introduce a `geomeshy`, `meshcraft` or `.geo` identifier,
-and do not read those formats.
-
-Reference images have owners: the hash and the origin go into the audit record,
-without exception.
-
 ## Honest reporting
 
 Report what was run, what failed and what was not covered. "The tests exist" is
